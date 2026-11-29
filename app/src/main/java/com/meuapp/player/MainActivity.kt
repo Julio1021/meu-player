@@ -174,6 +174,24 @@ class MainActivity : AppCompatActivity() {
     /** Origem da página atual (lida fora da thread principal, então guardada aqui). */
     @Volatile private var origemPagina = "https://cj.estrategia.com"
 
+    @Volatile private var ultimoCab = 0L
+
+    /** Guarda o curso aberto e o login que o site usa (para as playlists). */
+    private fun guardarAcesso(url: String?) {
+        Regex("cj\\.estrategia\\.com/ldi/([^/?#]+)").find(url ?: "")?.groupValues?.get(1)?.let { slug ->
+            CursoApi.registrarCurso(this, slug)
+            CursoApi.selecionar(this, slug)
+        }
+        webView.evaluateJavascript("JSON.stringify(window.__mpCab||{})") { bruto ->
+            runCatching {
+                val o = JSONObject(JSONTokener(bruto).nextValue() as String)
+                val m = HashMap<String, String>()
+                o.keys().forEach { k -> m[k] = o.optString(k) }
+                CursoApi.salvarCabecalhos(this, m, webView.settings.userAgentString)
+            }
+        }
+    }
+
     // ------------------------------------------------------------ investigação
     @Volatile private var investigando = false
     private val requisicoesInv = ArrayList<String>()
@@ -210,6 +228,14 @@ class MainActivity : AppCompatActivity() {
         }
         val ehMidia = listOf(".m3u8", ".mpd", ".ts", ".m4s", ".mp4", ".key", ".aac", ".m4a", ".m4v")
             .any { caminho.endsWith(it) } || u.contains(".m3u8", true)
+        // login usado pelo site na API: guardado para as playlists funcionarem fora do site
+        if (request.url.host == "api.estrategia.com") {
+            val agora = System.currentTimeMillis()
+            if (agora - ultimoCab > 15_000) {
+                ultimoCab = agora
+                runCatching { CursoApi.salvarCabecalhos(this, HashMap(request.requestHeaders), null) }
+            }
+        }
         if (investigando) {
             synchronized(requisicoesInv) { if (requisicoesInv.size < 6000) requisicoesInv += u }
             if (!conclusaoAgendada && (caminho.endsWith(".m3u8") || u.contains(".m3u8", true) || caminho.endsWith(".mp4"))) {
@@ -1316,11 +1342,13 @@ class MainActivity : AppCompatActivity() {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 if (url != null && (url.startsWith("https://") || url.startsWith("http://"))) {
                     getSharedPreferences("ui", MODE_PRIVATE).edit().putString("ultimaPagina", url).apply()
+                    guardarAcesso(url)
                 }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                principal.postDelayed({ guardarAcesso(webView.url) }, 4000)
                 view?.evaluateJavascript(injectJs, null)
             }
 
@@ -1402,10 +1430,7 @@ class MainActivity : AppCompatActivity() {
                         "window.__mp && window.__mp.fechar()", null
                     )
                     webView.canGoBack() -> webView.goBack()
-                    else -> {
-                        isEnabled = false
-                        onBackPressedDispatcher.onBackPressed()
-                    }
+                    else -> BarraNavegacao.ir(this@MainActivity, R.id.nav_playlists)
                 }
             }
         })
@@ -1520,6 +1545,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        runCatching { guardarAcesso(webView.url) }
         // Com uma aula aberta, a WebView segue ativa (áudio com a tela desligada).
         if (Midia.estado == null) webView.onPause()
         CookieManager.getInstance().flush()

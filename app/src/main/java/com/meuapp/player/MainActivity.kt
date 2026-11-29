@@ -383,15 +383,149 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setItems(arrayOf(
                 "Meus downloads",
-                "Juntar os vídeos desta página num arquivo só",
+                "Baixar o capítulo inteiro",
+                "Juntar os vídeos carregados nesta página",
                 "Investigar o vídeo desta página"
             )) { _, i ->
                 when (i) {
                     0 -> abrirDownloads()
-                    1 -> escolherParaJuntar()
+                    1 -> baixarCapitulo()
+                    2 -> escolherParaJuntar()
                     else -> iniciarInvestigacao()
                 }
             }
+            .show()
+    }
+
+    // ------------------------------------------------------------ capítulo inteiro
+
+    /** Monta a lista de todos os vídeos do capítulo aberto (pelo índice do curso). */
+    private fun baixarCapitulo() {
+        aviso("Montando a lista do capítulo…")
+        val js = "JSON.stringify({api:(window.__mpApi||[]).map(function(a){return [a.url,a.texto];}), cab: window.__mpCab||{}, totais: $jsTotais})"
+        webView.evaluateJavascript(js) { bruto ->
+            val o = runCatching { JSONObject(JSONTokener(bruto).nextValue() as String) }.getOrElse { JSONObject() }
+            val api = o.optJSONArray("api")?.let { a ->
+                (0 until a.length()).map { a.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } }
+            }.orEmpty()
+            val cab = o.optJSONObject("cab") ?: JSONObject()
+            val siteCap = runCatching { JSONObject(o.optString("totais", "{}")).optInt("capitulo") }.getOrDefault(0)
+            val caminhos = synchronized(recentes) { recentes.toList() }
+            val pedido = montarPedido("", "")
+            // cabeçalhos de acesso que o site usa na API
+            val cabs = pedido.optJSONObject("cabecalhos") ?: JSONObject().also { pedido.put("cabecalhos", it) }
+            val apiCab = cabs.optJSONObject("api.estrategia.com") ?: JSONObject().also { cabs.put("api.estrategia.com", it) }
+            cab.keys().forEach { k -> apiCab.put(k, cab.optString(k)) }
+            Thread {
+                val res = runCatching { Capitulo.montar(HlsCliente(pedido) {}, api, caminhos) }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val r = res.getOrNull()
+                    if (r == null || r.videos.isEmpty()) {
+                        val diag = (r?.diagnostico ?: "") + (res.exceptionOrNull()?.let { "Erro: ${it.message}\n" } ?: "") +
+                            "Respostas da API guardadas: ${api.size} · cabeçalhos: ${cab.keys().asSequence().joinToString()}"
+                        AlertDialog.Builder(this)
+                            .setTitle("Não consegui montar o capítulo")
+                            .setMessage("Use \"Juntar os vídeos carregados nesta página\" por enquanto e me mande o diagnóstico:\n\n$diag")
+                            .setPositiveButton("Copiar diagnóstico") { _, _ ->
+                                getSystemService(android.content.ClipboardManager::class.java)
+                                    .setPrimaryClip(android.content.ClipData.newPlainText("Diagnóstico", diag))
+                                aviso("Diagnóstico copiado")
+                            }
+                            .setNegativeButton("Fechar", null)
+                            .show()
+                        return@runOnUiThread
+                    }
+                    mostrarCapitulo(r, siteCap, pedido)
+                }
+            }.start()
+        }
+    }
+
+    private fun mostrarCapitulo(r: Capitulo.Resultado, siteCap: Int, pedidoBase: JSONObject) {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val caixas = mutableListOf<Pair<android.widget.CheckBox, VideoPagina>>()
+        val resumo = TextView(this).apply { textSize = 14f; setPadding(dp(20), dp(8), dp(20), dp(8)) }
+        val lista = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(12), 0, dp(12), dp(8))
+        }
+        fun atualizar() {
+            val sel = caixas.filter { it.first.isChecked }.map { it.second }
+            val dur = sel.sumOf { it.duracao }
+            val tam = HlsCliente.tamanhoTexto(sel.sumOf { it.tamanho })
+            val conf = if (siteCap > 0) {
+                val dif = siteCap - r.duracao
+                "\nSite: ${Juntar.tempo(siteCap)} · encontrados: ${Juntar.tempo(r.duracao)} " +
+                    if (kotlin.math.abs(dif) <= maxOf(120, siteCap / 30)) "✅ completo" else if (dif > 0) "⚠️ faltam ~${Juntar.tempo(dif)}" else "✅"
+            } else ""
+            resumo.text = "Selecionados: ${sel.size} vídeos · ${Juntar.tempo(dur)}" + (if (tam.isNotEmpty()) " · $tam" else "") + conf
+        }
+        r.grupos.forEach { g ->
+            lista.addView(TextView(this).apply {
+                text = g.titulo
+                textSize = 15f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(dp(4), dp(12), dp(4), dp(2))
+            })
+            g.videos.forEach { v ->
+                val cb = android.widget.CheckBox(this).apply {
+                    text = "${v.nome}  ·  ${Juntar.tempo(v.duracao)}"
+                    isChecked = true
+                    setOnCheckedChangeListener { _, _ -> atualizar() }
+                }
+                caixas += cb to v
+                lista.addView(cb)
+            }
+        }
+        val todos = android.widget.CheckBox(this).apply {
+            text = "Marcar todos"
+            isChecked = true
+            setPadding(dp(4), 0, 0, 0)
+            setOnCheckedChangeListener { _, m -> caixas.forEach { it.first.isChecked = m }; atualizar() }
+        }
+        val corpo = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            addView(resumo)
+            addView(todos, android.widget.LinearLayout.LayoutParams(-1, -2).apply { leftMargin = dp(12) })
+            addView(android.widget.ScrollView(this@MainActivity).apply { addView(lista) },
+                android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        atualizar()
+
+        fun pedidoDe(videos: List<VideoPagina>, nome: String) = JSONObject(pedidoBase.toString()).apply {
+            put("titulo", BaixarService.nomeSeguro(nome))
+            put("juntar", JSONArray().also { a ->
+                videos.forEach { v ->
+                    a.put(JSONObject().put("url", v.url).put("nome", v.nome).put("duracao", v.duracao).put("tamanho", v.tamanho))
+                }
+            })
+            put("qualidade", "Original · ${videos.size} vídeos juntos · ${Juntar.tempo(videos.sumOf { it.duracao })}")
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(r.titulo.ifBlank { "Capítulo" })
+            .setView(corpo)
+            .setPositiveButton("Um arquivo só") { _, _ ->
+                val sel = caixas.filter { it.first.isChecked }.map { it.second }
+                if (sel.isEmpty()) { aviso("Marque pelo menos um vídeo"); return@setPositiveButton }
+                pedirNotificacoes()
+                iniciarDownload(pedidoDe(sel, r.titulo.ifBlank { r.grupos.first().titulo } + " (completo)"))
+            }
+            .setNeutralButton("Um por seção") { _, _ ->
+                pedirNotificacoes()
+                var n = 0
+                r.grupos.forEachIndexed { i, g ->
+                    val sel = g.videos.filter { v -> caixas.any { it.second === v && it.first.isChecked } }
+                    if (sel.isNotEmpty()) {
+                        BaixarService.iniciar(this, pedidoDe(sel, "%02d - %s".format(i + 1, g.titulo)))
+                        n++
+                    }
+                }
+                aviso(if (n == 0) "Marque pelo menos um vídeo" else "$n downloads na fila — acompanhe em Meus downloads")
+            }
+            .setNegativeButton("Cancelar", null)
             .show()
     }
 

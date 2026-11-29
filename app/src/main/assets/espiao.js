@@ -9,11 +9,34 @@
   // Respostas que citam .mp4 (ex.: dados da aula em /v3/mci/items/) ficam guardadas
   // inteiras para o app descobrir qual .mp4 é o vídeo que está tocando.
   var T = window.__mpTextos = [];
+  // Respostas da API do curso (índice, itens, capítulos) e cabeçalhos de acesso
+  // usados pelo site — para o app montar a lista de vídeos do capítulo.
+  var API = window.__mpApi = [];
+  var CAB = window.__mpCab = {};
+  var API_RX = /cached-toc|\/v3\/mci\/(items|chapters?|blocks|courses)\//i;
+
+  function guardarApi(fonte, txt) {
+    try {
+      if (!txt || typeof txt !== 'string' || txt.length > 8000000) return;
+      if (!API_RX.test(String(fonte || '')) || !/^\s*[\[{]/.test(txt)) return;
+      API.push({ url: String(fonte), texto: txt });
+      if (API.length > 60) API.shift();
+    } catch (e) {}
+  }
+
+  function guardarCabecalho(url, nome, valor) {
+    try {
+      if (!/estrategia/i.test(String(url || ''))) return;
+      var n = String(nome).toLowerCase();
+      if (/authorization|token|^x-|session|client|tenant|vertical/.test(n) && n !== 'x-requested-with') CAB[nome] = String(valor);
+    } catch (e) {}
+  }
   var vistos = {};
   var RX = /https?:\/\/[^\s"'<>\\]+/g;
   var INTERESSE = /\.(mp4|m4v|mov|webm|mkv|m3u8|mpd)(\?|$)|download|video|stream|media/i;
 
   function analisar(fonte, txt) {
+    guardarApi(fonte, txt);
     try {
       if (!txt || typeof txt !== 'string' || txt.length > 3000000) return;
       var limpo = txt.replace(/\\\//g, '/').replace(/\\u002F/gi, '/');
@@ -37,6 +60,15 @@
     if (of) {
       window.fetch = function () {
         var args = arguments;
+        try {
+          var u = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url);
+          var h = (args[1] && args[1].headers) || (args[0] && args[0].headers);
+          if (h) {
+            if (typeof h.forEach === 'function' && !(h instanceof Array)) h.forEach(function (v, k) { guardarCabecalho(u, k, v); });
+            else if (h instanceof Array) h.forEach(function (p) { guardarCabecalho(u, p[0], p[1]); });
+            else Object.keys(h).forEach(function (k) { guardarCabecalho(u, k, h[k]); });
+          }
+        } catch (e) {}
         return of.apply(this, args).then(function (r) {
           try {
             var ct = (r.headers && r.headers.get('content-type')) || '';
@@ -51,7 +83,8 @@
   } catch (e) {}
 
   try {
-    var P = XMLHttpRequest.prototype, abre = P.open, envia = P.send;
+    var P = XMLHttpRequest.prototype, abre = P.open, envia = P.send, poe = P.setRequestHeader;
+    P.setRequestHeader = function (k, v) { guardarCabecalho(this.__mpUrl, k, v); return poe.apply(this, arguments); };
     P.open = function (m, u) { this.__mpUrl = u; return abre.apply(this, arguments); };
     P.send = function () {
       var x = this;

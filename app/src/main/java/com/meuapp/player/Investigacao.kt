@@ -69,6 +69,7 @@ object Investigacao {
         log.setLength(0)
         mp4s = runCatching { h.mp4sAcessiveis(textos, variantes) }.getOrElse { emptyList() }
         val logMp4 = log.toString()
+        val todosMp4 = runCatching { h.testarTodosMp4(textos, variantes) }.getOrElse { emptyList() }
         val testes = if (variantes.isNotEmpty() && mp4s.isEmpty()) h.procurarInteiros(variantes) else emptyList()
         encontrados = (mp4s.map { it.teste } + testes.filter { it.encontrado }).distinctBy { it.url }
             .sortedByDescending { it.tamanho }
@@ -111,6 +112,22 @@ object Investigacao {
         l("Respostas guardadas com .mp4: ${textos.size}")
         if (logMp4.isBlank()) l("(nada)") else logMp4.lines().filter { it.isNotBlank() }.forEach { l(it) }
         if (mp4s.isNotEmpty()) l(if (mp4s.first().doVideoTocando) "→ Identificado como o vídeo que está tocando." else "→ Não deu para confirmar qual é o vídeo tocando; confira pelo tamanho.")
+        l()
+        l("═══ 0b. TODOS OS MP4 CITADOS (qualidade real) ═══")
+        if (todosMp4.isEmpty()) l("(nenhum)")
+        todosMp4.forEach { m ->
+            val q = if (m.altura > 0) "${m.largura}×${m.altura}" else "?"
+            l("${if (m.teste.encontrado) "✅" else "✗"} ${if (m.doVideoTocando) "[TOCANDO] " else ""}$q · " +
+                "${HlsCliente.tamanhoTexto(m.teste.tamanho)} · ${m.duracao.toInt()} s · ${m.taxa() / 1000} kbps · HTTP ${m.teste.codigo}")
+            l("   ${m.mp4.url}")
+        }
+        l("Comparação — em pedaços: " + variantes.joinToString { v ->
+            "${v.rotulo()} ${HlsCliente.tamanhoTexto(v.tamanhoEstimado())} ${v.taxa() / 1000} kbps"
+        })
+        l()
+        l("═══ 0c. TRECHO DOS DADOS DA AULA (vídeo tocando) ═══")
+        val trecho = h.trechoJson
+        if (trecho == null) l("(não identificado)") else l(if (trecho.length > 8000) trecho.take(8000) + "\n…(cortado)" else trecho)
         l()
 
         l("═══ 1. TESTE DIRETO NA PASTA DA AULA (${testes.size} endereços) ═══")

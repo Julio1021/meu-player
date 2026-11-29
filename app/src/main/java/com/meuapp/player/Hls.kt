@@ -356,6 +356,9 @@ class HlsCliente(val p: JSONObject, private val anota: (String) -> Unit) {
 
     class Mp4(val url: String, val rotulo: String, val altura: Int)
 
+    /** Trecho dos dados da aula que cita o vídeo tocando (para o relatório). */
+    var trechoJson: String? = null
+
     /**
      * Procura, nas respostas do site (JSON dos dados da aula), os .mp4 que pertencem
      * ao vídeo que está tocando: o trecho do JSON que cita a lista HLS desse vídeo
@@ -375,9 +378,11 @@ class HlsCliente(val p: JSONObject, private val anota: (String) -> Unit) {
 
         class Folha(val valor: String, val caminho: List<Int>, val nomes: List<String>)
         val folhas = mutableListOf<Folha>()
+        val nos = HashMap<Int, Any>()
         var proximo = 0
         fun andar(no: Any?, caminho: List<Int>, nomes: List<String>) {
             val id = proximo++
+            if (no is JSONObject || no is JSONArray) nos[id] = no
             val cam = caminho + id
             when (no) {
                 is JSONObject -> no.keys().forEach { k -> andar(no.opt(k), cam, nomes + k) }
@@ -403,6 +408,12 @@ class HlsCliente(val p: JSONObject, private val anota: (String) -> Unit) {
         val marca = folhas.firstOrNull { f -> chaves.any { c -> f.valor.contains(c) } }
         if (marca != null) {
             anota("Dados da aula: vídeo tocando citado em \"${marca.nomes.joinToString(".")}\"")
+            // guarda o trecho (alguns níveis acima) para análise
+            val objs = marca.caminho.dropLast(1).mapNotNull { nos[it] }
+            val alvo = objs.getOrNull(objs.size - 3) ?: objs.firstOrNull()
+            trechoJson = runCatching {
+                when (alvo) { is JSONObject -> alvo.toString(2); is JSONArray -> alvo.toString(2); else -> null }
+            }.getOrNull()?.replace("\\/", "/")
             for (anc in marca.caminho.asReversed()) {
                 val doTrecho = folhas.filter { ehMp4(it) && anc in it.caminho }.distinctBy { it.valor }
                 if (doTrecho.isNotEmpty()) {
@@ -491,6 +502,25 @@ class HlsCliente(val p: JSONObject, private val anota: (String) -> Unit) {
                 .filter { it.teste.encontrado }
                 .onEach { runCatching { lerCabecalho(it) } }
                 .sortedByDescending { it.teste.tamanho }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    /** Testa TODOS os .mp4 citados (resolução, tamanho, kbps) — usado no relatório. */
+    fun testarTodosMp4(textos: List<String>, variantes: List<Variante>): List<Mp4Testado> {
+        val (doVideo, todos) = mp4sDaAula(textos, variantes)
+        if (todos.isEmpty()) return emptyList()
+        val doVideoUrls = doVideo.map { it.url }.toSet()
+        val pool = Executors.newFixedThreadPool(4)
+        return try {
+            pool.invokeAll(todos.take(12).map { m ->
+                Callable {
+                    val r = Mp4Testado(m, testar(m.url, m.altura), m.url in doVideoUrls)
+                    if (r.teste.encontrado) runCatching { lerCabecalho(r) }
+                    r
+                }
+            }, 60, TimeUnit.SECONDS).mapNotNull { f -> runCatching { f.get() }.getOrNull() }
         } finally {
             pool.shutdownNow()
         }

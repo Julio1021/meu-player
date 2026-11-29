@@ -415,10 +415,7 @@ class MainActivity : AppCompatActivity() {
     /** Uma opção de download, com o que é preciso para comparar qualidade. */
     private class Opcao(val rotulo: String, val altura: Int, val taxa: Long, val aplicar: (JSONObject) -> Unit)
 
-    /**
-     * Escolhe sozinho a melhor qualidade: maior resolução e, no empate, mais dados
-     * por segundo (imagem melhor). As demais ficam em "Outra qualidade".
-     */
+    /** Mostra as resoluções (com tamanho real e kbps) para escolher; a melhor vem marcada com ★. */
     private fun mostrarQualidades(
         pedido: JSONObject, qualidades: List<HlsCliente.Variante>?, mp4s: List<HlsCliente.Mp4Testado>
     ) {
@@ -441,28 +438,17 @@ class MainActivity : AppCompatActivity() {
                 (if (taxa > 0) " · ${taxa / 1000} kbps" else "")
             opcoes += Opcao(rot, v.altura, taxa) { p -> escolher(p, v) }
         }
-        if (opcoes.isEmpty()) {
-            iniciarDownload(pedido)
-            return
-        }
-        // MP4 sem resolução conhecida fica atrás das opções com resolução.
+        if (opcoes.isEmpty()) { iniciarDownload(pedido); return }
+        if (opcoes.size == 1) { opcoes[0].aplicar(pedido); iniciarDownload(pedido); return }
         val ordenadas = opcoes.sortedWith(compareByDescending<Opcao> { it.altura }.thenByDescending { it.taxa })
-        val melhor = ordenadas.first()
-        val srcOriginal = pedido.optString("src")
-        melhor.aplicar(pedido)
-        iniciarDownload(pedido, "Qualidade: ${melhor.rotulo}") {
-            AlertDialog.Builder(this)
-                .setTitle("Outra qualidade")
-                .setItems(ordenadas.map { (if (it === melhor) "★ " else "") + it.rotulo }.toTypedArray()) { _, i ->
-                    val p = JSONObject(pedido.toString())
-                    p.remove("variante"); p.remove("audio")
-                    p.put("src", srcOriginal)
-                    ordenadas[i].aplicar(p)
-                    iniciarDownload(p, "Qualidade: ${ordenadas[i].rotulo}", null)
-                }
-                .setNegativeButton("Cancelar", null)
-                .show()
-        }
+        AlertDialog.Builder(this)
+            .setTitle("Qualidade do download")
+            .setItems(ordenadas.mapIndexed { i, o -> (if (i == 0) "★ " else "") + o.rotulo }.toTypedArray()) { _, i ->
+                ordenadas[i].aplicar(pedido)
+                iniciarDownload(pedido)
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun escolher(pedido: JSONObject, v: HlsCliente.Variante) {
@@ -484,11 +470,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(margem, margem / 2, margem, 0)
             addView(campo)
         }
-        if (info != null) caixa.addView(TextView(this).apply {
-            text = info
-            setTextColor(Color.parseColor("#9E9E9E"))
-            textSize = 13f
-        }, FrameLayout.LayoutParams(-1, -2).apply { topMargin = (52 * resources.displayMetrics.density).toInt() })
         val construtor = AlertDialog.Builder(this)
             .setTitle("Nome do download")
             .setView(caixa)

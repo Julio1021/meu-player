@@ -106,6 +106,14 @@ class CapituloActivity : AppCompatActivity() {
                     text = "Tentar de novo"; isAllCaps = false
                     setOnClickListener { carregar(atualizar = true) }
                 })
+                corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    text = "Copiar diagnóstico"; isAllCaps = false
+                    setOnClickListener {
+                        getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
+                            android.content.ClipData.newPlainText("Diagnóstico", "Meu Player ${versaoApp(context)}\n$erro\n" + CursoApi.diagnostico))
+                        Ui.aviso(this@CapituloActivity, "Diagnóstico copiado")
+                    }
+                })
                 return
             }
             progressoTxt = Ui.texto(this, "Carregando as seções…", 14f, R.color.mp_texto2).apply { setPadding(dp(2), dp(8), 0, dp(10)) }
@@ -116,6 +124,32 @@ class CapituloActivity : AppCompatActivity() {
         }
 
         val videos = s.flatMap { it.videos }
+        if (videos.isEmpty()) {
+            val c2 = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.fundo(cor(R.color.mp_alerta_suave), dp(18).toFloat())
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+            }
+            c2.addView(Ui.texto(this, "Não encontrei os vídeos deste capítulo", 16f, R.color.mp_texto, true))
+            c2.addView(Ui.texto(this, "Copie o diagnóstico e me envie para eu ajustar. Você também pode tentar de novo.",
+                13.5f, R.color.mp_texto2).apply { setPadding(0, dp(4), 0, dp(10)) })
+            val bs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            bs.addView(MaterialButton(this).apply {
+                text = "Copiar diagnóstico"; isAllCaps = false
+                setOnClickListener {
+                    getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
+                        android.content.ClipData.newPlainText("Diagnóstico", "Meu Player ${versaoApp(context)}\n" + CursoApi.diagnostico))
+                    Ui.aviso(this@CapituloActivity, "Diagnóstico copiado")
+                }
+            })
+            bs.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = "Tentar de novo"; isAllCaps = false
+                setOnClickListener { secoes = null; carregar(atualizar = true) }
+            }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+            c2.addView(bs)
+            corpo.addView(c2, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+            return
+        }
         val feitos = videos.count { Progresso.de(this, it.id).concluido }
         val total = videos.sumOf { it.duracao }
         corpo.addView(Ui.texto(this, "${videos.size} vídeos  ·  ${Nomes.duracaoCurta(total)}  ·  $feitos concluídas", 14f, R.color.mp_texto2)

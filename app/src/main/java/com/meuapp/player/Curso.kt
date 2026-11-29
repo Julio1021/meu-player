@@ -26,6 +26,7 @@ data class CapituloCurso(
     val chapterId: String, val nome: String, val ordem: Int,
     val itens: List<Pair<String, String>>, // (item_id, título) das seções
     val itensComVideo: Set<String>,          // seções que têm vídeo (pelo índice)
+    val tiposPorItem: Map<String, String> = emptyMap(), // contagem por tipo (diagnóstico)
     val estimativa: Int                      // segundos de vídeo informados pelo site (0 = desconhecido)
 )
 
@@ -83,6 +84,21 @@ object CursoApi {
         e.apply()
     }
 
+    /** Parâmetros que o site usa ao pedir os dados de uma seção (ex.: page=1&per_page=30). */
+    fun salvarFormatoItem(ctx: Context, query: String?) {
+        val q = query ?: ""
+        if (prefs(ctx).getString("item_query", null) != q) prefs(ctx).edit().putString("item_query", q).apply()
+    }
+
+    private fun urlItem(ctx: Context, itemId: String, pagina: Int?): String {
+        val q = prefs(ctx).getString("item_query", "") ?: ""
+        val params = LinkedHashMap<String, String>()
+        q.split('&').filter { it.contains('=') }.forEach { p -> params[p.substringBefore('=')] = p.substringAfter('=') }
+        if (pagina != null) params["page"] = pagina.toString()
+        val qs = params.entries.joinToString("&") { "${it.key}=${it.value}" }
+        return "$API/v3/mci/items/$itemId" + if (qs.isNotEmpty()) "?$qs" else ""
+    }
+
     /** Cabeçalhos para pedir um endereço do site (API ou arquivo de vídeo). */
     fun cabecalhosPara(ctx: Context, url: String): Map<String, String> {
         val m = LinkedHashMap<String, String>()
@@ -108,7 +124,10 @@ object CursoApi {
             c.setRequestProperty("Accept", "application/json")
             val code = c.responseCode
             if (code == 401 || code == 403) throw SemLogin("O site pediu login de novo (HTTP $code).")
-            if (code !in 200..299) throw IOException("O servidor respondeu $code.")
+            if (code !in 200..299) {
+                val corpo = runCatching { c.errorStream?.use { String(it.readBytes()).take(160) } }.getOrNull()
+                throw IOException("HTTP $code${if (corpo.isNullOrBlank()) "" else ": $corpo"}")
+            }
             return c.inputStream.use { String(it.readBytes()) }
         } finally {
             c.disconnect()
@@ -148,16 +167,18 @@ object CursoApi {
             val its = c.optJSONArray("items") ?: JSONArray()
             val itens = mutableListOf<Pair<String, String>>()
             val comVideo = HashSet<String>()
+            val tipos = HashMap<String, String>()
             for (j in 0 until its.length()) {
                 val it = its.getJSONObject(j)
                 val itemId = it.optString("item_id").ifBlank { it.optString("id") }
                 itens += itemId to it.optString("title").ifBlank { it.optString("name") }.trim()
-                val tipos = it.optJSONObject("block_type_count")
+                val cont = it.optJSONObject("block_type_count")
+                tipos[itemId] = cont?.toString() ?: "-"
                 // sem a contagem por tipo, considera que pode ter vídeo
-                if (tipos == null || tipos.keys().asSequence().any { k -> k.contains("video", true) && tipos.optInt(k) > 0 }) comVideo += itemId
+                if (cont == null || cont.keys().asSequence().any { k -> k.contains("video", true) && cont.optInt(k) > 0 }) comVideo += itemId
             }
             val seg = estimativas?.optJSONObject(chapterId)?.optJSONObject("complete")?.optInt("video_estimate_seconds") ?: 0
-            CapituloCurso(chapterId, c.optString("name").trim(), c.optInt("order_index", i), itens, comVideo, seg)
+            CapituloCurso(chapterId, c.optString("name").trim(), c.optInt("order_index", i), itens, comVideo, seg, tipos)
         }.sortedBy { it.ordem }
         val nome = raiz.optString("name").trim()
         registrarCurso(ctx, slug, nome)
@@ -174,6 +195,20 @@ object CursoApi {
     private fun ehMp4(u: String?) = u != null && u.startsWith("http") && u.substringBefore('?').lowercase().endsWith(".mp4")
 
     /** Vídeos de uma resposta /items/{id}, na ordem. */
+    /** Resumo do conteúdo de uma resposta (para o diagnóstico). */
+    private fun descrever(json: String): String = runCatching {
+        val o = JSONObject(json)
+        val d = o.optJSONObject("data")
+        val subs = d?.optJSONArray("sub_blocks")
+        val tipos = (0 until (subs?.length() ?: 0)).mapNotNull { i ->
+            subs!!.optJSONObject(i)?.let { b ->
+                b.optString("type") + "/" + (b.optJSONObject("data")?.optJSONObject("resolved")?.optString("type") ?: "-")
+            }
+        }.groupingBy { it }.eachCount()
+        "chaves=${o.keys().asSequence().joinToString(",")} · data=${d?.keys()?.asSequence()?.take(8)?.joinToString(",")} · " +
+            "blocos=${subs?.length() ?: "nenhum"} · tipos=$tipos · meta=${o.optJSONObject("meta")}"
+    }.getOrElse { "não é JSON: ${json.take(80)}" }
+
     private fun videosDe(json: String): Pair<String, List<VideoAula>> {
         val o = JSONObject(json)
         val d = o.optJSONObject("data") ?: o
@@ -205,7 +240,7 @@ object CursoApi {
 
     /** Respostas de um item (com páginas, se houver mais de 30 blocos). */
     private fun baixarItem(ctx: Context, itemId: String): String {
-        val primeira = JSONObject(get(ctx, "$API/v3/mci/items/$itemId"))
+        val primeira = JSONObject(get(ctx, urlItem(ctx, itemId, null)))
         val meta = primeira.optJSONObject("meta")
         val total = meta?.optInt("total") ?: 0
         val porPagina = meta?.optInt("per_page")?.takeIf { it > 0 } ?: 30
@@ -213,7 +248,9 @@ object CursoApi {
         val subs = dados.optJSONArray("sub_blocks") ?: JSONArray()
         var pagina = 2
         while (subs.length() < total && pagina <= 20) {
-            val prox = JSONObject(get(ctx, "$API/v3/mci/items/$itemId?page=$pagina&per_page=$porPagina"))
+            val prox = JSONObject(get(ctx, urlItem(ctx, itemId, pagina).let { u ->
+                if (u.contains("per_page=")) u else u + (if (u.contains('?')) "&" else "?") + "per_page=$porPagina"
+            }))
             val mais = prox.optJSONObject("data")?.optJSONArray("sub_blocks") ?: break
             if (mais.length() == 0) break
             for (i in 0 until mais.length()) subs.put(mais.get(i))
@@ -222,45 +259,67 @@ object CursoApi {
         return primeira.toString()
     }
 
+    /** Diagnóstico da última carga de capítulo (para copiar e enviar). */
+    @Volatile var diagnostico: String = ""
+
     /**
      * Seções do capítulo com os vídeos (cache primeiro; [atualizar] busca de novo).
      * [progresso] recebe (feitos, total) durante o carregamento.
      */
     fun secoes(ctx: Context, slug: String, cap: CapituloCurso, atualizar: Boolean, progresso: (Int, Int) -> Unit): List<Secao> {
+        val log = StringBuilder()
+        log.append("Capítulo: ${cap.nome} (${cap.chapterId}) · seções: ${cap.itens.size} · com vídeo pelo índice: ${cap.itensComVideo.size}\n")
+        log.append("Formato do pedido: ${urlItem(ctx, "{id}", null)} · cabeçalhos salvos: ${cabecalhosPara(ctx, API).keys.joinToString()}\n")
+        var r = carregarSecoes(ctx, slug, cap, cap.itens.filter { it.first in cap.itensComVideo }, atualizar, progresso, log)
+        if (r.isEmpty() && cap.itensComVideo.size < cap.itens.size) {
+            log.append("Nenhum vídeo nas seções marcadas; tentando todas as seções…\n")
+            r = carregarSecoes(ctx, slug, cap, cap.itens, atualizar, progresso, log)
+        }
+        diagnostico = log.toString()
+        if (r.isNotEmpty()) runCatching {
+            val todos = r.flatMap { it.videos }
+            gravar(File(pasta(ctx, slug), "resumo_${cap.chapterId}.json"), JSONObject()
+                .put("videos", todos.size).put("duracao", todos.sumOf { it.duracao })
+                .put("ids", JSONArray(todos.map { it.id })).toString())
+        } else File(pasta(ctx, slug), "resumo_${cap.chapterId}.json").delete()
+        return r
+    }
+
+    private fun carregarSecoes(
+        ctx: Context, slug: String, cap: CapituloCurso, alvo: List<Pair<String, String>>, atualizar: Boolean,
+        progresso: (Int, Int) -> Unit, log: StringBuilder
+    ): List<Secao> {
         val dir = File(pasta(ctx, slug), "itens")
-        val alvo = cap.itens.filter { it.first in cap.itensComVideo }
         val feitos = java.util.concurrent.atomic.AtomicInteger(0)
         var semLogin: SemLogin? = null
+        val linhas = java.util.concurrent.ConcurrentHashMap<String, String>()
         val pool = Executors.newFixedThreadPool(5)
         val res = try {
             pool.invokeAll(alvo.map { (itemId, tituloIndice) ->
                 Callable {
                     val f = File(dir, "$itemId.json")
+                    var origem = "cache"
                     val txt = (if (atualizar) null else ler(f)) ?: try {
+                        origem = "internet"
                         baixarItem(ctx, itemId).also { gravar(f, it) }
                     } catch (e: SemLogin) {
-                        semLogin = e; ler(f)
+                        semLogin = e; origem = "SEM LOGIN (${e.message})"; ler(f)
                     } catch (e: Exception) {
-                        ler(f)
+                        origem = "ERRO ${e.javaClass.simpleName}: ${e.message}"; ler(f)
                     }
                     progresso(feitos.incrementAndGet(), alvo.size)
-                    txt?.let { runCatching { videosDe(it) }.getOrNull() }?.let { (t, v) ->
-                        Secao(itemId, tituloIndice.ifBlank { t }, v)
-                    }
+                    val sec = txt?.let { t -> runCatching { videosDe(t) }.onFailure { e -> origem += " · leitura falhou: ${e.message}" }.getOrNull() }
+                    linhas[itemId] = "• ${tituloIndice.take(50)} [$itemId] tipos=${cap.tiposPorItem[itemId]}\n   $origem · " +
+                        (if (txt == null) "sem resposta" else "${txt.length / 1024} KB · ${sec?.second?.size ?: 0} vídeos · ${descrever(txt)}")
+                    sec?.let { (t, v) -> Secao(itemId, tituloIndice.ifBlank { t }, v) }
                 }
             }, 120, TimeUnit.SECONDS).map { runCatching { it.get() }.getOrNull() }
         } finally {
             pool.shutdownNow()
         }
+        alvo.forEach { (id, _) -> linhas[id]?.let { log.append(it).append('\n') } }
         val secoes = res.filterNotNull().filter { it.videos.isNotEmpty() }
         if (secoes.isEmpty()) semLogin?.let { throw it }
-        // resumo para a tela inicial (quantidade e duração reais)
-        runCatching {
-            val todos = secoes.flatMap { it.videos }
-            gravar(File(pasta(ctx, slug), "resumo_${cap.chapterId}.json"), JSONObject()
-                .put("videos", todos.size).put("duracao", todos.sumOf { it.duracao })
-                .put("ids", JSONArray(todos.map { it.id })).toString())
-        }
         return secoes
     }
 

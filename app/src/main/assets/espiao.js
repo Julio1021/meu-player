@@ -42,7 +42,7 @@
       var limpo = txt.replace(/\\\//g, '/').replace(/\\u002F/gi, '/');
       if (/\.mp4/i.test(limpo) && /^\s*[\[{]/.test(txt)) {
         T.push({ fonte: String(fonte || ''), texto: txt });
-        if (T.length > 80) T.shift();
+        if (T.length > 600) T.shift();
       }
       var m = limpo.match(RX);
       if (!m) return;

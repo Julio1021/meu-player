@@ -399,46 +399,172 @@ class MainActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------ capítulo inteiro
 
-    /** Monta a lista de todos os vídeos do capítulo aberto (pelo índice do curso). */
+    /** Automação na página: aperta "Carregar Anterior/Próximo" até ter o capítulo todo. */
+    private val jsCarregarCapitulo = """
+(function(){
+  if (window.__mpCap && !window.__mpCap.fim) return 'rodando';
+  var st = window.__mpCap = {fim:false, cancelar:false, fase:'', cliques:0, achado:0, alvo:0, msg:'',
+                             inicio:(window.__mpTextos||[]).length, fimA:-1, marcas:[]};
+  function seg(t){ var m = /(\d+)\s*h\s*(\d+)\s*min/i.exec(t) || /(\d+)\s*min/i.exec(t);
+    if (!m) return 0; return m.length > 2 ? (+m[1])*3600 + (+m[2])*60 : (+m[1])*60; }
+  function hms(s){ if (!s) return 0; var p = String(s).split(':').map(Number);
+    return p.length === 3 ? p[0]*3600 + p[1]*60 + p[2] : p.length === 2 ? p[0]*60 + p[1] : (p[0]||0); }
+  var ROT = /Tempo de v[ií]deo no cap[ií]tulo/i;
+  function cartoes(){
+    var n = 0;
+    document.querySelectorAll('body *').forEach(function(e){
+      var t = e.innerText || '';
+      if (t.length > 150 || !ROT.test(t)) return;
+      for (var i = 0; i < e.children.length; i++) if (ROT.test(e.children[i].innerText || '')) return;
+      n++;
+    });
+    return n;
+  }
+  function alvo(){
+    var cap = 0, menor = 1e9;
+    document.querySelectorAll('body *').forEach(function(e){
+      var t = (e.innerText || '').replace(/\s+/g,' ');
+      if (t.length < 120 && ROT.test(t)) { var s = seg(t); if (s && t.length < menor) { menor = t.length; cap = s; } }
+    });
+    return cap;
+  }
+  function soma(){
+    var vistos = {}, total = 0;
+    function andar(o){
+      if (!o || typeof o !== 'object') return;
+      if (Array.isArray(o)) { o.forEach(andar); return; }
+      var mp4 = (typeof o.data === 'string' && /\.mp4/i.test(o.data)) ? o.data : null;
+      if (!mp4 && o.resolutions && typeof o.resolutions === 'object')
+        for (var k in o.resolutions) { var v = o.resolutions[k]; if (typeof v === 'string' && /\.mp4/i.test(v)) { mp4 = v; break; } }
+      if (mp4 && (o.video_duration || o.type === 'video')) {
+        var c = mp4.split('?')[0];
+        if (!vistos[c]) { vistos[c] = 1; total += hms(o.video_duration); }
+        return;
+      }
+      for (var k2 in o) andar(o[k2]);
+    }
+    (window.__mpTextos || []).forEach(function(t){ try { andar(JSON.parse(t.texto)); } catch (e) {} });
+    return total;
+  }
+  function botao(rx){
+    var achado = null;
+    document.querySelectorAll('button, a, [role=button], div, span').forEach(function(b){
+      if (achado) return;
+      var t = (b.innerText || '').trim();
+      if (rx.test(t) && b.offsetParent !== null && b.children.length < 3) achado = b;
+    });
+    return achado;
+  }
+  function esperar(n, cb){
+    var t0 = Date.now();
+    var i = setInterval(function(){
+      if (st.cancelar) { clearInterval(i); return fim('cancelado'); }
+      if ((window.__mpTextos||[]).length > n || Date.now() - t0 > 9000) { clearInterval(i); setTimeout(cb, 700); }
+    }, 300);
+  }
+  function fim(m){ st.achado = soma(); st.alvo = st.alvo || alvo(); st.msg = m; if (st.fimA < 0) st.fimA = (window.__mpTextos||[]).length; st.fim = true; }
+  function anterior(){
+    st.fase = 'anterior';
+    if (st.cancelar) return fim('cancelado');
+    if (cartoes() > 0 || st.cliques >= 15) return proximo();
+    var b = botao(/^Carregar Anterior$/i);
+    if (!b) return proximo();
+    var n = (window.__mpTextos||[]).length;
+    st.marcas.push(n);
+    b.scrollIntoView({block:'center'}); b.click(); st.cliques++;
+    esperar(n, anterior);
+  }
+  function proximo(){
+    if (st.fimA < 0) st.fimA = (window.__mpTextos||[]).length;
+    st.fase = 'proximo';
+    if (st.cancelar) return fim('cancelado');
+    st.alvo = alvo(); st.achado = soma();
+    if (st.alvo && st.achado >= st.alvo - Math.max(120, st.alvo / 30)) return fim('completo');
+    if (cartoes() > 1) return fim('chegou ao próximo capítulo');
+    if (st.cliques >= 60) return fim('limite de seções');
+    var b = botao(/^Carregar Pr[oó]ximo$/i);
+    if (!b) return fim('fim da página');
+    var n = (window.__mpTextos||[]).length;
+    b.scrollIntoView({block:'center'}); b.click(); st.cliques++;
+    esperar(n, proximo);
+  }
+  st.alvo = alvo(); st.achado = soma();
+  anterior();
+  return 'ok';
+})()
+    """.trimIndent()
+
+    /**
+     * Carrega todas as seções do capítulo pelo próprio site (botões "Carregar
+     * Anterior/Próximo"), somando o tempo até bater com o total do capítulo.
+     */
     private fun baixarCapitulo() {
-        aviso("Montando a lista do capítulo…")
-        val js = "JSON.stringify({api:(window.__mpApi||[]).map(function(a){return [a.url,a.texto];}), cab: window.__mpCab||{}, totais: $jsTotais})"
-        webView.evaluateJavascript(js) { bruto ->
-            val o = runCatching { JSONObject(JSONTokener(bruto).nextValue() as String) }.getOrElse { JSONObject() }
-            val api = o.optJSONArray("api")?.let { a ->
-                (0 until a.length()).map { a.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } }
-            }.orEmpty()
-            val cab = o.optJSONObject("cab") ?: JSONObject()
-            val siteCap = runCatching { JSONObject(o.optString("totais", "{}")).optInt("capitulo") }.getOrDefault(0)
-            val caminhos = synchronized(recentes) { recentes.toList() }
-            val pedido = montarPedido("", "")
-            // cabeçalhos de acesso que o site usa na API
-            val cabs = pedido.optJSONObject("cabecalhos") ?: JSONObject().also { pedido.put("cabecalhos", it) }
-            val apiCab = cabs.optJSONObject("api.estrategia.com") ?: JSONObject().also { cabs.put("api.estrategia.com", it) }
-            cab.keys().forEach { k -> apiCab.put(k, cab.optString(k)) }
-            Thread {
-                val res = runCatching { Capitulo.montar(HlsCliente(pedido) {}, api, caminhos) }
-                runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
-                    val r = res.getOrNull()
-                    if (r == null || r.videos.isEmpty()) {
-                        val diag = (r?.diagnostico ?: "") + (res.exceptionOrNull()?.let { "Erro: ${it.message}\n" } ?: "") +
-                            "Respostas da API guardadas: ${api.size} · cabeçalhos: ${cab.keys().asSequence().joinToString()}"
-                        AlertDialog.Builder(this)
-                            .setTitle("Não consegui montar o capítulo")
-                            .setMessage("Use \"Juntar os vídeos carregados nesta página\" por enquanto e me mande o diagnóstico:\n\n$diag")
-                            .setPositiveButton("Copiar diagnóstico") { _, _ ->
-                                getSystemService(android.content.ClipboardManager::class.java)
-                                    .setPrimaryClip(android.content.ClipData.newPlainText("Diagnóstico", diag))
-                                aviso("Diagnóstico copiado")
-                            }
-                            .setNegativeButton("Fechar", null)
-                            .show()
-                        return@runOnUiThread
-                    }
-                    mostrarCapitulo(r, siteCap, pedido)
-                }
-            }.start()
+        webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null)
+        val msg = TextView(this).apply {
+            val p = (20 * resources.displayMetrics.density).toInt()
+            setPadding(p, p / 2, p, 0); textSize = 15f
+            text = "Carregando as seções do capítulo…"
+        }
+        val janela = AlertDialog.Builder(this)
+            .setTitle("Capítulo inteiro")
+            .setView(msg)
+            .setNegativeButton("Parar") { _, _ -> webView.evaluateJavascript("window.__mpCap && (window.__mpCap.cancelar = true)", null) }
+            .setCancelable(false)
+            .show()
+        webView.evaluateJavascript(jsCarregarCapitulo, null)
+        val pergunta = "JSON.stringify(window.__mpCap || {})"
+        lateinit var checar: Runnable
+        checar = Runnable {
+            if (isFinishing || isDestroyed) return@Runnable
+            webView.evaluateJavascript(pergunta) { bruto ->
+                val st = runCatching { JSONObject(JSONTokener(bruto).nextValue() as String) }.getOrElse { JSONObject() }
+                val achado = st.optInt("achado")
+                val alvo = st.optInt("alvo")
+                msg.text = "Carregando as seções do capítulo…\n\n" +
+                    "Seções carregadas: ${st.optInt("cliques")}\n" +
+                    "Vídeos encontrados: ${Juntar.tempo(achado)}" + (if (alvo > 0) " de ${Juntar.tempo(alvo)}" else "")
+                if (st.optBoolean("fim")) {
+                    janela.dismiss()
+                    if (st.optString("msg") != "cancelado") concluirCapitulo(st)
+                } else principal.postDelayed(checar, 1000)
+            }
+        }
+        principal.postDelayed(checar, 1200)
+    }
+
+    private fun concluirCapitulo(st: JSONObject) {
+        webView.evaluateJavascript("JSON.stringify((window.__mpTextos||[]).map(function(t){return t.texto;}))") { bruto ->
+            val textos = runCatching {
+                val arr = JSONArray(JSONTokener(bruto).nextValue() as String)
+                (0 until arr.length()).map { arr.getString(it) }
+            }.getOrElse { emptyList() }
+            val inicio = st.optInt("inicio").coerceIn(0, textos.size)
+            val fimA = st.optInt("fimA", inicio).let { if (it < inicio) inicio else it }.coerceAtMost(textos.size)
+            val marcas = st.optJSONArray("marcas")?.let { a -> (0 until a.length()).map { a.getInt(it) } }.orEmpty()
+            // ordem: seções carregadas para trás (da mais antiga), as que já estavam, as carregadas para frente
+            val lotesA = (marcas + fimA).zipWithNext().map { (x, y) -> textos.subList(x.coerceIn(0, textos.size), y.coerceIn(0, textos.size)) }
+            val ordem = lotesA.asReversed().flatten() + textos.subList(0, inicio) + textos.subList(fimA, textos.size)
+            val alvo = st.optInt("alvo")
+
+            val vistos = HashSet<String>()
+            val grupos = mutableListOf<Capitulo.Grupo>()
+            var acumulado = 0
+            for (t in ordem) {
+                if (alvo > 0 && acumulado >= alvo - maxOf(120, alvo / 30)) break // já completou o capítulo
+                val vids = Juntar.videosDaPagina(listOf(t)).filter { vistos.add(it.url.substringBefore('?')) }
+                if (vids.isEmpty()) continue
+                val o = runCatching { JSONObject(t) }.getOrNull()
+                val dados = o?.optJSONObject("data") ?: o
+                val tit = listOf("title", "name").map { dados?.optString(it).orEmpty() }.firstOrNull { it.isNotBlank() }
+                grupos += Capitulo.Grupo(tit ?: "Seção ${grupos.size + 1}", vids)
+                acumulado += vids.sumOf { it.duracao }
+            }
+            if (grupos.isEmpty()) {
+                aviso("Não encontrei vídeos nesta página")
+                return@evaluateJavascript
+            }
+            val titulo = webView.title?.substringBefore(" | ")?.trim().orEmpty()
+            mostrarCapitulo(Capitulo.Resultado(titulo, grupos, ""), alvo, montarPedido("", ""))
         }
     }
 
@@ -490,7 +616,7 @@ class MainActivity : AppCompatActivity() {
             addView(resumo)
             addView(todos, android.widget.LinearLayout.LayoutParams(-1, -2).apply { leftMargin = dp(12) })
             addView(android.widget.ScrollView(this@MainActivity).apply { addView(lista) },
-                android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+                android.widget.LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.45).toInt()))
         }
         atualizar()
 

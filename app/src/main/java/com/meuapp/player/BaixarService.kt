@@ -73,8 +73,6 @@ class BaixarService : Service() {
                 .replace(Regex("\\s+"), " ").trim().take(90).ifEmpty { "videoaula" }
     }
 
-    /** Erro com mensagem já pronta para o usuário. */
-    private class Aviso(msg: String) : IOException(msg)
     private class Cancelado : IOException("cancelado")
 
     private class Tarefa(val id: String, val titulo: String, val p: JSONObject, val log: StringBuilder) {
@@ -154,30 +152,26 @@ class BaixarService : Service() {
 
     // ---------------------------------------------------------------- escolha
 
-    private fun lista(t: Tarefa, chave: String): List<String> {
-        val a = t.p.optJSONArray(chave) ?: JSONArray()
-        return (0 until a.length()).map { a.getString(it) }
-    }
-
-    private fun curto(u: String) = if (u.length > 140) u.take(140) + "…" else u
-
     private fun baixar(t: Tarefa): Pair<Uri, Long> {
+        val h = HlsCliente(t.p) { t.anota(it) }
         val src = t.p.optString("src")
-        val m3u8 = lista(t, "m3u8")
-        val mpd = lista(t, "mpd")
-        t.anota("Fonte do <video>: " + if (src.isEmpty()) "(vazia)" else curto(src))
-        t.anota("Playlists HLS vistas: ${m3u8.size} · DASH vistas: ${mpd.size}")
+        t.anota("Fonte do <video>: " + if (src.isEmpty()) "(vazia)" else h.curto(src))
+        t.anota("Playlists HLS vistas: ${h.lista("m3u8").size} · DASH vistas: ${h.lista("mpd").size}")
         val hosts = t.p.optJSONObject("cabecalhos")?.keys()?.asSequence()?.joinToString()
         t.anota("Cabeçalhos capturados de: " + (hosts?.ifEmpty { null } ?: "nenhum"))
 
         val tmp = File(cacheDir, "dl_" + t.id).apply { deleteRecursively(); mkdirs() }
         try {
             val semQuery = src.substringBefore('?').lowercase()
+            val variante = t.p.optString("variante")
             return when {
-                src.startsWith("http") && semQuery.endsWith(".m3u8") -> hls(t, listOf(src) + m3u8, tmp)
-                src.startsWith("http") && !semQuery.endsWith(".mpd") -> direto(t, src, tmp)
-                m3u8.isNotEmpty() -> hls(t, m3u8, tmp)
-                mpd.isNotEmpty() -> throw Aviso("Este vídeo usa o formato DASH, que o app ainda não baixa.")
+                variante.isNotEmpty() -> hls(t, h, variante, t.p.optString("audio").ifEmpty { null }, tmp)
+                src.startsWith("http") && !semQuery.endsWith(".m3u8") && !semQuery.endsWith(".mpd") -> direto(t, h, src, tmp)
+                h.lista("m3u8").isNotEmpty() || semQuery.endsWith(".m3u8") -> {
+                    val v = h.analisar().first()
+                    hls(t, h, v.url, v.audio, tmp)
+                }
+                h.lista("mpd").isNotEmpty() -> throw Aviso("Este vídeo usa o formato DASH, que o app ainda não baixa.")
                 else -> throw Aviso("Não achei o endereço do vídeo. Dê play, deixe tocar uns segundos e tente de novo.")
             }
         } finally {
@@ -185,77 +179,12 @@ class BaixarService : Service() {
         }
     }
 
-    // ---------------------------------------------------------------- rede
-
-    private val ignorar = setOf("range", "host", "connection", "accept-encoding", "content-length", "cookie", "if-range")
-
-    private fun abrir(url: String, t: Tarefa): HttpURLConnection {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 20_000
-        c.readTimeout = 30_000
-        c.instanceFollowRedirects = true
-        if (t.ua.isNotEmpty()) c.setRequestProperty("User-Agent", t.ua)
-        if (t.referer.isNotEmpty()) {
-            c.setRequestProperty("Referer", t.referer)
-            runCatching { URL(t.referer).let { c.setRequestProperty("Origin", "${it.protocol}://${it.host}") } }
-        }
-        // Mesmos cabeçalhos que o site usou para esse servidor (ex.: Authorization).
-        t.p.optJSONObject("cabecalhos")?.optJSONObject(URL(url).host)?.let { h ->
-            h.keys().forEach { k -> if (k.lowercase() !in ignorar) c.setRequestProperty(k, h.optString(k)) }
-        }
-        CookieManager.getInstance().getCookie(url)?.let { c.setRequestProperty("Cookie", it) }
-        return c
-    }
-
-    private fun get(url: String, t: Tarefa, anotar: Boolean = true): ByteArray {
-        val c = abrir(url, t)
-        try {
-            val code = c.responseCode
-            if (code !in 200..299) {
-                t.anota("GET ${curto(url)} → HTTP $code")
-                throw if (code == 401 || code == 403)
-                    Aviso("O servidor recusou o acesso ao vídeo (HTTP $code).")
-                else IOException("servidor respondeu $code")
-            }
-            val b = c.inputStream.use { it.readBytes() }
-            if (anotar) t.anota("GET ${curto(url)} → $code (${b.size / 1024} KB)")
-            return b
-        } finally {
-            c.disconnect()
-        }
-    }
-
-    /** Playlist lida, com o endereço FINAL (depois de redirecionamentos). */
-    private class Pl(val pedido: String, val url: String, val txt: String) {
-        val master get() = txt.contains("#EXT-X-STREAM-INF")
-    }
-
-    private fun lerPlaylist(url: String, t: Tarefa): Pl {
-        val c = abrir(url, t)
-        try {
-            val code = c.responseCode
-            if (code !in 200..299) {
-                t.anota("GET ${curto(url)} → HTTP $code")
-                throw if (code == 401 || code == 403)
-                    Aviso("O servidor recusou o acesso ao vídeo (HTTP $code).")
-                else IOException("servidor respondeu $code")
-            }
-            val txt = c.inputStream.use { String(it.readBytes()) }
-            val final = c.url.toString()
-            t.anota("GET ${curto(url)} → $code" + if (final != url) " ⇒ ${curto(final)}" else "")
-            if (!txt.contains("#EXTM3U")) throw IOException("não é playlist")
-            return Pl(url, final, txt)
-        } finally {
-            c.disconnect()
-        }
-    }
-
-    private fun getComRetentativa(url: String, t: Tarefa): ByteArray {
+    private fun getComRetentativa(h: HlsCliente, url: String, t: Tarefa): ByteArray {
         var erro: IOException? = null
         repeat(4) { n ->
             if (t.id in cancelados) throw Cancelado()
             try {
-                return get(url, t, anotar = false)
+                return h.get(url, anotar = false)
             } catch (e: Aviso) {
                 throw e
             } catch (e: IOException) {
@@ -263,19 +192,19 @@ class BaixarService : Service() {
                 Thread.sleep(1000L * (n + 1))
             }
         }
-        t.anota("Segmento falhou 4x: ${curto(url)}")
+        t.anota("Segmento falhou 4x: ${h.curto(url)}")
         throw erro ?: IOException("falha de rede")
     }
 
     // ---------------------------------------------------------------- arquivo direto
 
-    private fun direto(t: Tarefa, url: String, tmp: File): Pair<Uri, Long> {
+    private fun direto(t: Tarefa, h: HlsCliente, url: String, tmp: File): Pair<Uri, Long> {
         t.anota("Modo: arquivo direto")
         val dest = File(tmp, "video")
-        val c = abrir(url, t)
+        val c = h.abrir(url)
         try {
             val code = c.responseCode
-            t.anota("GET ${curto(url)} → HTTP $code · ${c.contentType} · ${c.contentLengthLong / 1048576} MB")
+            t.anota("GET ${h.curto(url)} → HTTP $code · ${c.contentType} · ${c.contentLengthLong / 1048576} MB")
             if (code == 401 || code == 403) throw Aviso("O servidor recusou o acesso ao vídeo (HTTP $code).")
             if (code !in 200..299) throw Aviso("O servidor respondeu com erro (HTTP $code).")
             val total = c.contentLengthLong
@@ -307,142 +236,42 @@ class BaixarService : Service() {
 
     // ---------------------------------------------------------------- HLS
 
-    private fun hls(t: Tarefa, candidatas: List<String>, tmp: File): Pair<Uri, Long> {
-        t.anota("Modo: HLS")
-        val (videoPl, audioPl) = escolherVideo(t, candidatas)
-
+    private fun hls(t: Tarefa, h: HlsCliente, videoPl: String, audioPl: String?, tmp: File): Pair<Uri, Long> {
+        t.anota("Modo: HLS · vídeo ${h.curto(videoPl)}" + (if (audioPl != null) " · áudio separado ${h.curto(audioPl)}" else ""))
         val partes = mutableListOf<File>()
         val v = File(tmp, "video")
-        baixarMidia(videoPl, v, t, if (audioPl != null) 0 to 85 else 0 to 100)
+        baixarMidia(h, videoPl, v, t, if (audioPl != null) 0 to 85 else 0 to 100)
         partes += v
         if (audioPl != null) {
             val a = File(tmp, "audio")
-            baixarMidia(audioPl, a, t, 85 to 100)
+            baixarMidia(h, audioPl, a, t, 85 to 100)
             partes += a
         }
         progresso(t, -1)
         val mp4 = File(tmp, "final.mp4")
-        return try {
-            remux(partes, mp4)
-            t.anota("Convertido para MP4 (${mp4.length() / 1048576} MB)")
-            salvarNaGaleria(mp4, nomeSeguro(t.titulo) + ".mp4", "video/mp4")
+        try {
+            val faixas = remux(partes, mp4)
+            t.anota("Faixas no MP4: $faixas (${mp4.length() / 1048576} MB)")
+            if (faixas.none { it.startsWith("audio/") }) {
+                throw Aviso("O vídeo baixado veio sem áudio. Toque em \"Copiar detalhes\" e me envie.")
+            }
+            return salvarNaGaleria(mp4, nomeSeguro(t.titulo) + ".mp4", "video/mp4")
+        } catch (e: Aviso) {
+            throw e
         } catch (e: Exception) {
-            t.anota("Conversão para MP4 falhou (${e.message}); salvando arquivo original")
+            t.anota("Conversão para MP4 falhou: ${e.javaClass.simpleName} ${e.message}")
+            if (audioPl != null) throw Aviso("Não consegui juntar o áudio com o vídeo.")
             val bruto = partes.first()
             val fmp4 = ehFmp4(bruto)
-            salvarNaGaleria(bruto, nomeSeguro(t.titulo) + if (fmp4) ".mp4" else ".ts",
+            return salvarNaGaleria(bruto, nomeSeguro(t.titulo) + if (fmp4) ".mp4" else ".ts",
                 if (fmp4) "video/mp4" else "video/mp2t")
         }
     }
 
-    private fun caminho(u: String): String? = runCatching { URL(u).let { it.host + it.path } }.getOrNull()
-
-    private fun segmentos(pl: Pl): List<String> = pl.txt.lines().map { it.trim() }
-        .filter { it.isNotEmpty() && !it.startsWith("#") }
-        .mapNotNull { runCatching { resolver(pl.url, it) }.getOrNull() }
-
-    private fun variantes(pl: Pl): List<String> {
-        val linhas = pl.txt.lines().map { it.trim() }
-        val r = mutableListOf<String>()
-        linhas.forEachIndexed { i, l ->
-            if (l.startsWith("#EXT-X-STREAM-INF")) {
-                linhas.drop(i + 1).firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
-                    ?.let { r += resolver(pl.url, it) }
-            }
-        }
-        return r
-    }
-
-    /**
-     * Descobre qual vídeo está tocando: a página costuma carregar listas de
-     * várias aulas, então compara os segmentos de cada lista com os pedaços
-     * de vídeo que a WebView baixou por último.
-     * Retorna (playlist de vídeo na melhor qualidade, playlist de áudio separado ou null).
-     */
-    private fun escolherVideo(t: Tarefa, candidatas: List<String>): Pair<String, String?> {
-        val recentes = lista(t, "recentes") // mais recente primeiro
-        val ordem = HashMap<String, Int>()
-        recentes.forEachIndexed { i, p -> ordem.putIfAbsent(p, i) }
-
-        val lidas = LinkedHashMap<String, Pl>() // por endereço pedido
-        var ultimoAviso: Aviso? = null
-        fun ler(u: String) {
-            if (lidas.containsKey(u)) return
-            try { lidas[u] = lerPlaylist(u, t) } catch (e: Aviso) { ultimoAviso = e } catch (_: IOException) {}
-        }
-        candidatas.distinct().take(15).forEach { ler(it) }
-        lidas.values.filter { it.master }.toList().forEach { m -> variantes(m).take(8).forEach { ler(it) } }
-        if (lidas.isEmpty()) throw (ultimoAviso ?: Aviso("Não consegui ler a lista do vídeo (playlist)."))
-
-        val masters = lidas.values.filter { it.master }
-        val medias = lidas.values.filter { !it.master }.distinctBy { it.url }
-
-        fun recencia(pl: Pl) = segmentos(pl).mapNotNull { caminho(it)?.let { c -> ordem[c] } }.minOrNull() ?: Int.MAX_VALUE
-        fun ehVarianteDe(m: Pl, media: Pl) = variantes(m).any { v ->
-            v == media.pedido || lidas[v]?.url == media.url || caminho(v) == caminho(media.url)
-        }
-
-        val tocando = medias.minByOrNull { recencia(it) }?.takeIf { recencia(it) != Int.MAX_VALUE }
-        val master: Pl? = if (tocando != null) {
-            t.anota("Vídeo tocando: ${curto(tocando.url)}")
-            masters.firstOrNull { ehVarianteDe(it, tocando) }
-        } else {
-            t.anota("Aviso: não deu para confirmar qual vídeo está tocando; usando a lista mais recente")
-            masters.firstOrNull()
-        }
-
-        if (master != null) {
-            val (v, a) = melhorVariante(master.url, master.txt)
-            t.anota("Qualidade escolhida: ${curto(v)}" + (if (a != null) " + áudio separado" else ""))
-            return v to a
-        }
-        val unica = tocando ?: medias.firstOrNull() ?: throw Aviso("Não consegui ler a lista do vídeo (playlist).")
-        t.anota("Sem lista de qualidades; usando ${curto(unica.url)}")
-        return unica.url to null
-    }
-
-    private fun atributos(linha: String): Map<String, String> {
-        val m = HashMap<String, String>()
-        Regex("([A-Z0-9-]+)=(\"[^\"]*\"|[^,]*)").findAll(linha.substringAfter(':')).forEach {
-            m[it.groupValues[1]] = it.groupValues[2].trim('"')
-        }
-        return m
-    }
-
-    private fun resolver(base: String, rel: String) = URL(URL(base), rel).toString()
-
-    private fun melhorVariante(base: String, txt: String): Pair<String, String?> {
-        val linhas = txt.lines().map { it.trim() }
-        val audios = HashMap<String, String>()
-        linhas.filter { it.startsWith("#EXT-X-MEDIA:") }.forEach {
-            val a = atributos(it)
-            val uri = a["URI"]
-            if (a["TYPE"] == "AUDIO" && uri != null) {
-                val g = a["GROUP-ID"] ?: ""
-                if (!audios.containsKey(g) || a["DEFAULT"] == "YES") audios[g] = resolver(base, uri)
-            }
-        }
-        var melhor: String? = null
-        var melhorBw = -1L
-        var melhorAudio: String? = null
-        for (i in linhas.indices) {
-            if (!linhas[i].startsWith("#EXT-X-STREAM-INF")) continue
-            val a = atributos(linhas[i])
-            val uri = linhas.drop(i + 1).firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: continue
-            val bw = a["BANDWIDTH"]?.toLongOrNull() ?: 0L
-            if (bw > melhorBw) {
-                melhorBw = bw
-                melhor = resolver(base, uri)
-                melhorAudio = a["AUDIO"]?.let { audios[it] }
-            }
-        }
-        return (melhor ?: throw Aviso("A lista do vídeo não tem nenhuma qualidade.")) to melhorAudio
-    }
-
     private class Seg(val url: String, val chave: ByteArray?, val iv: ByteArray?, val seq: Long)
 
-    private fun baixarMidia(urlPl: String, destino: File, t: Tarefa, faixa: Pair<Int, Int>) {
-        val pl = try { lerPlaylist(urlPl, t) } catch (e: Aviso) { throw e } catch (e: IOException) {
+    private fun baixarMidia(h: HlsCliente, urlPl: String, destino: File, t: Tarefa, faixa: Pair<Int, Int>) {
+        val pl = try { h.lerPlaylist(urlPl) } catch (e: Aviso) { throw e } catch (e: IOException) {
             throw Aviso("A lista do vídeo veio em formato inválido.")
         }
         val txt = pl.txt
@@ -458,38 +287,39 @@ class BaixarService : Service() {
             when {
                 l.startsWith("#EXT-X-MEDIA-SEQUENCE:") -> seq = l.substringAfter(':').trim().toLongOrNull() ?: 0L
                 l.startsWith("#EXT-X-KEY:") -> {
-                    val a = atributos(l)
+                    val a = h.atributos(l)
                     t.anota("Criptografia: ${a["METHOD"]} ${a["KEYFORMAT"] ?: ""}")
                     when (a["METHOD"]) {
                         null, "NONE" -> { chave = null; iv = null }
                         "AES-128" -> {
-                            val u = resolver(base, a["URI"] ?: throw Aviso("Chave do vídeo sem endereço."))
-                            chave = chaves.getOrPut(u) { get(u, t) }
+                            val u = h.resolver(base, a["URI"] ?: throw Aviso("Chave do vídeo sem endereço."))
+                            chave = chaves.getOrPut(u) { h.get(u) }
                             iv = a["IV"]?.let { hex(it) }
                         }
                         else -> throw Aviso("Este vídeo é protegido contra download (${a["METHOD"]}).")
                     }
                 }
-                l.startsWith("#EXT-X-MAP:") -> mapa = atributos(l)["URI"]?.let { resolver(base, it) }
+                l.startsWith("#EXT-X-MAP:") -> mapa = h.atributos(l)["URI"]?.let { h.resolver(base, it) }
                 l.startsWith("#EXT-X-BYTERANGE") -> throw Aviso("Formato de vídeo ainda não suportado (BYTERANGE).")
                 l.isNotEmpty() && !l.startsWith("#") -> {
-                    segs += Seg(resolver(base, l), chave, iv, seq)
+                    segs += Seg(h.resolver(base, l), chave, iv, seq)
                     seq++
                 }
             }
         }
         if (segs.isEmpty()) throw Aviso("A lista do vídeo está vazia.")
-        t.anota("Segmentos: ${segs.size} · primeiro: ${curto(segs.first().url)}")
+        t.anota("Segmentos: ${segs.size} · primeiro: ${h.curto(segs.first().url)}")
 
         var ultima = 0L
         FileOutputStream(destino).use { out ->
-            mapa?.let { out.write(get(it, t)) }
+            mapa?.let { out.write(h.get(it)) }
             segs.forEachIndexed { i, s ->
                 if (t.id in cancelados) throw Cancelado()
-                var b = getComRetentativa(s.url, t)
+                var b = getComRetentativa(h, s.url, t)
                 val k = s.chave
                 if (k != null) b = decifrar(b, k, s.iv ?: ivDaSequencia(s.seq))
-                out.write(b)
+                if (i == 0) t.anota("Início do 1º segmento: " + b.take(4).joinToString(" ") { "%02x".format(it) })
+                out.write(semId3(b))
                 val agora = System.currentTimeMillis()
                 if (agora - ultima > 1000 || i == segs.size - 1) {
                     ultima = agora
@@ -497,6 +327,18 @@ class BaixarService : Service() {
                 }
             }
         }
+    }
+
+    /** Segmentos de áudio puro (AAC) começam com uma etiqueta ID3 que atrapalha a junção. */
+    private fun semId3(b: ByteArray): ByteArray {
+        var ini = 0
+        while (b.size - ini > 10 && b[ini] == 'I'.code.toByte() && b[ini + 1] == 'D'.code.toByte() && b[ini + 2] == '3'.code.toByte()) {
+            val tam = ((b[ini + 6].toInt() and 0x7f) shl 21) or ((b[ini + 7].toInt() and 0x7f) shl 14) or
+                ((b[ini + 8].toInt() and 0x7f) shl 7) or (b[ini + 9].toInt() and 0x7f)
+            val rodape = if (b[ini + 5].toInt() and 0x10 != 0) 10 else 0
+            ini += 10 + tam + rodape
+        }
+        return if (ini == 0 || ini >= b.size) b else b.copyOfRange(ini, b.size)
     }
 
     private fun hex(s: String): ByteArray {
@@ -521,10 +363,11 @@ class BaixarService : Service() {
         it.read(b) == 8 && String(b, 4, 4, Charsets.ISO_8859_1) in setOf("ftyp", "styp", "moof")
     }
 
-    /** Junta as faixas (vídeo e, se houver, áudio separado) num .mp4 sem recodificar. */
-    private fun remux(entradas: List<File>, saida: File) {
+    /** Junta as faixas (vídeo e, se houver, áudio separado) num .mp4 sem recodificar. Retorna os tipos das faixas. */
+    private fun remux(entradas: List<File>, saida: File): List<String> {
         val muxer = MediaMuxer(saida.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         val exs = entradas.map { f -> MediaExtractor().apply { setDataSource(f.path) } }
+        val tipos = mutableListOf<String>()
         try {
             val destino = HashMap<Pair<Int, Int>, Int>()
             var temVideo = false
@@ -541,10 +384,12 @@ class BaixarService : Service() {
                     if (!usar) continue
                     ex.selectTrack(i)
                     destino[e to i] = muxer.addTrack(fmt)
+                    tipos += mime
                 }
             }
             if (!temVideo) throw IOException("sem faixa de vídeo")
-            val base = exs.map { it.sampleTime }.filter { it >= 0 }.minOrNull() ?: 0L
+            // Cada arquivo começa no zero (áudio AAC puro não tem relógio próprio).
+            val bases = exs.map { it.sampleTime.coerceAtLeast(0) }
             muxer.start()
             val buf = ByteBuffer.allocate(8 * 1024 * 1024)
             val info = MediaCodec.BufferInfo()
@@ -556,7 +401,7 @@ class BaixarService : Service() {
                     if (n < 0) break
                     val m = destino[e to tr]
                     if (m != null) {
-                        info.set(0, n, (ex.sampleTime - base).coerceAtLeast(0),
+                        info.set(0, n, (ex.sampleTime - bases[e]).coerceAtLeast(0),
                             if (ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0)
                                 MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
                         muxer.writeSampleData(m, buf, info)
@@ -565,6 +410,7 @@ class BaixarService : Service() {
                 }
             }
             muxer.stop()
+            return tipos
         } finally {
             runCatching { muxer.release() }
             exs.forEach { runCatching { it.release() } }

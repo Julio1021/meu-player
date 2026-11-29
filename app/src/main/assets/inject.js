@@ -51,7 +51,7 @@
   var CSS = [
     ':host{all:initial}',
     '*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;font-family:Roboto,system-ui,sans-serif}',
-    '.mp{position:absolute;top:0;left:0;right:0;bottom:0;background:#000;color:#fff;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:manipulation}',
+    '.mp{position:absolute;top:0;left:0;right:0;bottom:0;background:#000;color:#fff;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none}',
     '.palco{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center}',
     '.palco video{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:contain!important;background:#000!important;position:static!important;transform:none!important;display:block!important;opacity:1!important;visibility:visible!important;margin:0!important;border:0!important}',
     '.mp.preencher .palco video{object-fit:cover!important}',
@@ -66,7 +66,7 @@
     '.ic{width:46px;height:46px;flex:none}',
     '.ic svg{width:26px;height:26px}',
     '.titulo{flex:1;min-width:0;font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}',
-    '.vel{flex:none;height:34px;padding:0 14px;border-radius:17px;font-size:14px;font-weight:600;background:rgba(255,255,255,.14);margin-left:4px}',
+    '.res{flex:none;font-size:12px;font-weight:700;padding:3px 7px;border:1.5px solid rgba(255,255,255,.8);border-radius:5px;margin:0 6px;letter-spacing:.3px}','.res:empty{display:none}','.vel{flex:none;height:34px;padding:0 14px;border-radius:17px;font-size:14px;font-weight:600;background:rgba(255,255,255,.14);margin-left:4px}',
     '.centro{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:44px}',
     '.seek{width:58px;height:58px}',
     '.seek svg{width:38px;height:38px}',
@@ -107,6 +107,7 @@
         '<div class="topo">' +
           '<button class="ic fechar" aria-label="Fechar">' + IC.fechar + '</button>' +
           '<div class="titulo"></div>' +
+          '<span class="res"></span>' +
           '<button class="ic baixar" aria-label="Baixar vídeo">' + IC.baixar + '</button>' +
           '<button class="ic ajuste" aria-label="Preencher tela">' + IC.ajuste + '</button>' +
           '<button class="vel" aria-label="Velocidade">1x</button>' +
@@ -151,7 +152,7 @@
     var sr = host.attachShadow({ mode: 'closed' });
     sr.innerHTML = '<style>' + CSS + '</style>' + HTML;
     ['mp', 'palco', 'toque', 'ui', 'titulo', 'fechar', 'ajuste', 'vel', 'volta', 'play', 'avanca',
-     'baixar', 'atual', 'barra', 'total', 'girar', 'esq', 'dir', 'turbo', 'menu', 'opcoes'
+     'baixar', 'res', 'atual', 'barra', 'total', 'girar', 'esq', 'dir', 'turbo', 'menu', 'opcoes'
     ].forEach(function (c) { $[c] = sr.querySelector('.' + c); });
     document.documentElement.appendChild(host);
     ligarUi();
@@ -337,6 +338,14 @@
 
   function carregando(sim) { $.mp.classList.toggle('carregando', !!sim); }
 
+  function atualizarRes() {
+    if (!video) return;
+    var h = video.videoHeight, w = video.videoWidth;
+    var lado = Math.min(w, h);
+    $.res.textContent = h ? (lado >= 2000 ? '4K' : lado + 'p') : '';
+    $.res.title = w && h ? w + '×' + h : '';
+  }
+
   function atualizarVel() {
     if (!video) return;
     var v = video.playbackRate;
@@ -348,13 +357,15 @@
     var h = {
       play: onEstado, pause: onEstado, ended: onEstado,
       timeupdate: atualizarTempo, progress: atualizarTempo,
-      durationchange: atualizarTempo, loadedmetadata: atualizarTempo,
+      durationchange: atualizarTempo,
+      loadedmetadata: function () { atualizarTempo(); atualizarRes(); },
       waiting: function () { carregando(true); },
       seeking: function () { if (!video.paused) carregando(true); },
       playing: function () { carregando(false); },
       canplay: function () { carregando(false); },
       seeked: function () { carregando(false); },
-      ratechange: atualizarVel
+      ratechange: atualizarVel,
+      resize: atualizarRes
     };
     Object.keys(h).forEach(function (k) {
       v.addEventListener(k, h[k]);
@@ -409,6 +420,7 @@
     onEstado();
     atualizarTempo();
     atualizarVel();
+    atualizarRes();
     mostrarUi();
   }
 
@@ -436,6 +448,21 @@
     app('telaLigada', false);
     app('playerAberto', false);
   }
+
+  // Trava o zoom da página: com zoom a tela "anda" e sai do enquadramento.
+  (function travarZoom() {
+    try {
+      var conteudo = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+      var m = document.querySelector('meta[name="viewport"]');
+      if (!m) {
+        m = document.createElement('meta');
+        m.name = 'viewport';
+        (document.head || document.documentElement).appendChild(m);
+      }
+      if (m.content !== conteudo) m.content = conteudo;
+      document.documentElement.style.overflowX = 'hidden';
+    } catch (e) {}
+  })();
 
   // Abre o player sempre que um vídeo da página começar a tocar.
   // (Eventos de mídia não borbulham, mas passam pela fase de captura.)

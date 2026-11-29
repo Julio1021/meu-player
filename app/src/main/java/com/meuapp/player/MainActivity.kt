@@ -29,6 +29,7 @@ import android.webkit.*
 import android.widget.FrameLayout
 import android.widget.ProgressBar
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -160,6 +161,47 @@ class MainActivity : AppCompatActivity() {
                 synchronized(cabecalhos) { cabecalhos.forEach { (h, m) -> o.put(h, JSONObject(m)) } }
             })
         }
+        val ehHls = src.substringBefore('?').lowercase().endsWith(".m3u8") ||
+            (!src.startsWith("http") && synchronized(m3u8Vistas) { m3u8Vistas.isNotEmpty() })
+        if (!ehHls) {
+            iniciarDownload(pedido)
+            return
+        }
+        // Lê as qualidades disponíveis e deixa escolher.
+        aviso("Verificando as qualidades disponíveis…")
+        Thread {
+            val qualidades = runCatching { HlsCliente(pedido) {}.analisar() }.getOrNull()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (qualidades.isNullOrEmpty() || qualidades.size == 1) {
+                    qualidades?.firstOrNull()?.let { escolher(pedido, it) }
+                    iniciarDownload(pedido)
+                    return@runOnUiThread
+                }
+                val nomes = qualidades.map { v ->
+                    val tam = HlsCliente.tamanhoTexto(v.tamanhoEstimado())
+                    v.rotulo() + (if (v.largura > 0) "  (${v.largura}×${v.altura})" else "") +
+                        (if (tam.isNotEmpty()) "  ·  ~$tam" else "")
+                }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("Qualidade do download")
+                    .setItems(nomes) { _, i ->
+                        escolher(pedido, qualidades[i])
+                        iniciarDownload(pedido)
+                    }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            }
+        }.start()
+    }
+
+    private fun escolher(pedido: JSONObject, v: HlsCliente.Variante) {
+        pedido.put("variante", v.url)
+        pedido.put("audio", v.audio ?: "")
+        pedido.put("qualidade", v.rotulo())
+    }
+
+    private fun iniciarDownload(pedido: JSONObject) {
         BaixarService.iniciar(this, pedido)
         aviso("Download iniciado — acompanhe em Meus downloads")
     }
@@ -259,9 +301,15 @@ class MainActivity : AppCompatActivity() {
             domStorageEnabled = true
             databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
-            loadWithOverviewMode = true
-            useWideViewPort = true
+            // Sem zoom: a página fica sempre no tamanho da tela.
+            loadWithOverviewMode = false
+            useWideViewPort = false
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
+            textZoom = 100
         }
+        webView.setInitialScale(0)
 
         CookieManager.getInstance().apply {
             setAcceptCookie(true)

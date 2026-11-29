@@ -139,7 +139,8 @@ class DownloadsActivity : AppCompatActivity() {
         })
         val (txt, cor) = when {
             it.status == Downloads.CONCLUIDO ->
-                "Concluído · ${tamanho(it.tamanho)} · ${data(it.criado)}" to "#81C784"
+                "Concluído · " + (qualidade(it)?.let { q -> "$q · " } ?: "") +
+                    "${tamanho(it.tamanho)} · ${data(it.criado)}" to "#81C784"
             it.status == Downloads.FALHOU ->
                 "Falhou — toque para ver o motivo" to "#E57373"
             it.interrompido() ->
@@ -226,12 +227,27 @@ class DownloadsActivity : AppCompatActivity() {
         if (it.status == Downloads.CONCLUIDO) {
             acoes += "Assistir" to { aoTocar(id) }
             acoes += "Abrir em outro app" to { abrirFora(it) }
+            acoes += "Ver detalhes técnicos" to { mostrarDetalhes(it) }
         }
         acoes += "Excluir" to { confirmarExcluir(it) }
         AlertDialog.Builder(this)
             .setTitle(it.titulo)
             .setItems(acoes.map { a -> a.first }.toTypedArray()) { _, i -> acoes[i].second() }
             .show()
+    }
+
+    private fun mostrarDetalhes(it: Downloads.Item) {
+        val txt = it.detalhes ?: "Sem detalhes."
+        AlertDialog.Builder(this)
+            .setTitle(it.titulo)
+            .setMessage(txt)
+            .setPositiveButton("Fechar", null)
+            .setNeutralButton("Copiar") { _, _ ->
+                getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("Detalhes do download", "${it.titulo}\n$txt"))
+                Toast.makeText(this, "Detalhes copiados", Toast.LENGTH_SHORT).show()
+            }
+            .show().findViewById<TextView>(android.R.id.message)?.setTextIsSelectable(true)
     }
 
     private fun abrirFora(it: Downloads.Item) {
@@ -268,6 +284,9 @@ class DownloadsActivity : AppCompatActivity() {
             else if (Build.VERSION.SDK_INT >= 29) contentResolver.delete(uri, null, null)
         }
     }
+
+    private fun qualidade(it: Downloads.Item): String? =
+        it.pedido?.let { p -> runCatching { JSONObject(p).optString("qualidade") }.getOrNull() }?.ifEmpty { null }
 
     private fun tamanho(b: Long) = when {
         b >= 1L shl 30 -> String.format(Locale("pt", "BR"), "%.1f GB", b / 1073741824.0)

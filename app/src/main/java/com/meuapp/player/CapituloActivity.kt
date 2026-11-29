@@ -131,7 +131,7 @@ class CapituloActivity : AppCompatActivity() {
         val botoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(16), 0, dp(6)) }
         val alvo = proximo(videos)
         botoes.addView(MaterialButton(this).apply {
-            text = if (alvo == videos.firstOrNull()?.id && Progresso.de(context, alvo).posicao < 5000) "Assistir" else "Continuar"
+            text = if (alvo != null && alvo == videos.firstOrNull()?.id && Progresso.de(context, alvo).posicao < 5000) "Assistir" else "Continuar"
             isAllCaps = false; textSize = 15f
             setIconResource(R.drawable.ms_play)
             cornerRadius = dp(24)

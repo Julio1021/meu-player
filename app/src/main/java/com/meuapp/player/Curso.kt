@@ -218,7 +218,8 @@ object CursoApi {
         val vistos = HashSet<String>()
         for (i in 0 until subs.length()) {
             val sb = subs.optJSONObject(i) ?: continue
-            sb.optString("id").takeIf { it.isNotBlank() }?.let { if (!vistos.add("b:$it")) continue }
+            val idBloco = sb.optString("id")
+            if (idBloco.isNotBlank() && !vistos.add("b:$idBloco")) continue
             if (sb.has("is_active") && !sb.optBoolean("is_active", true)) continue
             val res = sb.optJSONObject("data")?.optJSONObject("resolved")
                 ?: sb.optJSONObject("simple_data")?.optJSONObject("resolved") ?: continue

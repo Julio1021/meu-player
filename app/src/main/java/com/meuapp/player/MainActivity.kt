@@ -630,6 +630,41 @@ class MainActivity : AppCompatActivity() {
             put("qualidade", "Original · ${videos.size} vídeos juntos · ${Juntar.tempo(videos.sumOf { it.duracao })}")
         }
 
+        // Confere a resolução de cada vídeo: os diferentes vão num arquivo à parte.
+        val aviso = TextView(this).apply {
+            textSize = 13f; setPadding(dp(20), 0, dp(20), dp(4))
+            text = "Conferindo a resolução dos vídeos…"
+        }
+        corpo.addView(aviso, 1)
+        Thread {
+            val cliente = HlsCliente(pedidoBase) {}
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+            val res = try {
+                pool.invokeAll(caixas.map { (_, v) -> java.util.concurrent.Callable { v to cliente.resolucao(v.url) } }, 60,
+                    java.util.concurrent.TimeUnit.SECONDS).mapNotNull { runCatching { it.get() }.getOrNull() }.toMap()
+            } finally { pool.shutdownNow() }
+            val principal = res.entries.filter { it.value != null }
+                .groupBy { it.value!! }.maxByOrNull { (_, l) -> l.sumOf { it.key.duracao } }?.key
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                var diferentes = 0
+                caixas.forEach { (cb, v) ->
+                    val rv = res[v] ?: return@forEach
+                    if (principal != null && rv != principal) {
+                        diferentes++
+                        cb.text = "${cb.text}\n⚠️ ${rv.first}×${rv.second} no site — será ampliado para ${principal.second}p"
+                        cb.setTextColor(android.graphics.Color.parseColor("#FFB74D"))
+                    }
+                }
+                aviso.text = when {
+                    principal == null -> "Não deu para conferir a resolução agora (será conferida ao juntar)."
+                    diferentes == 0 -> "✅ Todos em ${principal.first}×${principal.second} — tudo num arquivo só, sem perda."
+                    else -> "⚠️ $diferentes vídeo(s) em resolução menor no site: serão ampliados para " +
+                        "${principal.first}×${principal.second} e juntados. Os demais não são mexidos."
+                }
+            }
+        }.start()
+
         AlertDialog.Builder(this)
             .setTitle(r.titulo.ifBlank { "Capítulo" })
             .setView(corpo)

@@ -29,7 +29,9 @@ object Downloads {
         var nuvem: String? = null,
         var nuvemProgresso: Int = 0,
         var nuvemErro: String? = null,
-        var nuvemId: Long = 0
+        var nuvemId: Long = 0,
+        /** Aviso para mostrar na lista (ex.: vídeo com resolução diferente). */
+        var observacao: String? = null
     ) {
         /** Ficou "baixando" mas o app foi fechado no meio. */
         fun interrompido() = status == BAIXANDO && id !in BaixarService.ativos
@@ -68,7 +70,8 @@ object Downloads {
                         nuvem = o.optString("nuvem").ifEmpty { null },
                         nuvemProgresso = o.optInt("nuvemProgresso"),
                         nuvemErro = o.optString("nuvemErro").ifEmpty { null },
-                        nuvemId = o.optLong("nuvemId")
+                        nuvemId = o.optLong("nuvemId"),
+                        observacao = o.optString("observacao").ifEmpty { null }
                     )
                 }
             }
@@ -89,6 +92,7 @@ object Downloads {
                 put("posicao", it.posicao); put("pedido", it.pedido ?: "")
                 put("nuvem", it.nuvem ?: ""); put("nuvemProgresso", it.nuvemProgresso)
                 put("nuvemErro", it.nuvemErro ?: ""); put("nuvemId", it.nuvemId)
+                put("observacao", it.observacao ?: "")
             })
         }
         val f = arquivo(ctx)

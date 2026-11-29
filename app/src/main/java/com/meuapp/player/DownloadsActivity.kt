@@ -122,7 +122,7 @@ class DownloadsActivity : AppCompatActivity() {
         val itens = Downloads.lista(this)
         // Só redesenha se algo mudou (evita piscar).
         val nova = itens.joinToString {
-            "${it.id}${it.status}${it.progresso}${it.interrompido()}${it.nuvem}${it.nuvemProgresso}${it.nuvemParada()}${it.uri}"
+            "${it.id}${it.status}${it.progresso}${it.interrompido()}${it.nuvem}${it.nuvemProgresso}${it.nuvemParada()}${it.uri}${it.observacao}"
         }
         if (nova == assinatura) return
         assinatura = nova
@@ -178,6 +178,14 @@ class DownloadsActivity : AppCompatActivity() {
                 progress = it.progresso
                 isIndeterminate = it.progresso <= 0
             }, LinearLayout.LayoutParams(MATCH_PARENT, dp(10)).apply { topMargin = dp(8) })
+        }
+        it.observacao?.let { obs ->
+            caixa.addView(TextView(this).apply {
+                text = obs
+                setTextColor(Color.parseColor("#FFB74D"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(0, dp(3), 0, 0)
+            })
         }
         val (nuvemTxt, nuvemCor) = when {
             it.nuvem == "ok" -> (if (it.uri == null) "☁ Só no pCloud (toca pela internet)" else "☁ Salvo no pCloud") to "#81D4FA"

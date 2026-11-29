@@ -52,6 +52,11 @@
             android:foregroundServiceType="dataSync" />
 
         <service
+            android:name=".ConversorService"
+            android:exported="false"
+            android:process=":conversao" />
+
+        <service
             android:name=".PlayerService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />

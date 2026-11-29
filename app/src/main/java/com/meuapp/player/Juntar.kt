@@ -80,6 +80,27 @@ object Juntar {
         val afmt: MediaFormat? get() = if (audio >= 0) ex.getTrackFormat(audio) else null
     }
 
+    /** Formato de um .mp4: vídeos com a mesma [chave] podem ser colados sem recodificar. */
+    class Formato(val chave: String, val largura: Int, val altura: Int, val amostragem: Int, val canais: Int) {
+        val res get() = "${largura}×$altura"
+    }
+
+    fun formato(f: File): Formato {
+        val x = abrir(f)
+        try {
+            val v = x.vfmt
+            val a = x.afmt
+            val w = int(v, MediaFormat.KEY_WIDTH)
+            val h = int(v, MediaFormat.KEY_HEIGHT)
+            val sr = int(a, MediaFormat.KEY_SAMPLE_RATE)
+            val ch = int(a, MediaFormat.KEY_CHANNEL_COUNT)
+            val chave = listOf(v.getString(MediaFormat.KEY_MIME), w, h, a?.getString(MediaFormat.KEY_MIME), sr, ch).joinToString("|")
+            return Formato(chave, w, h, sr, ch)
+        } finally {
+            runCatching { x.ex.release() }
+        }
+    }
+
     private fun abrir(f: File): Faixas {
         val ex = MediaExtractor()
         ex.setDataSource(f.path)

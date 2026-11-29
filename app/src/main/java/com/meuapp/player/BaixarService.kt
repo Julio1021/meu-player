@@ -405,21 +405,106 @@ class BaixarService : Service() {
             partes += dest
         }
         progresso(t, -1)
-        val saida = File(tmp, "juntado.mp4")
-        try {
-            val total = Juntar.juntar(partes, nomes, saida, { t.anota(it) }, { t.id in cancelados })
-            // confere a duração final com a soma informada pelo site
-            val esperado = itens.sumOf { it.optInt("duracao") }
-            if (esperado > 0) {
-                val dif = kotlin.math.abs(total - esperado)
-                t.anota(if (dif <= 3L * itens.size + 5) "Conferência: ✅ ${total} s (site: ${esperado} s)"
-                        else "Conferência: ⚠️ arquivo com ${total} s, site informa ${esperado} s")
+
+        // Agrupa por formato: só dá para colar sem recodificar vídeos do mesmo formato.
+        val formatos = partes.map { runCatching { Juntar.formato(it) }.getOrElse { e ->
+            throw Aviso("Não consegui ler um dos vídeos (${e.message}).")
+        } }.toMutableList()
+        val porFormato = LinkedHashMap<String, MutableList<Int>>()
+        formatos.forEachIndexed { i, f -> porFormato.getOrPut(f.chave) { mutableListOf() } += i }
+        // formato principal: o de maior duração somada
+        val principal = porFormato.maxByOrNull { (_, idx) -> idx.sumOf { itens[it].optInt("duracao").coerceAtLeast(1) } }!!.key
+        val fp = formatos[porFormato[principal]!!.first()]
+        val separados = mutableListOf<Int>()
+        val observacoes = mutableListOf<String>()
+
+        // Vídeos em outro formato: converte só eles para o formato principal (os demais não são tocados).
+        val diferentes = porFormato.filterKeys { it != principal }.values.flatten().sorted()
+        if (diferentes.isNotEmpty()) {
+            t.anota("Formato principal: ${fp.res} · diferentes: " + diferentes.joinToString { "${it + 1} (${formatos[it].res})" })
+            // taxa de dados do principal (para a conversão não perder nitidez)
+            val idxP = porFormato[principal]!!
+            val bytes = idxP.sumOf { partes[it].length() }
+            val seg = idxP.sumOf { itens[it].optInt("duracao") }.coerceAtLeast(1)
+            val taxa = maxOf(1_500_000, (bytes * 8 / seg * 1.3).toInt())
+            diferentes.forEach { i ->
+                val f = formatos[i]
+                val curto = nomes[i].take(60)
+                Downloads.alterar(this, t.id) { it.observacao = "⚠️ Convertendo \"$curto\" (${f.res}) para ${fp.res}…" }
+                nm.notify(ID_PROGRESSO, NotificationCompat.Builder(this, CANAL)
+                    .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(t.titulo)
+                    .setContentText("Convertendo vídeo ${f.altura}p para ${fp.altura}p…")
+                    .setProgress(100, 0, true).setOngoing(true).setOnlyAlertOnce(true).build())
+                val convertido = File(tmp, "convertido_$i.mp4")
+                try {
+                    ConversorService.converter(this, partes[i], convertido, fp.largura, fp.altura, taxa,
+                        fp.amostragem, fp.canais, f.canais, f.amostragem, { t.id in cancelados }) { pct ->
+                        nm.notify(ID_PROGRESSO, NotificationCompat.Builder(this, CANAL)
+                            .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(t.titulo)
+                            .setContentText("Convertendo vídeo ${f.altura}p para ${fp.altura}p… $pct%")
+                            .setProgress(100, pct, false).setOngoing(true).setOnlyAlertOnce(true).build())
+                    }
+                    val novo = Juntar.formato(convertido)
+                    if (novo.chave != principal) throw IOException("formato após conversão: ${novo.res} (${novo.chave})")
+                    partes[i].delete()
+                    partes[i] = convertido
+                    formatos[i] = novo
+                    observacoes += "⚠️ \"$curto\" é ${f.res} no site — ampliado para ${fp.res}"
+                    t.anota("Parte ${i + 1} convertida de ${f.res} para ${fp.res} (taxa ${taxa / 1000} kbps)")
+                } catch (e: Exception) {
+                    if (t.id in cancelados) throw Cancelado()
+                    t.anota("Conversão da parte ${i + 1} falhou: ${e.message} — vai num arquivo à parte")
+                    separados += i
+                    observacoes += "⚠️ \"$curto\" (${f.res}) salvo num arquivo à parte"
+                }
             }
-        } catch (e: Aviso) {
-            throw e
-        } catch (e: Exception) {
-            t.anota("Junção falhou: ${e.javaClass.simpleName} ${e.message}")
-            throw Aviso("Não consegui juntar os vídeos. Toque em \"Copiar detalhes\" e me envie.")
+            Downloads.alterar(this, t.id) { it.observacao = observacoes.joinToString("\n") }
+        }
+
+        fun juntarGrupo(idx: List<Int>, destino: File): Long {
+            if (idx.size == 1) { partes[idx[0]].copyTo(destino, overwrite = true); return itens[idx[0]].optLong("duracao") }
+            return try {
+                Juntar.juntar(idx.map { partes[it] }, idx.map { nomes[it] }, destino, { t.anota(it) }, { t.id in cancelados })
+            } catch (e: Aviso) {
+                throw e
+            } catch (e: Exception) {
+                t.anota("Junção falhou: ${e.javaClass.simpleName} ${e.message}")
+                throw Aviso("Não consegui juntar os vídeos. Toque em \"Copiar detalhes\" e me envie.")
+            }
+        }
+
+        // Plano B: o que não deu para converter vai num arquivo à parte.
+        separados.forEach { i ->
+            val extra = File(tmp, "extra_$i.mp4")
+            partes[i].copyTo(extra, overwrite = true)
+            val nomeExtra = nomes[i]
+            val (uri, tam) = salvarNaGaleria(extra, nomeSeguro(nomeExtra) + ".mp4", "video/mp4")
+            extra.delete()
+            val idExtra = UUID.randomUUID().toString()
+            Downloads.salvar(this, Downloads.Item(
+                id = idExtra, titulo = nomeSeguro(nomeExtra), status = Downloads.CONCLUIDO, progresso = 100,
+                uri = uri.toString(), tamanho = tam,
+                pedido = JSONObject().put("qualidade", "Original · ${formatos[i].res}").toString(),
+                observacao = "⚠️ Resolução diferente (${formatos[i].res}) — separado de \"${t.titulo}\"",
+                detalhes = "Separado do download \"${t.titulo}\" por ter outra resolução (${formatos[i].res})."
+            ))
+            if (Pcloud.conectado(this) && Pcloud.auto(this)) {
+                Downloads.alterar(this, idExtra) { it.nuvem = "enviando" }
+                ativos += "nuvem:$idExtra"
+                try { enviarNuvem(idExtra) } finally { ativos.remove("nuvem:$idExtra") }
+            }
+        }
+        val grupos = mapOf(principal to partes.indices.filter { it !in separados }.toMutableList())
+        progresso(t, -1)
+
+        val idxPrincipal = grupos[principal]!!
+        val saida = File(tmp, "juntado.mp4")
+        val total = juntarGrupo(idxPrincipal, saida)
+        val esperado = idxPrincipal.sumOf { itens[it].optInt("duracao") }
+        if (esperado > 0) {
+            val dif = kotlin.math.abs(total - esperado)
+            t.anota(if (dif <= 3L * idxPrincipal.size + 5) "Conferência: ✅ ${total} s (site: ${esperado} s)"
+                    else "Conferência: ⚠️ arquivo com ${total} s, site informa ${esperado} s")
         }
         partes.forEach { it.delete() }
         return salvarNaGaleria(saida, nomeSeguro(t.titulo) + ".mp4", "video/mp4")

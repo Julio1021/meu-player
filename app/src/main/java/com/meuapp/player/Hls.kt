@@ -526,6 +526,15 @@ class HlsCliente(val p: JSONObject, private val anota: (String) -> Unit) {
         }
     }
 
+    /** Resolução real de um .mp4 (lê só o cabeçalho). Null se não deu para ler. */
+    fun resolucao(url: String): Pair<Int, Int>? {
+        val t = testar(url, 0)
+        if (!t.encontrado) return null
+        val m = Mp4Testado(Mp4(url, "", 0), t, false)
+        runCatching { lerCabecalho(m) }
+        return if (m.altura > 0) m.largura to m.altura else null
+    }
+
     companion object {
         fun tamanhoTexto(b: Long): String = when {
             b <= 0 -> ""

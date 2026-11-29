@@ -178,7 +178,7 @@ object CursoApi {
                 if (cont == null || cont.keys().asSequence().any { k -> k.contains("video", true) && cont.optInt(k) > 0 }) comVideo += itemId
             }
             val seg = estimativas?.optJSONObject(chapterId)?.optJSONObject("complete")?.optInt("video_estimate_seconds") ?: 0
-            CapituloCurso(chapterId, c.optString("name").trim(), c.optInt("order_index", i), itens, comVideo, seg, tipos)
+            CapituloCurso(chapterId, c.optString("name").trim(), c.optInt("order_index", i), itens, comVideo, tipos, seg)
         }.sortedBy { it.ordem }
         val nome = raiz.optString("name").trim()
         registrarCurso(ctx, slug, nome)

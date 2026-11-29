@@ -283,6 +283,7 @@ class BaixarService : Service() {
         try {
             val semQuery = src.substringBefore('?').lowercase()
             val variante = t.p.optString("variante")
+            t.p.optJSONArray("juntar")?.let { return juntarVideos(t, h, it, tmp) }
             return when {
                 variante.isNotEmpty() -> hls(t, h, variante, t.p.optString("audio").ifEmpty { null }, tmp)
                 src.startsWith("http") && !semQuery.endsWith(".m3u8") && !semQuery.endsWith(".mpd") -> direto(t, h, src, tmp)
@@ -351,6 +352,70 @@ class BaixarService : Service() {
             c.disconnect()
         }
         return salvarNaGaleria(dest, nomeSeguro(t.titulo) + ".mp4", "video/mp4")
+    }
+
+    // ---------------------------------------------------------------- juntar vídeos
+
+    /** Baixa os originais e junta tudo num .mp4 só, sem recodificar. */
+    private fun juntarVideos(t: Tarefa, h: HlsCliente, lista: org.json.JSONArray, tmp: File): Pair<Uri, Long> {
+        val itens = (0 until lista.length()).map { lista.getJSONObject(it) }
+        if (itens.isEmpty()) throw Aviso("Nenhum vídeo escolhido.")
+        t.anota("Modo: juntar ${itens.size} vídeos")
+        val pesos = itens.map { it.optLong("tamanho").coerceAtLeast(1) }
+        val totalPeso = pesos.sum().toDouble()
+        var feito = 0L
+        val partes = mutableListOf<File>()
+        val nomes = itens.map { it.optString("nome") }
+        itens.forEachIndexed { i, o ->
+            val url = o.getString("url")
+            val dest = File(tmp, "parte_$i.mp4")
+            val c = h.abrir(url)
+            try {
+                val code = c.responseCode
+                if (code == 401 || code == 403) throw Aviso("O servidor recusou o vídeo \"${nomes[i]}\" (HTTP $code). Recarregue a página e tente de novo.")
+                if (code !in 200..299) throw Aviso("Erro ao baixar \"${nomes[i]}\" (HTTP $code).")
+                val total = c.contentLengthLong
+                t.anota("Parte ${i + 1}: ${nomes[i]} · ${total / 1048576} MB")
+                var lidos = 0L
+                var ultima = 0L
+                c.inputStream.use { inp ->
+                    FileOutputStream(dest).use { out ->
+                        val buf = ByteArray(256 * 1024)
+                        while (true) {
+                            if (t.id in cancelados) throw Cancelado()
+                            val n = inp.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            lidos += n
+                            val agora = System.currentTimeMillis()
+                            if (agora - ultima > 1000) {
+                                ultima = agora
+                                val frac = if (total > 0) lidos.toDouble() / total else 0.0
+                                progresso(t, (((feito + pesos[i] * frac) / totalPeso) * 95).toInt())
+                            }
+                        }
+                    }
+                }
+                if (total > 0 && lidos < total) throw Aviso("A conexão caiu durante \"${nomes[i]}\".")
+            } finally {
+                c.disconnect()
+            }
+            if (!ehFmp4(dest)) throw Aviso("\"${nomes[i]}\" não veio como MP4.")
+            feito += pesos[i]
+            partes += dest
+        }
+        progresso(t, -1)
+        val saida = File(tmp, "juntado.mp4")
+        try {
+            Juntar.juntar(partes, nomes, saida, { t.anota(it) }, { t.id in cancelados })
+        } catch (e: Aviso) {
+            throw e
+        } catch (e: Exception) {
+            t.anota("Junção falhou: ${e.javaClass.simpleName} ${e.message}")
+            throw Aviso("Não consegui juntar os vídeos. Toque em \"Copiar detalhes\" e me envie.")
+        }
+        partes.forEach { it.delete() }
+        return salvarNaGaleria(saida, nomeSeguro(t.titulo) + ".mp4", "video/mp4")
     }
 
     // ---------------------------------------------------------------- HLS

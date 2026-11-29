@@ -381,10 +381,72 @@ class MainActivity : AppCompatActivity() {
 
     private fun menuBotao() {
         AlertDialog.Builder(this)
-            .setItems(arrayOf("Meus downloads", "Investigar o vídeo desta página")) { _, i ->
-                if (i == 0) abrirDownloads() else iniciarInvestigacao()
+            .setItems(arrayOf(
+                "Meus downloads",
+                "Juntar os vídeos desta página num arquivo só",
+                "Investigar o vídeo desta página"
+            )) { _, i ->
+                when (i) {
+                    0 -> abrirDownloads()
+                    1 -> escolherParaJuntar()
+                    else -> iniciarInvestigacao()
+                }
             }
             .show()
+    }
+
+    /** Lista os vídeos originais citados na página para juntar num .mp4 só. */
+    private fun escolherParaJuntar() {
+        webView.evaluateJavascript("JSON.stringify((window.__mpTextos||[]).map(function(t){return t.texto;}))") { bruto ->
+            val textos = runCatching {
+                val arr = JSONArray(JSONTokener(bruto).nextValue() as String)
+                (0 until arr.length()).map { arr.getString(it) }
+            }.getOrElse { emptyList() }
+            val vids = Juntar.videosDaPagina(textos)
+            if (vids.isEmpty()) {
+                AlertDialog.Builder(this)
+                    .setTitle("Nenhum vídeo encontrado")
+                    .setMessage("Abra o capítulo e role a página até o fim, para o site carregar todos os vídeos. Depois tente de novo.")
+                    .setPositiveButton("Ok", null)
+                    .show()
+                return@evaluateJavascript
+            }
+            val marcados = BooleanArray(vids.size) { true }
+            fun titulo(): String {
+                val sel = vids.filterIndexed { i, _ -> marcados[i] }
+                return "Juntar ${sel.size} vídeos · ${Juntar.tempo(sel.sumOf { it.duracao })}" +
+                    HlsCliente.tamanhoTexto(sel.sumOf { it.tamanho }).let { if (it.isEmpty()) "" else " · $it" }
+            }
+            val rotulos = vids.mapIndexed { i, v ->
+                "${i + 1}. ${v.nome}  ·  ${Juntar.tempo(v.duracao)}" +
+                    HlsCliente.tamanhoTexto(v.tamanho).let { if (it.isEmpty()) "" else " · $it" }
+            }.toTypedArray()
+            val d = AlertDialog.Builder(this)
+                .setTitle(titulo())
+                .setMultiChoiceItems(rotulos, marcados) { dlg, i, v ->
+                    marcados[i] = v
+                    (dlg as AlertDialog).setTitle(titulo())
+                }
+                .setPositiveButton("Continuar") { _, _ ->
+                    val sel = vids.filterIndexed { i, _ -> marcados[i] }
+                    if (sel.isEmpty()) { aviso("Marque pelo menos um vídeo"); return@setPositiveButton }
+                    pedirNotificacoes()
+                    val base = sel.first().nome.replace(Regex("^\\s*\\d+\\s*[-–.]\\s*"), "").trim()
+                    val nome = if (sel.size > 1) "$base (completo)" else base
+                    val pedido = montarPedido("", nome)
+                    pedido.put("juntar", JSONArray().also { a ->
+                        sel.forEach { v ->
+                            a.put(JSONObject().put("url", v.url).put("nome", v.nome)
+                                .put("duracao", v.duracao).put("tamanho", v.tamanho))
+                        }
+                    })
+                    pedido.put("qualidade", "Original · ${sel.size} vídeos juntos · ${Juntar.tempo(sel.sumOf { it.duracao })}")
+                    iniciarDownload(pedido)
+                }
+                .setNegativeButton("Cancelar", null)
+                .create()
+            d.show()
+        }
     }
 
     private fun baixarVideo(src: String, titulo: String) {

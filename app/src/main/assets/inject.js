@@ -66,7 +66,7 @@
     '.ic{width:46px;height:46px;flex:none}',
     '.ic svg{width:26px;height:26px}',
     '.titulo{flex:1;min-width:0;font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}',
-    '.res{flex:none;font-size:12px;font-weight:700;padding:3px 7px;border:1.5px solid rgba(255,255,255,.8);border-radius:5px;margin:0 6px;letter-spacing:.3px}','.res:empty{display:none}','.vel{flex:none;height:34px;padding:0 14px;border-radius:17px;font-size:14px;font-weight:600;background:rgba(255,255,255,.14);margin-left:4px}',
+    '.res{flex:none;height:28px;font-size:12px;font-weight:700;padding:0 8px;border:1.5px solid rgba(255,255,255,.85);border-radius:6px;margin:0 6px;letter-spacing:.3px}','.res.fixa{border-color:#3ea6ff;color:#3ea6ff}','.vel{flex:none;height:34px;padding:0 14px;border-radius:17px;font-size:14px;font-weight:600;background:rgba(255,255,255,.14);margin-left:4px}',
     '.centro{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:44px}',
     '.seek{width:58px;height:58px}',
     '.seek svg{width:38px;height:38px}',
@@ -107,7 +107,7 @@
         '<div class="topo">' +
           '<button class="ic fechar" aria-label="Fechar">' + IC.fechar + '</button>' +
           '<div class="titulo"></div>' +
-          '<span class="res"></span>' +
+          '<button class="res" aria-label="Qualidade">…</button>' +
           '<button class="ic baixar" aria-label="Baixar vídeo">' + IC.baixar + '</button>' +
           '<button class="ic ajuste" aria-label="Preencher tela">' + IC.ajuste + '</button>' +
           '<button class="vel" aria-label="Velocidade">1x</button>' +
@@ -124,7 +124,7 @@
           '<button class="ic girar" aria-label="Girar tela">' + IC.girar + '</button>' +
         '</div>' +
       '</div>' +
-      '<div class="menu"><div class="caixa"><h4>Velocidade</h4><div class="opcoes"></div></div></div>' +
+      '<div class="menu"><div class="caixa"><h4 class="menutit">Velocidade</h4><div class="opcoes"></div></div></div>' +
     '</div>';
 
   var host = null, $ = {};
@@ -152,7 +152,7 @@
     var sr = host.attachShadow({ mode: 'closed' });
     sr.innerHTML = '<style>' + CSS + '</style>' + HTML;
     ['mp', 'palco', 'toque', 'ui', 'titulo', 'fechar', 'ajuste', 'vel', 'volta', 'play', 'avanca',
-     'baixar', 'res', 'atual', 'barra', 'total', 'girar', 'esq', 'dir', 'turbo', 'menu', 'opcoes'
+     'baixar', 'res', 'atual', 'barra', 'total', 'girar', 'esq', 'dir', 'turbo', 'menu', 'opcoes', 'menutit'
     ].forEach(function (c) { $[c] = sr.querySelector('.' + c); });
     document.documentElement.appendChild(host);
     ligarUi();
@@ -166,6 +166,7 @@
     $.volta.onclick = function () { pular(-10, false); agendarOcultar(); };
     $.avanca.onclick = function () { pular(10, false); agendarOcultar(); };
     $.vel.onclick = abrirMenu;
+    $.res.onclick = abrirQualidades;
     $.menu.onclick = function (e) { if (e.target === $.menu) fecharMenu(); };
     $.baixar.onclick = function () {
       if (!video) return;
@@ -289,19 +290,114 @@
     else { clearTimeout(timerUi); $.ui.classList.add('oculta'); if (video && video.paused) mostrarUi(true); }
   }
 
-  function abrirMenu() {
-    var atual = video ? video.playbackRate : 1;
+  function menu(titulo, itens) {
+    $.menutit.textContent = titulo;
     $.opcoes.innerHTML = '';
-    VELS.forEach(function (v) {
+    itens.forEach(function (it) {
       var b = document.createElement('button');
-      b.className = 'op' + (Math.abs(v - atual) < 0.01 ? ' sel' : '');
-      b.textContent = v === 1 ? 'Normal' : fmtVel(v) + 'x';
-      b.onclick = function () { if (video) video.playbackRate = v; fecharMenu(); };
+      b.className = 'op' + (it.sel ? ' sel' : '');
+      b.textContent = it.rotulo;
+      if (it.acao) b.onclick = function () { fecharMenu(); it.acao(); };
+      else b.disabled = true;
       $.opcoes.appendChild(b);
     });
     $.menu.classList.add('on');
     mostrarUi(true);
   }
+
+  function abrirMenu() {
+    var atual = video ? video.playbackRate : 1;
+    menu('Velocidade', VELS.map(function (v) {
+      return {
+        rotulo: v === 1 ? 'Normal' : fmtVel(v) + 'x',
+        sel: Math.abs(v - atual) < 0.01,
+        acao: function () { if (video) video.playbackRate = v; }
+      };
+    }));
+  }
+
+  /* ---------- qualidade ---------- */
+
+  var alvoQualidade = 0; // 0 = automática
+
+  function abrirQualidades() {
+    if (!video) return;
+    if (!App || typeof App.listarQualidades !== 'function') return;
+    menu('Qualidade', [{ rotulo: 'Carregando…' }]);
+    try { App.listarQualidades(video.currentSrc || video.src || '', $.titulo.textContent || ''); } catch (e) {}
+  }
+
+  // Chamado pelo app com a lista de qualidades: [{altura, largura, rotulo}], alvo atual.
+  function receberQualidades(lista, alvo) {
+    alvoQualidade = alvo || 0;
+    if (!$.menu.classList.contains('on')) return;
+    if (!lista || !lista.length) {
+      menu('Qualidade', [{ rotulo: 'Este vídeo tem uma qualidade só' }]);
+      return;
+    }
+    var itens = [{
+      rotulo: 'Automática',
+      sel: !alvoQualidade,
+      acao: function () { trocarQualidade(0); }
+    }];
+    lista.forEach(function (q) {
+      itens.push({
+        rotulo: q.rotulo,
+        sel: alvoQualidade === q.altura,
+        acao: function () { trocarQualidade(q.altura); }
+      });
+    });
+    menu('Qualidade', itens);
+  }
+
+  // A qualidade é aplicada recarregando a página e voltando ao mesmo ponto do vídeo.
+  function trocarQualidade(altura) {
+    if (!video || altura === alvoQualidade) return;
+    // posição do vídeo na página (ele está dentro do player, então usamos o marcador)
+    var pos = 0;
+    if (marcador) {
+      var todos = document.querySelectorAll('video');
+      for (var i = 0; i < todos.length; i++) {
+        if (todos[i].compareDocumentPosition(marcador) & Node.DOCUMENT_POSITION_PRECEDING) pos++;
+      }
+    }
+    try {
+      sessionStorage.setItem('mp_retomar', JSON.stringify({
+        href: location.href, t: video.currentTime || 0, idx: pos, ts: Date.now()
+      }));
+    } catch (e) {}
+    try { App.definirQualidade(altura); } catch (e) {}
+    fechar();
+    location.reload();
+  }
+
+  // Depois de recarregar: volta ao vídeo e ao ponto onde estava.
+  function retomar() {
+    var dado = null;
+    try {
+      dado = JSON.parse(sessionStorage.getItem('mp_retomar') || 'null');
+      sessionStorage.removeItem('mp_retomar');
+    } catch (e) {}
+    if (!dado || dado.href !== location.href || Date.now() - dado.ts > 120000) return;
+    var tentativas = 0, avisou = false;
+    var timer = setInterval(function () {
+      var v = document.querySelectorAll('video')[dado.idx];
+      if (++tentativas > 60) { clearInterval(timer); return; }
+      if (!v) return;
+      clearInterval(timer);
+      var posicionar = function () {
+        try { if (dado.t > 1 && Math.abs(v.currentTime - dado.t) > 2) v.currentTime = dado.t; } catch (e) {}
+      };
+      v.addEventListener('loadedmetadata', posicionar, { once: true });
+      v.addEventListener('play', function () { if (v.readyState >= 1) posicionar(); }, { once: true });
+      if (v.readyState >= 1) posicionar();
+      var p = v.play();
+      if (p && p.catch) p.catch(function () {
+        if (!avisou) { avisou = true; app('aviso', 'Toque no play para continuar de onde parou'); }
+      });
+    }, 500);
+  }
+
   function fecharMenu() {
     if (!$.menu) return;
     $.menu.classList.remove('on');
@@ -342,7 +438,8 @@
     if (!video) return;
     var h = video.videoHeight, w = video.videoWidth;
     var lado = Math.min(w, h);
-    $.res.textContent = h ? (lado >= 2000 ? '4K' : lado + 'p') : '';
+    $.res.textContent = h ? (lado >= 2000 ? '4K' : lado + 'p') : 'Auto';
+    $.res.classList.toggle('fixa', !!alvoQualidade);
     $.res.title = w && h ? w + '×' + h : '';
   }
 
@@ -472,9 +569,13 @@
     abrir(v);
   }, true);
 
+  try { alvoQualidade = (App && App.qualidadeAtual) ? (App.qualidadeAtual() | 0) : 0; } catch (e) {}
+  retomar();
+
   window.__mp = {
     abrir: abrir,
     fechar: fechar,
+    qualidades: receberQualidades,
     aberto: function () { return aberto; }
   };
 })();

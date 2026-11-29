@@ -17,7 +17,10 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.ImageButton
 import kotlin.math.abs
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -88,6 +91,36 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun qualidadeAtual(): Int = alvoAltura
+
+        @JavascriptInterface
+        fun definirQualidade(altura: Int) {
+            alvoAltura = altura
+            getSharedPreferences("player", MODE_PRIVATE).edit().putInt("qualidade", altura).apply()
+        }
+
+        /** Busca as qualidades em segundo plano e devolve para window.__mp.qualidades(). */
+        @JavascriptInterface
+        fun listarQualidades(src: String, titulo: String) {
+            runOnUiThread {
+                val pedido = montarPedido(src, titulo)
+                Thread {
+                    val lista = JSONArray()
+                    runCatching { HlsCliente(pedido) {}.analisar() }.getOrNull()
+                        ?.filter { it.altura > 0 }?.distinctBy { it.altura }
+                        ?.forEach { v ->
+                            lista.put(JSONObject().put("altura", v.altura).put("largura", v.largura)
+                                .put("rotulo", "${v.altura}p" + if (v.largura > 0) "  (${v.largura}×${v.altura})" else ""))
+                        }
+                    runOnUiThread {
+                        webView.evaluateJavascript(
+                            "window.__mp && window.__mp.qualidades($lista, $alvoAltura)", null)
+                    }
+                }.start()
+            }
+        }
+
+        @JavascriptInterface
         fun abrirDownloads() = runOnUiThread { this@MainActivity.abrirDownloads() }
 
         @JavascriptInterface
@@ -109,6 +142,12 @@ class MainActivity : AppCompatActivity() {
 
     /** Últimas requisições da página (host + caminho), para saber qual vídeo está tocando. */
     private val recentes = ArrayDeque<String>()
+
+    /** Altura (ex.: 720) da qualidade fixada pelo usuário; 0 = automática. */
+    @Volatile private var alvoAltura = 0
+
+    /** Origem da página atual (lida fora da thread principal, então guardada aqui). */
+    @Volatile private var origemPagina = "https://cj.estrategia.com"
 
     private lateinit var botaoDownloads: ImageButton
 
@@ -147,9 +186,7 @@ class MainActivity : AppCompatActivity() {
         if (ehMidia && host != null) synchronized(cabecalhos) { cabecalhos[host] = HashMap(request.requestHeaders) }
     }
 
-    private fun baixarVideo(src: String, titulo: String) {
-        pedirNotificacoes()
-        val pedido = JSONObject().apply {
+    private fun montarPedido(src: String, titulo: String) = JSONObject().apply {
             put("titulo", BaixarService.nomeSeguro(titulo))
             put("src", src)
             put("ua", webView.settings.userAgentString)
@@ -161,6 +198,99 @@ class MainActivity : AppCompatActivity() {
                 synchronized(cabecalhos) { cabecalhos.forEach { (h, m) -> o.put(h, JSONObject(m)) } }
             })
         }
+
+    // ------------------------------------------------------------ qualidade fixa
+
+    private val naoRepassar = setOf("range", "host", "connection", "accept-encoding", "content-length", "cookie", "if-range", "if-none-match", "if-modified-since")
+
+    /**
+     * Com uma qualidade escolhida, entrega ao player do site uma lista de
+     * qualidades contendo só a resolução escolhida (a mais próxima, sem passar dela).
+     */
+    private fun aplicarQualidade(req: WebResourceRequest): WebResourceResponse? {
+        val alvo = alvoAltura
+        if (alvo <= 0 || req.method != "GET" || req.isForMainFrame) return null
+        val u = req.url.toString()
+        if (!u.contains(".m3u8", ignoreCase = true)) return null
+
+        val c = URL(u).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15_000
+            c.readTimeout = 20_000
+            c.instanceFollowRedirects = true
+            req.requestHeaders.forEach { (k, v) -> if (k.lowercase() !in naoRepassar) c.setRequestProperty(k, v) }
+            cookies(u)?.let { c.setRequestProperty("Cookie", it) }
+            if (c.responseCode !in 200..299) return null
+            val txt = c.inputStream.use { String(it.readBytes()) }
+            if (!txt.contains("#EXTM3U")) return null
+            val final = c.url.toString()
+            val novo = if (txt.contains("#EXT-X-STREAM-INF")) filtrarMaster(txt, final, alvo) else absolutizar(txt, final)
+
+            val origem = req.requestHeaders.entries.firstOrNull { it.key.equals("Origin", true) }?.value
+                ?: origemPagina
+            val cab = mapOf(
+                "Access-Control-Allow-Origin" to origem,
+                "Access-Control-Allow-Credentials" to "true",
+                "Cache-Control" to "no-cache"
+            )
+            return WebResourceResponse("application/vnd.apple.mpegurl", "utf-8", 200, "OK", cab,
+                ByteArrayInputStream(novo.toByteArray()))
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun absoluto(base: String, rel: String) = runCatching { URL(URL(base), rel).toString() }.getOrDefault(rel)
+
+    /** Troca endereços relativos por absolutos (a lista pode ter vindo de um redirecionamento). */
+    private fun absolutizar(txt: String, base: String): String = txt.lines().joinToString("\n") { linha ->
+        val l = linha.trim()
+        when {
+            l.isEmpty() -> linha
+            !l.startsWith("#") -> absoluto(base, l)
+            l.contains("URI=\"") -> Regex("URI=\"([^\"]*)\"").replace(l) { m -> "URI=\"${absoluto(base, m.groupValues[1])}\"" }
+            else -> linha
+        }
+    }
+
+    private fun filtrarMaster(txt: String, base: String, alvo: Int): String {
+        val linhas = txt.lines().map { it.trim() }
+        data class V(val inf: String, val uri: String, val altura: Int)
+        val vs = mutableListOf<V>()
+        linhas.forEachIndexed { i, l ->
+            if (l.startsWith("#EXT-X-STREAM-INF")) {
+                val uri = linhas.drop(i + 1).firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return@forEachIndexed
+                val alt = Regex("RESOLUTION=\\d+x(\\d+)").find(l)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                vs += V(l, uri, alt)
+            }
+        }
+        if (vs.isEmpty() || vs.all { it.altura == 0 }) return absolutizar(txt, base)
+        val escolhida = vs.filter { it.altura in 1..alvo }.maxByOrNull { it.altura }
+            ?: vs.filter { it.altura > 0 }.minByOrNull { it.altura }!!
+        val saida = StringBuilder()
+        var pular = false
+        for (l in linhas) {
+            when {
+                l.startsWith("#EXT-X-STREAM-INF") -> {
+                    pular = l != escolhida.inf
+                    if (!pular) saida.append(l).append('\n')
+                }
+                l.isNotEmpty() && !l.startsWith("#") -> {
+                    if (!pular) saida.append(absoluto(base, l)).append('\n')
+                    pular = false
+                }
+                l.contains("URI=\"") -> saida.append(
+                    Regex("URI=\"([^\"]*)\"").replace(l) { m -> "URI=\"${absoluto(base, m.groupValues[1])}\"" }
+                ).append('\n')
+                else -> saida.append(l).append('\n')
+            }
+        }
+        return saida.toString()
+    }
+
+    private fun baixarVideo(src: String, titulo: String) {
+        pedirNotificacoes()
+        val pedido = montarPedido(src, titulo)
         val ehHls = src.substringBefore('?').lowercase().endsWith(".m3u8") ||
             (!src.startsWith("http") && synchronized(m3u8Vistas) { m3u8Vistas.isNotEmpty() })
         if (!ehHls) {
@@ -268,6 +398,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        alvoAltura = getSharedPreferences("player", MODE_PRIVATE).getInt("qualidade", 0)
 
         webView = findViewById(R.id.webView)
         progress = findViewById(R.id.progress)
@@ -324,6 +455,7 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                url?.let { u -> runCatching { URL(u).let { origemPagina = "${it.protocol}://${it.host}" } } }
                 if (playerAberto) {
                     playerAberto = false
                     sairTelaCheia()
@@ -334,8 +466,9 @@ class MainActivity : AppCompatActivity() {
             override fun shouldInterceptRequest(
                 view: WebView?, request: WebResourceRequest?
             ): WebResourceResponse? {
-                if (request != null) runCatching { registrarRequisicao(request) }
-                return null
+                if (request == null) return null
+                runCatching { registrarRequisicao(request) }
+                return runCatching { aplicarQualidade(request) }.getOrNull()
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {

@@ -413,7 +413,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Uma opção de download, com o que é preciso para comparar qualidade. */
-    private class Opcao(val rotulo: String, val altura: Int, val taxa: Long, val aplicar: (JSONObject) -> Unit)
+    private class Opcao(
+        val rotulo: String, val altura: Int, val taxa: Long, val original: Boolean, val aplicar: (JSONObject) -> Unit
+    )
 
     /** Mostra as resoluções (com tamanho real e kbps) para escolher; a melhor vem marcada com ★. */
     private fun mostrarQualidades(
@@ -424,9 +426,8 @@ class MainActivity : AppCompatActivity() {
         mp4s.forEachIndexed { i, m ->
             val res = if (m.altura > 0) "${m.altura}p" else if (mp4s.size == 1) "Original" else "Original ${i + 1}"
             val taxa = m.taxa()
-            val rot = "$res · MP4 completo · ${HlsCliente.tamanhoTexto(m.teste.tamanho)}" +
-                (if (taxa > 0) " · ${taxa / 1000} kbps" else "")
-            opcoes += Opcao(rot, m.altura, taxa) { p ->
+            val rot = "$res · Original (MP4 completo) · ${HlsCliente.tamanhoTexto(m.teste.tamanho)}"
+            opcoes += Opcao(rot, m.altura, taxa, true) { p ->
                 p.put("src", m.mp4.url).put("qualidade", "$res MP4")
                 p.remove("variante")
             }
@@ -434,13 +435,16 @@ class MainActivity : AppCompatActivity() {
         qualidades.orEmpty().forEach { v ->
             val tam = HlsCliente.tamanhoTexto(v.tamanhoEstimado())
             val taxa = v.taxa()
-            val rot = v.rotulo() + " · em pedaços" + (if (tam.isNotEmpty()) " · ${if (v.tamanhoReal > 0) "" else "~"}$tam" else "") +
-                (if (taxa > 0) " · ${taxa / 1000} kbps" else "")
-            opcoes += Opcao(rot, v.altura, taxa) { p -> escolher(p, v) }
+            val rot = v.rotulo() + " · cópia em pedaços" + (if (tam.isNotEmpty()) " · ${if (v.tamanhoReal > 0) "" else "~"}$tam" else "")
+            opcoes += Opcao(rot, v.altura, taxa, false) { p -> escolher(p, v) }
         }
         if (opcoes.isEmpty()) { iniciarDownload(pedido); return }
         if (opcoes.size == 1) { opcoes[0].aplicar(pedido); iniciarDownload(pedido); return }
-        val ordenadas = opcoes.sortedWith(compareByDescending<Opcao> { it.altura }.thenByDescending { it.taxa })
+        // O MP4 é o arquivo original; as versões em pedaços são cópias feitas dele.
+        // Na mesma resolução, o original vem primeiro.
+        val ordenadas = opcoes.sortedWith(
+            compareByDescending<Opcao> { it.altura }.thenByDescending { it.original }.thenByDescending { it.taxa }
+        )
         AlertDialog.Builder(this)
             .setTitle("Qualidade do download")
             .setItems(ordenadas.mapIndexed { i, o -> (if (i == 0) "★ " else "") + o.rotulo }.toTypedArray()) { _, i ->

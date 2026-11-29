@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -31,3 +34,19 @@ jobs:
         with:
           name: meu-player-apk
           path: app/build/outputs/apk/debug/*.apk
+
+      # Publica o APK como Release: o link
+      # https://github.com/Julio1021/meu-player/releases/latest/download/meu-player.apk
+      # sempre baixa a versão mais recente, direto (sem .zip).
+      - name: Preparar APK
+        run: cp app/build/outputs/apk/debug/*.apk meu-player.apk
+
+      - name: Publicar Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Meu Player (build ${{ github.run_number }})
+          body: "Compilado do commit ${{ github.sha }}"
+          files: meu-player.apk
+          make_latest: true

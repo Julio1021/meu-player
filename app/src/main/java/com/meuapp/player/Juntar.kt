@@ -111,7 +111,7 @@ object Juntar {
      * Cola os .mp4 um atrás do outro num único .mp4, copiando os quadros como estão
      * (sem recodificar: qualidade idêntica). [nomes] servem só para as mensagens.
      */
-    fun juntar(partes: List<File>, nomes: List<String>, saida: File, anota: (String) -> Unit, cancelado: () -> Boolean) {
+    fun juntar(partes: List<File>, nomes: List<String>, saida: File, anota: (String) -> Unit, cancelado: () -> Boolean): Long {
         val fs = mutableListOf<Faixas>()
         try {
             partes.forEach { fs += abrir(it) }
@@ -207,6 +207,7 @@ object Juntar {
                 }
                 muxer.stop()
                 anota("Total: ${(deslocamento / 1_000_000).toInt()} s · ${saida.length() / 1048576} MB")
+                return deslocamento / 1_000_000
             } finally {
                 runCatching { muxer.release() }
             }

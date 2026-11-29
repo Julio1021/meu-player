@@ -395,22 +395,114 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Totais de vídeo que o próprio site mostra (seções e capítulo), em segundos. */
+    private val jsTotais = """
+        (function(){
+          function seg(t){ var m = /(\d+)\s*h\s*(\d+)\s*min/i.exec(t) || /(\d+)\s*min/i.exec(t);
+            if (!m) return 0; return m.length > 2 ? (+m[1])*3600 + (+m[2])*60 : (+m[1])*60; }
+          var hs = Array.prototype.slice.call(document.querySelectorAll('h1,h2,h3,h4'));
+          var secoes = [], vistos = {};
+          document.querySelectorAll('body *').forEach(function(e){
+            if (e.children.length > 3) return;
+            var t = (e.innerText || '').replace(/\s+/g,' ');
+            var m = /Tempo de v[ií]deos?\s*:\s*([0-9hmin ]+)/i.exec(t);
+            if (!m || t.length > 200) return;
+            var s = seg(m[1]); if (!s) return;
+            var titulo = '';
+            hs.forEach(function(h){ if (h.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) titulo = h.innerText; });
+            titulo = (titulo || '').replace(/\s+/g,' ').trim();
+            if (vistos[titulo + s]) return; vistos[titulo + s] = 1;
+            secoes.push({titulo: titulo, seg: s});
+          });
+          // menor elemento que tem o rótulo E um tempo (o número fica junto do rótulo certo)
+          var cap = 0, menor = 1e9;
+          document.querySelectorAll('body *').forEach(function(e){
+            var t = (e.innerText || '').replace(/\s+/g,' ');
+            if (t.length < 120 && /Tempo de v[ií]deo no cap[ií]tulo/i.test(t)) {
+              var s = seg(t); if (s && t.length < menor) { menor = t.length; cap = s; }
+            }
+          });
+          return JSON.stringify({secoes: secoes, capitulo: cap});
+        })()
+    """.trimIndent()
+
+    /** Rola a página até o fim (algumas vezes) para o site carregar todos os vídeos. */
+    private fun carregarResto() {
+        aviso("Carregando os vídeos da página…")
+        webView.evaluateJavascript("""
+            (function(){
+              var n = 0, ultimo = -1, parado = 0;
+              var t = setInterval(function(){
+                window.scrollBy(0, window.innerHeight * 0.9);
+                document.querySelectorAll('[class*=scroll], main, section').forEach(function(e){
+                  if (e.scrollHeight > e.clientHeight + 50) e.scrollTop += e.clientHeight * 0.9;
+                });
+                var h = document.documentElement.scrollHeight + window.scrollY;
+                if (h === ultimo) parado++; else parado = 0;
+                ultimo = h;
+                if (++n > 80 || parado > 6) clearInterval(t);
+              }, 350);
+            })()
+        """.trimIndent(), null)
+        principal.postDelayed({ escolherParaJuntar() }, 30_000)
+    }
+
     /** Lista os vídeos originais citados na página para juntar num .mp4 só. */
     private fun escolherParaJuntar() {
-        webView.evaluateJavascript("JSON.stringify((window.__mpTextos||[]).map(function(t){return t.texto;}))") { bruto ->
-            val textos = runCatching {
-                val arr = JSONArray(JSONTokener(bruto).nextValue() as String)
-                (0 until arr.length()).map { arr.getString(it) }
-            }.getOrElse { emptyList() }
+        webView.evaluateJavascript("JSON.stringify({textos:(window.__mpTextos||[]).map(function(t){return t.texto;}), totais: $jsTotais})") { bruto ->
+            val o = runCatching { JSONObject(JSONTokener(bruto).nextValue() as String) }.getOrElse { JSONObject() }
+            val textos = o.optJSONArray("textos")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+            val totais = runCatching { JSONObject(o.optString("totais", "{}")) }.getOrElse { JSONObject() }
+            val secoes = totais.optJSONArray("secoes")?.let { a ->
+                (0 until a.length()).map { a.getJSONObject(it).let { s -> s.optString("titulo") to s.optInt("seg") } }
+            }.orEmpty().filter { it.second > 0 }
+            val capitulo = totais.optInt("capitulo")
             val vids = Juntar.videosDaPagina(textos)
             if (vids.isEmpty()) {
                 AlertDialog.Builder(this)
                     .setTitle("Nenhum vídeo encontrado")
-                    .setMessage("Abra o capítulo e role a página até o fim, para o site carregar todos os vídeos. Depois tente de novo.")
-                    .setPositiveButton("Ok", null)
+                    .setMessage("O site ainda não carregou os vídeos desta página.")
+                    .setPositiveButton("Carregar o resto") { _, _ -> carregarResto() }
+                    .setNegativeButton("Cancelar", null)
                     .show()
                 return@evaluateJavascript
             }
+            // Compara o que foi encontrado com o total que o site mostra.
+            val achado = vids.sumOf { it.duracao }
+            val referencias = secoes.map { it.first.ifBlank { "Seção" } to it.second } +
+                (if (capitulo > 0) listOf("Capítulo inteiro" to capitulo) else emptyList())
+            val conferencia = StringBuilder()
+            if (referencias.isNotEmpty()) {
+                conferencia.append("Encontrados: ${vids.size} vídeos · ${Juntar.tempo(achado)}\n")
+                referencias.forEach { (t, seg) ->
+                    val dif = seg - achado
+                    val marca = when {
+                        kotlin.math.abs(dif) <= maxOf(90, seg / 30) -> "✅ completo"
+                        dif > 0 -> "⚠️ faltam ~${Juntar.tempo(dif)}"
+                        else -> "ok"
+                    }
+                    conferencia.append("Site · ${t.take(45)}: ${Juntar.tempo(seg)}  $marca\n")
+                }
+            }
+            val falta = referencias.isNotEmpty() && referencias.none { (_, seg) ->
+                kotlin.math.abs(seg - achado) <= maxOf(90, seg / 30) || achado > seg
+            }
+            if (falta) {
+                AlertDialog.Builder(this)
+                    .setTitle("Faltam vídeos")
+                    .setMessage(conferencia.toString() + "\nO site ainda não carregou todos os vídeos. Toque em \"Carregar o resto\" — o app rola a página sozinho e reabre a lista (uns 30 s).")
+                    .setPositiveButton("Carregar o resto") { _, _ -> carregarResto() }
+                    .setNeutralButton("Juntar assim mesmo") { _, _ -> listaParaJuntar(vids, conferencia.toString()) }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+                return@evaluateJavascript
+            }
+            listaParaJuntar(vids, conferencia.toString())
+        }
+    }
+
+    private fun listaParaJuntar(vids: List<VideoPagina>, conferencia: String) {
+        run {
             val marcados = BooleanArray(vids.size) { true }
             fun titulo(): String {
                 val sel = vids.filterIndexed { i, _ -> marcados[i] }
@@ -421,6 +513,7 @@ class MainActivity : AppCompatActivity() {
                 "${i + 1}. ${v.nome}  ·  ${Juntar.tempo(v.duracao)}" +
                     HlsCliente.tamanhoTexto(v.tamanho).let { if (it.isEmpty()) "" else " · $it" }
             }.toTypedArray()
+            if (conferencia.isNotBlank()) Toast.makeText(this, conferencia.trim(), Toast.LENGTH_LONG).show()
             val d = AlertDialog.Builder(this)
                 .setTitle(titulo())
                 .setMultiChoiceItems(rotulos, marcados) { dlg, i, v ->

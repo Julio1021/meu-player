@@ -407,7 +407,14 @@ class BaixarService : Service() {
         progresso(t, -1)
         val saida = File(tmp, "juntado.mp4")
         try {
-            Juntar.juntar(partes, nomes, saida, { t.anota(it) }, { t.id in cancelados })
+            val total = Juntar.juntar(partes, nomes, saida, { t.anota(it) }, { t.id in cancelados })
+            // confere a duração final com a soma informada pelo site
+            val esperado = itens.sumOf { it.optInt("duracao") }
+            if (esperado > 0) {
+                val dif = kotlin.math.abs(total - esperado)
+                t.anota(if (dif <= 3L * itens.size + 5) "Conferência: ✅ ${total} s (site: ${esperado} s)"
+                        else "Conferência: ⚠️ arquivo com ${total} s, site informa ${esperado} s")
+            }
         } catch (e: Aviso) {
             throw e
         } catch (e: Exception) {

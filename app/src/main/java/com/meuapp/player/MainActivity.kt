@@ -384,14 +384,12 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setItems(arrayOf(
                 "Meus downloads",
-                "Baixar o capítulo inteiro",
-                "Juntar os vídeos carregados nesta página",
+                "Baixar os vídeos desta página",
                 "Investigar o vídeo desta página"
             )) { _, i ->
                 when (i) {
                     0 -> abrirDownloads()
                     1 -> baixarCapitulo()
-                    2 -> escolherParaJuntar()
                     else -> iniciarInvestigacao()
                 }
             }
@@ -400,184 +398,53 @@ class MainActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------ capítulo inteiro
 
-    /** Automação na página: aperta "Carregar Anterior/Próximo" até ter o capítulo todo. */
-    private val jsCarregarCapitulo = """
-(function(){
-  if (window.__mpCap && !window.__mpCap.fim) return 'rodando';
-  var st = window.__mpCap = {fim:false, cancelar:false, fase:'', cliques:0, achado:0, alvo:0, msg:'',
-                             inicio:(window.__mpTextos||[]).length, fimA:-1, marcas:[]};
-  function seg(t){ var m = /(\d+)\s*h\s*(\d+)\s*min/i.exec(t) || /(\d+)\s*min/i.exec(t);
-    if (!m) return 0; return m.length > 2 ? (+m[1])*3600 + (+m[2])*60 : (+m[1])*60; }
-  function hms(s){ if (!s) return 0; var p = String(s).split(':').map(Number);
-    return p.length === 3 ? p[0]*3600 + p[1]*60 + p[2] : p.length === 2 ? p[0]*60 + p[1] : (p[0]||0); }
-  var ROT = /Tempo de v[ií]deo no cap[ií]tulo/i;
-  function cartoes(){
-    var n = 0;
-    document.querySelectorAll('body *').forEach(function(e){
-      var t = e.innerText || '';
-      if (t.length > 150 || !ROT.test(t)) return;
-      for (var i = 0; i < e.children.length; i++) if (ROT.test(e.children[i].innerText || '')) return;
-      n++;
-    });
-    return n;
-  }
-  function alvo(){
-    var cap = 0, menor = 1e9;
-    document.querySelectorAll('body *').forEach(function(e){
-      var t = (e.innerText || '').replace(/\s+/g,' ');
-      if (t.length < 120 && ROT.test(t)) { var s = seg(t); if (s && t.length < menor) { menor = t.length; cap = s; } }
-    });
-    return cap;
-  }
-  function soma(){
-    var vistos = {}, total = 0;
-    function andar(o){
-      if (!o || typeof o !== 'object') return;
-      if (Array.isArray(o)) { o.forEach(andar); return; }
-      var mp4 = (typeof o.data === 'string' && /\.mp4/i.test(o.data)) ? o.data : null;
-      if (!mp4 && o.resolutions && typeof o.resolutions === 'object')
-        for (var k in o.resolutions) { var v = o.resolutions[k]; if (typeof v === 'string' && /\.mp4/i.test(v)) { mp4 = v; break; } }
-      if (mp4 && (o.video_duration || o.type === 'video')) {
-        var c = mp4.split('?')[0];
-        if (!vistos[c]) { vistos[c] = 1; total += hms(o.video_duration); }
-        return;
-      }
-      for (var k2 in o) andar(o[k2]);
-    }
-    (window.__mpTextos || []).forEach(function(t){ try { andar(JSON.parse(t.texto)); } catch (e) {} });
-    return total;
-  }
-  function botao(rx){
-    var achado = null;
-    document.querySelectorAll('button, a, [role=button], div, span').forEach(function(b){
-      if (achado) return;
-      var t = (b.innerText || '').trim();
-      if (rx.test(t) && b.offsetParent !== null && b.children.length < 3) achado = b;
-    });
-    return achado;
-  }
-  function esperar(n, cb){
-    var t0 = Date.now();
-    var i = setInterval(function(){
-      if (st.cancelar) { clearInterval(i); return fim('cancelado'); }
-      if ((window.__mpTextos||[]).length > n || Date.now() - t0 > 9000) { clearInterval(i); setTimeout(cb, 700); }
-    }, 300);
-  }
-  function tituloCapitulo(){
-    var card = null, menor = 1e9;
-    document.querySelectorAll('body *').forEach(function(e){
-      var t = e.innerText || '';
-      if (t.length < 150 && ROT.test(t) && t.length < menor) { menor = t.length; card = e; }
-    });
-    if (!card) return '';
-    var tit = '';
-    document.querySelectorAll('h1,h2,h3').forEach(function(h){
-      if (h.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) tit = h.innerText;
-    });
-    return (tit || '').replace(/\s+/g, ' ').trim();
-  }
-  function fim(m){ st.titulo = tituloCapitulo(); st.achado = soma(); st.alvo = st.alvo || alvo(); st.msg = m; if (st.fimA < 0) st.fimA = (window.__mpTextos||[]).length; st.fim = true; }
-  function anterior(){
-    st.fase = 'anterior';
-    if (st.cancelar) return fim('cancelado');
-    if (cartoes() > 0 || st.cliques >= 15) return proximo();
-    var b = botao(/^Carregar Anterior$/i);
-    if (!b) return proximo();
-    var n = (window.__mpTextos||[]).length;
-    st.marcas.push(n);
-    b.scrollIntoView({block:'center'}); b.click(); st.cliques++;
-    esperar(n, anterior);
-  }
-  function proximo(){
-    if (st.fimA < 0) st.fimA = (window.__mpTextos||[]).length;
-    st.fase = 'proximo';
-    if (st.cancelar) return fim('cancelado');
-    st.alvo = alvo(); st.achado = soma();
-    if (st.alvo && st.achado >= st.alvo - Math.max(120, st.alvo / 30)) return fim('completo');
-    if (cartoes() > 1) return fim('chegou ao próximo capítulo');
-    if (st.cliques >= 60) return fim('limite de seções');
-    var b = botao(/^Carregar Pr[oó]ximo$/i);
-    if (!b) return fim('fim da página');
-    var n = (window.__mpTextos||[]).length;
-    b.scrollIntoView({block:'center'}); b.click(); st.cliques++;
-    esperar(n, proximo);
-  }
-  st.alvo = alvo(); st.achado = soma();
-  anterior();
-  return 'ok';
-})()
-    """.trimIndent()
-
     /**
-     * Carrega todas as seções do capítulo pelo próprio site (botões "Carregar
-     * Anterior/Próximo"), somando o tempo até bater com o total do capítulo.
+     * Lista os vídeos já carregados na página (sem mexer no site) e compara a soma
+     * com o "Tempo de vídeos" que o site mostra para a(s) seção(ões) correspondente(s).
      */
     private fun baixarCapitulo() {
-        webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null)
-        val msg = TextView(this).apply {
-            val p = (20 * resources.displayMetrics.density).toInt()
-            setPadding(p, p / 2, p, 0); textSize = 15f
-            text = "Carregando as seções do capítulo…"
-        }
-        val janela = AlertDialog.Builder(this)
-            .setTitle("Capítulo inteiro")
-            .setView(msg)
-            .setNegativeButton("Parar") { _, _ -> webView.evaluateJavascript("window.__mpCap && (window.__mpCap.cancelar = true)", null) }
-            .setCancelable(false)
-            .show()
-        webView.evaluateJavascript(jsCarregarCapitulo, null)
-        val pergunta = "JSON.stringify(window.__mpCap || {})"
-        lateinit var checar: Runnable
-        checar = Runnable {
-            if (isFinishing || isDestroyed) return@Runnable
-            webView.evaluateJavascript(pergunta) { bruto ->
-                val st = runCatching { JSONObject(JSONTokener(bruto).nextValue() as String) }.getOrElse { JSONObject() }
-                val achado = st.optInt("achado")
-                val alvo = st.optInt("alvo")
-                msg.text = "Carregando as seções do capítulo…\n\n" +
-                    "Seções carregadas: ${st.optInt("cliques")}\n" +
-                    "Vídeos encontrados: ${Juntar.tempo(achado)}" + (if (alvo > 0) " de ${Juntar.tempo(alvo)}" else "")
-                if (st.optBoolean("fim")) {
-                    janela.dismiss()
-                    if (st.optString("msg") != "cancelado") concluirCapitulo(st)
-                } else principal.postDelayed(checar, 1000)
-            }
-        }
-        principal.postDelayed(checar, 1200)
-    }
+        webView.evaluateJavascript("JSON.stringify({textos:(window.__mpTextos||[]).map(function(t){return t.texto;}), totais: $jsTotais})") { bruto ->
+            val o = runCatching { JSONObject(JSONTokener(bruto).nextValue() as String) }.getOrElse { JSONObject() }
+            val textos = o.optJSONArray("textos")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+            val totais = runCatching { JSONObject(o.optString("totais", "{}")) }.getOrElse { JSONObject() }
+            val secoes = totais.optJSONArray("secoes")?.let { a ->
+                (0 until a.length()).map { a.getJSONObject(it).let { x -> x.optString("titulo") to x.optInt("seg") } }
+            }.orEmpty().filter { it.second > 0 }
 
-    private fun concluirCapitulo(st: JSONObject) {
-        webView.evaluateJavascript("JSON.stringify((window.__mpTextos||[]).map(function(t){return t.texto;}))") { bruto ->
-            val textos = runCatching {
-                val arr = JSONArray(JSONTokener(bruto).nextValue() as String)
-                (0 until arr.length()).map { arr.getString(it) }
-            }.getOrElse { emptyList() }
-            val inicio = st.optInt("inicio").coerceIn(0, textos.size)
-            val fimA = st.optInt("fimA", inicio).let { if (it < inicio) inicio else it }.coerceAtMost(textos.size)
-            val marcas = st.optJSONArray("marcas")?.let { a -> (0 until a.length()).map { a.getInt(it) } }.orEmpty()
-            // ordem: seções carregadas para trás (da mais antiga), as que já estavam, as carregadas para frente
-            val lotesA = (marcas + fimA).zipWithNext().map { (x, y) -> textos.subList(x.coerceIn(0, textos.size), y.coerceIn(0, textos.size)) }
-            val ordem = lotesA.asReversed().flatten() + textos.subList(0, inicio) + textos.subList(fimA, textos.size)
-            val alvo = st.optInt("alvo")
-
+            // um grupo por resposta (item) do site, na ordem em que a página carregou
             val vistos = HashSet<String>()
             val grupos = mutableListOf<Capitulo.Grupo>()
-            var acumulado = 0
-            for (t in ordem) {
-                if (alvo > 0 && acumulado >= alvo - maxOf(120, alvo / 30)) break // já completou o capítulo
+            textos.forEach { t ->
                 val vids = Juntar.videosDaPagina(listOf(t)).filter { vistos.add(it.url.substringBefore('?')) }
-                if (vids.isEmpty()) continue
-                val o = runCatching { JSONObject(t) }.getOrNull()
-                val dados = o?.optJSONObject("data") ?: o
+                if (vids.isEmpty()) return@forEach
+                val obj = runCatching { JSONObject(t) }.getOrNull()
+                val dados = obj?.optJSONObject("data") ?: obj
                 val tit = listOf("title", "name").map { dados?.optString(it).orEmpty() }.firstOrNull { it.isNotBlank() }
                 grupos += Capitulo.Grupo(tit ?: "Seção ${grupos.size + 1}", vids)
-                acumulado += vids.sumOf { it.duracao }
             }
             if (grupos.isEmpty()) {
-                aviso("Não encontrei vídeos nesta página")
+                AlertDialog.Builder(this)
+                    .setTitle("Nenhum vídeo nesta página")
+                    .setMessage("Abra a seção que quer baixar e espere a página carregar os vídeos.")
+                    .setPositiveButton("Ok", null)
+                    .show()
                 return@evaluateJavascript
             }
-            val titulo = st.optString("titulo").ifBlank { webView.title?.substringBefore(" | ")?.trim().orEmpty() }
+
+            // seções do site que correspondem aos grupos encontrados (pelo título)
+            fun norm(x: String) = java.text.Normalizer.normalize(x.lowercase(), java.text.Normalizer.Form.NFD)
+                .replace(Regex("\\p{M}+"), "").replace(Regex("^[\\d.\\s]+"), "").replace(Regex("\\s+"), " ").trim()
+            val nomesGrupos = grupos.map { norm(it.titulo) }.toSet()
+            val correspondentes = secoes.filter { (t, _) ->
+                val n = norm(t)
+                n.isNotBlank() && nomesGrupos.any { g -> g.isNotBlank() && (n == g || n.contains(g) || g.contains(n)) }
+            }.distinct()
+            val alvo = correspondentes.sumOf { it.second }
+            val titulo = when {
+                correspondentes.size == 1 -> correspondentes[0].first
+                correspondentes.size > 1 -> correspondentes.joinToString(" + ") { it.first.substringBefore(' ') }
+                else -> grupos.first().titulo
+            }
             mostrarCapitulo(Capitulo.Resultado(titulo, grupos, ""), alvo, montarPedido("", ""))
         }
     }
@@ -645,7 +512,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { dlg.dismiss() }
         }, android.widget.LinearLayout.LayoutParams(dp(48), dp(48)))
         val cabecalho = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
-        cabecalho.addView(texto("BAIXAR CAPÍTULO", 11f, corSuave, true).apply { letterSpacing = 0.08f })
+        cabecalho.addView(texto("BAIXAR VÍDEOS", 11f, corSuave, true).apply { letterSpacing = 0.08f })
         cabecalho.addView(texto(r.titulo.ifBlank { "Capítulo" }, 18f, corTexto, true).apply {
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         })
@@ -672,23 +539,21 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(10), 0, 0)
         }
         linhaStatus.addView(statusTxt)
-        val carregarMais = texto("Carregar o resto", 13f, corDestaque, true).apply {
-            setPadding(dp(14), dp(5), dp(4), dp(5))
-            setOnClickListener { dlg.dismiss(); baixarCapitulo() }
+        val dica = texto("Se faltar algo, role a página para o site carregar o resto e abra de novo.", 12.5f, corSuave).apply {
+            setPadding(0, dp(8), 0, 0); visibility = View.GONE
         }
-        linhaStatus.addView(carregarMais)
-        resumo.addView(totalTxt); resumo.addView(detalheTxt); resumo.addView(linhaStatus)
+        resumo.addView(totalTxt); resumo.addView(detalheTxt); resumo.addView(linhaStatus); resumo.addView(dica)
         conteudo.addView(resumo)
 
         val totalCap = r.duracao
         if (siteCap > 0) {
             val dif = siteCap - totalCap
             val completo = kotlin.math.abs(dif) <= maxOf(120, siteCap / 30) || dif < 0
-            statusTxt.text = if (completo) "✓ Capítulo completo" else "Faltam ~${Juntar.tempo(dif)} de ${Juntar.tempo(siteCap)}"
+            statusTxt.text = if (completo) "✓ Completo · site: ${Juntar.tempo(siteCap)}" else "Faltam ~${Juntar.tempo(dif)} de ${Juntar.tempo(siteCap)}"
             val c = if (completo) corOk else corAlerta
             statusTxt.setTextColor(c)
             statusTxt.background = fundo(android.graphics.Color.argb(40, android.graphics.Color.red(c), android.graphics.Color.green(c), android.graphics.Color.blue(c)), 12)
-            carregarMais.visibility = if (completo) View.GONE else View.VISIBLE
+            dica.visibility = if (completo) View.GONE else View.VISIBLE
         } else {
             linhaStatus.visibility = View.GONE
         }
@@ -922,121 +787,6 @@ class MainActivity : AppCompatActivity() {
         })()
     """.trimIndent()
 
-    /** Rola a página até o fim (algumas vezes) para o site carregar todos os vídeos. */
-    private fun carregarResto() {
-        aviso("Carregando os vídeos da página…")
-        webView.evaluateJavascript("""
-            (function(){
-              var n = 0, ultimo = -1, parado = 0;
-              var t = setInterval(function(){
-                window.scrollBy(0, window.innerHeight * 0.9);
-                document.querySelectorAll('[class*=scroll], main, section').forEach(function(e){
-                  if (e.scrollHeight > e.clientHeight + 50) e.scrollTop += e.clientHeight * 0.9;
-                });
-                var h = document.documentElement.scrollHeight + window.scrollY;
-                if (h === ultimo) parado++; else parado = 0;
-                ultimo = h;
-                if (++n > 80 || parado > 6) clearInterval(t);
-              }, 350);
-            })()
-        """.trimIndent(), null)
-        principal.postDelayed({ escolherParaJuntar() }, 30_000)
-    }
-
-    /** Lista os vídeos originais citados na página para juntar num .mp4 só. */
-    private fun escolherParaJuntar() {
-        webView.evaluateJavascript("JSON.stringify({textos:(window.__mpTextos||[]).map(function(t){return t.texto;}), totais: $jsTotais})") { bruto ->
-            val o = runCatching { JSONObject(JSONTokener(bruto).nextValue() as String) }.getOrElse { JSONObject() }
-            val textos = o.optJSONArray("textos")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
-            val totais = runCatching { JSONObject(o.optString("totais", "{}")) }.getOrElse { JSONObject() }
-            val secoes = totais.optJSONArray("secoes")?.let { a ->
-                (0 until a.length()).map { a.getJSONObject(it).let { s -> s.optString("titulo") to s.optInt("seg") } }
-            }.orEmpty().filter { it.second > 0 }
-            val capitulo = totais.optInt("capitulo")
-            val vids = Juntar.videosDaPagina(textos)
-            if (vids.isEmpty()) {
-                AlertDialog.Builder(this)
-                    .setTitle("Nenhum vídeo encontrado")
-                    .setMessage("O site ainda não carregou os vídeos desta página.")
-                    .setPositiveButton("Carregar o resto") { _, _ -> carregarResto() }
-                    .setNegativeButton("Cancelar", null)
-                    .show()
-                return@evaluateJavascript
-            }
-            // Compara o que foi encontrado com o total que o site mostra.
-            val achado = vids.sumOf { it.duracao }
-            val referencias = secoes.map { it.first.ifBlank { "Seção" } to it.second } +
-                (if (capitulo > 0) listOf("Capítulo inteiro" to capitulo) else emptyList())
-            val conferencia = StringBuilder()
-            if (referencias.isNotEmpty()) {
-                conferencia.append("Encontrados: ${vids.size} vídeos · ${Juntar.tempo(achado)}\n")
-                referencias.forEach { (t, seg) ->
-                    val dif = seg - achado
-                    val marca = when {
-                        kotlin.math.abs(dif) <= maxOf(90, seg / 30) -> "✅ completo"
-                        dif > 0 -> "⚠️ faltam ~${Juntar.tempo(dif)}"
-                        else -> "ok"
-                    }
-                    conferencia.append("Site · ${t.take(45)}: ${Juntar.tempo(seg)}  $marca\n")
-                }
-            }
-            val falta = referencias.isNotEmpty() && referencias.none { (_, seg) ->
-                kotlin.math.abs(seg - achado) <= maxOf(90, seg / 30) || achado > seg
-            }
-            if (falta) {
-                AlertDialog.Builder(this)
-                    .setTitle("Faltam vídeos")
-                    .setMessage(conferencia.toString() + "\nO site ainda não carregou todos os vídeos. Toque em \"Carregar o resto\" — o app rola a página sozinho e reabre a lista (uns 30 s).")
-                    .setPositiveButton("Carregar o resto") { _, _ -> carregarResto() }
-                    .setNeutralButton("Juntar assim mesmo") { _, _ -> listaParaJuntar(vids, conferencia.toString()) }
-                    .setNegativeButton("Cancelar", null)
-                    .show()
-                return@evaluateJavascript
-            }
-            listaParaJuntar(vids, conferencia.toString())
-        }
-    }
-
-    private fun listaParaJuntar(vids: List<VideoPagina>, conferencia: String) {
-        run {
-            val marcados = BooleanArray(vids.size) { true }
-            fun titulo(): String {
-                val sel = vids.filterIndexed { i, _ -> marcados[i] }
-                return "Juntar ${sel.size} vídeos · ${Juntar.tempo(sel.sumOf { it.duracao })}" +
-                    HlsCliente.tamanhoTexto(sel.sumOf { it.tamanho }).let { if (it.isEmpty()) "" else " · $it" }
-            }
-            val rotulos = vids.mapIndexed { i, v ->
-                "${i + 1}. ${v.nome}  ·  ${Juntar.tempo(v.duracao)}" +
-                    HlsCliente.tamanhoTexto(v.tamanho).let { if (it.isEmpty()) "" else " · $it" }
-            }.toTypedArray()
-            if (conferencia.isNotBlank()) Toast.makeText(this, conferencia.trim(), Toast.LENGTH_LONG).show()
-            val d = AlertDialog.Builder(this)
-                .setTitle(titulo())
-                .setMultiChoiceItems(rotulos, marcados) { dlg, i, v ->
-                    marcados[i] = v
-                    (dlg as AlertDialog).setTitle(titulo())
-                }
-                .setPositiveButton("Continuar") { _, _ ->
-                    val sel = vids.filterIndexed { i, _ -> marcados[i] }
-                    if (sel.isEmpty()) { aviso("Marque pelo menos um vídeo"); return@setPositiveButton }
-                    pedirNotificacoes()
-                    val base = sel.first().nome.replace(Regex("^\\s*\\d+\\s*[-–.]\\s*"), "").trim()
-                    val nome = if (sel.size > 1) "$base (completo)" else base
-                    val pedido = montarPedido("", nome)
-                    pedido.put("juntar", JSONArray().also { a ->
-                        sel.forEach { v ->
-                            a.put(JSONObject().put("url", v.url).put("nome", v.nome)
-                                .put("duracao", v.duracao).put("tamanho", v.tamanho))
-                        }
-                    })
-                    pedido.put("qualidade", "Original · ${sel.size} vídeos juntos · ${Juntar.tempo(sel.sumOf { it.duracao })}")
-                    iniciarDownload(pedido)
-                }
-                .setNegativeButton("Cancelar", null)
-                .create()
-            d.show()
-        }
-    }
 
     private fun baixarVideo(src: String, titulo: String) {
         pedirNotificacoes()

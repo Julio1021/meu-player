@@ -21,6 +21,34 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.navigation.NavigationBarView
 import com.google.android.material.snackbar.Snackbar
 
+/** Nomes curtos dos vídeos (sem repetir o título da seção e o "- LDI"). */
+object Nomes {
+    /** (número, nome curto) — ex.: "02 - Princípio da Legalidade - Análise do Art. 150 - LDI" → ("02", "Análise do Art. 150"). */
+    fun partes(nome: String, secao: String): Pair<String, String> {
+        val m = Regex("^\\s*(\\d+)\\s*[-–.]\\s*(.*)$").find(nome)
+        val num = m?.groupValues?.get(1) ?: ""
+        var resto = m?.groupValues?.get(2) ?: nome
+        val s = secao.trim()
+        if (s.isNotBlank() && resto.startsWith(s, ignoreCase = true)) resto = resto.substring(s.length).trimStart(' ', '-', '–', ':')
+        resto = resto.replace(Regex("\\s*-\\s*LDI\\s*$", RegexOption.IGNORE_CASE), "").trim()
+        if (resto.isBlank()) resto = nome.trim()
+        return num to resto
+    }
+
+    fun curto(nome: String, secao: String) = partes(nome, secao).second
+
+    fun tempo(seg: Int): String {
+        val h = seg / 3600; val m = seg % 3600 / 60; val s = seg % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    }
+
+    /** "4h33" / "35 min" */
+    fun duracaoCurta(seg: Int): String {
+        val h = seg / 3600; val m = (seg % 3600 + 30) / 60
+        return when { h > 0 && m > 0 -> "${h}h%02d".format(m); h > 0 -> "${h}h"; else -> "$m min" }
+    }
+}
+
 /** Cores e peças visuais comuns a todas as telas (seguem o tema claro/escuro). */
 object Ui {
     fun cor(ctx: Context, id: Int) = ContextCompat.getColor(ctx, id)
@@ -162,6 +190,7 @@ class BarraNavegacao(
         /** Navega entre as telas principais sem empilhar cópias. */
         fun ir(act: Activity, id: Int) {
             val destino = when (id) {
+                R.id.nav_playlists -> Intent(act, PlaylistsActivity::class.java)
                 R.id.nav_aulas -> Intent(act, MainActivity::class.java)
                 R.id.nav_baixar -> Intent(act, MainActivity::class.java).putExtra("acao", "baixar")
                 R.id.nav_downloads -> Intent(act, DownloadsActivity::class.java)

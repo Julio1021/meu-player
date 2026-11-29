@@ -1,0 +1,374 @@
+package com.meuapp.player
+
+import android.content.Context
+import android.webkit.CookieManager
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** Vídeo de uma seção do curso. */
+data class VideoAula(
+    val id: String, val nome: String, val url: String, val duracao: Int, val tamanho: Long, val legenda: String?
+)
+
+/** Seção (item) de um capítulo, com seus vídeos. */
+data class Secao(val itemId: String, val titulo: String, val videos: List<VideoAula>)
+
+/** Capítulo do índice do curso. */
+data class CapituloCurso(
+    val chapterId: String, val nome: String, val ordem: Int,
+    val itens: List<Pair<String, String>>, // (item_id, título) das seções
+    val itensComVideo: Set<String>,          // seções que têm vídeo (pelo índice)
+    val estimativa: Int                      // segundos de vídeo informados pelo site (0 = desconhecido)
+)
+
+data class IndiceCurso(val slug: String, val id: String, val nome: String, val capitulos: List<CapituloCurso>)
+
+/** Erro de acesso: o login do site precisa ser renovado. */
+class SemLogin(msg: String) : IOException(msg)
+
+/**
+ * Acesso aos dados do curso (os mesmos que o site usa), com o login salvo do
+ * site e cache em disco para abrir na hora e funcionar sem internet.
+ */
+object CursoApi {
+    private const val API = "https://api.estrategia.com"
+    private val ignorar = setOf("range", "host", "connection", "accept-encoding", "content-length", "cookie",
+        "if-none-match", "if-modified-since", "accept")
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("curso", Context.MODE_PRIVATE)
+
+    // ------------------------------------------------------------ cursos e login
+
+    /** Guarda o curso visitado no site (o mais recente fica primeiro). */
+    fun registrarCurso(ctx: Context, slug: String, nome: String? = null) {
+        val atual = cursos(ctx).toMutableList()
+        val existente = atual.firstOrNull { it.first == slug }
+        atual.removeAll { it.first == slug }
+        atual.add(0, slug to (nome ?: existente?.second ?: slug))
+        val arr = JSONArray()
+        atual.take(20).forEach { arr.put(JSONObject().put("slug", it.first).put("nome", it.second)) }
+        prefs(ctx).edit().putString("cursos", arr.toString()).apply()
+    }
+
+    fun cursos(ctx: Context): List<Pair<String, String>> = runCatching {
+        val a = JSONArray(prefs(ctx).getString("cursos", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it).let { o -> o.getString("slug") to o.optString("nome") } }
+    }.getOrDefault(emptyList())
+
+    fun cursoAtual(ctx: Context): String? = prefs(ctx).getString("selecionado", null)?.takeIf { s -> cursos(ctx).any { it.first == s } }
+        ?: cursos(ctx).firstOrNull()?.first
+
+    fun selecionar(ctx: Context, slug: String) = prefs(ctx).edit().putString("selecionado", slug).apply()
+
+    /** Cabeçalhos de acesso que o site usa na API (salvos quando o site é aberto). */
+    fun salvarCabecalhos(ctx: Context, novos: Map<String, String>, ua: String?) {
+        if (novos.isEmpty() && ua == null) return
+        val o = runCatching { JSONObject(prefs(ctx).getString("cab", "{}")) }.getOrElse { JSONObject() }
+        var mudou = false
+        novos.forEach { (k, v) ->
+            if (k.lowercase() in ignorar || v.isBlank()) return@forEach
+            if (o.optString(k) != v) { o.put(k, v); mudou = true }
+        }
+        val e = prefs(ctx).edit()
+        if (mudou) e.putString("cab", o.toString())
+        if (ua != null) e.putString("ua", ua)
+        e.apply()
+    }
+
+    /** Cabeçalhos para pedir um endereço do site (API ou arquivo de vídeo). */
+    fun cabecalhosPara(ctx: Context, url: String): Map<String, String> {
+        val m = LinkedHashMap<String, String>()
+        val host = runCatching { URL(url).host }.getOrDefault("")
+        if (host.endsWith("estrategia.com")) {
+            runCatching { JSONObject(prefs(ctx).getString("cab", "{}")) }.getOrNull()?.let { o ->
+                o.keys().forEach { k -> m[k] = o.optString(k) }
+            }
+            m["Origin"] = "https://cj.estrategia.com"
+            m["Referer"] = "https://cj.estrategia.com/"
+        }
+        prefs(ctx).getString("ua", null)?.let { m["User-Agent"] = it }
+        CookieManager.getInstance().getCookie(url)?.let { m["Cookie"] = it }
+        return m
+    }
+
+    private fun get(ctx: Context, url: String): String {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15_000
+            c.readTimeout = 30_000
+            cabecalhosPara(ctx, url).forEach { (k, v) -> c.setRequestProperty(k, v) }
+            c.setRequestProperty("Accept", "application/json")
+            val code = c.responseCode
+            if (code == 401 || code == 403) throw SemLogin("O site pediu login de novo (HTTP $code).")
+            if (code !in 200..299) throw IOException("O servidor respondeu $code.")
+            return c.inputStream.use { String(it.readBytes()) }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    // ------------------------------------------------------------ cache
+
+    private fun pasta(ctx: Context, slug: String) = File(File(ctx.filesDir, "cursos"), slug).apply { mkdirs() }
+    private fun ler(f: File) = if (f.exists()) runCatching { f.readText() }.getOrNull() else null
+    private fun gravar(f: File, t: String) { f.parentFile?.mkdirs(); val tmp = File(f.path + ".tmp"); tmp.writeText(t); tmp.renameTo(f) }
+
+    // ------------------------------------------------------------ índice
+
+    /** Índice do curso: do cache (rápido) ou da internet ([atualizar]). */
+    fun indice(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
+        val fToc = File(pasta(ctx, slug), "indice.json")
+        val fEst = File(pasta(ctx, slug), "estimativas.json")
+        var toc = if (atualizar) null else ler(fToc)
+        if (toc == null) {
+            toc = get(ctx, "$API/v3/mci/courses/slug/$slug/cached-toc")
+            gravar(fToc, toc)
+        }
+        val raiz = JSONObject(toc).optJSONObject("data") ?: throw IOException("Índice do curso em formato inesperado.")
+        val id = raiz.optString("id")
+        var est = if (atualizar) null else ler(fEst)
+        if (est == null && id.isNotBlank()) {
+            est = runCatching { get(ctx, "$API/v3/mci/courses/$id/estimate_durations") }.getOrNull()
+            est?.let { gravar(fEst, it) }
+        }
+        val estimativas = runCatching { JSONObject(est ?: "{}").optJSONObject("data")?.optJSONObject("chapters") }.getOrNull()
+
+        val caps = raiz.optJSONArray("chapters") ?: JSONArray()
+        val lista = (0 until caps.length()).map { i ->
+            val c = caps.getJSONObject(i)
+            val chapterId = c.optString("chapter_id").ifBlank { c.optString("id") }
+            val its = c.optJSONArray("items") ?: JSONArray()
+            val itens = mutableListOf<Pair<String, String>>()
+            val comVideo = HashSet<String>()
+            for (j in 0 until its.length()) {
+                val it = its.getJSONObject(j)
+                val itemId = it.optString("item_id").ifBlank { it.optString("id") }
+                itens += itemId to it.optString("title").ifBlank { it.optString("name") }.trim()
+                val tipos = it.optJSONObject("block_type_count")
+                // sem a contagem por tipo, considera que pode ter vídeo
+                if (tipos == null || tipos.keys().asSequence().any { k -> k.contains("video", true) && tipos.optInt(k) > 0 }) comVideo += itemId
+            }
+            val seg = estimativas?.optJSONObject(chapterId)?.optJSONObject("complete")?.optInt("video_estimate_seconds") ?: 0
+            CapituloCurso(chapterId, c.optString("name").trim(), c.optInt("order_index", i), itens, comVideo, seg)
+        }.sortedBy { it.ordem }
+        val nome = raiz.optString("name").trim()
+        registrarCurso(ctx, slug, nome)
+        return IndiceCurso(slug, id, nome, lista)
+    }
+
+    // ------------------------------------------------------------ vídeos
+
+    private fun hms(s: String?): Int {
+        val p = (s ?: "").split(':').mapNotNull { it.trim().toIntOrNull() }
+        return when (p.size) { 3 -> p[0] * 3600 + p[1] * 60 + p[2]; 2 -> p[0] * 60 + p[1]; 1 -> p[0]; else -> 0 }
+    }
+
+    private fun ehMp4(u: String?) = u != null && u.startsWith("http") && u.substringBefore('?').lowercase().endsWith(".mp4")
+
+    /** Vídeos de uma resposta /items/{id}, na ordem. */
+    private fun videosDe(json: String): Pair<String, List<VideoAula>> {
+        val o = JSONObject(json)
+        val d = o.optJSONObject("data") ?: o
+        val titulo = d.optString("title").ifBlank { d.optString("name") }.trim()
+        val subs = d.optJSONArray("sub_blocks") ?: JSONArray()
+        val r = mutableListOf<VideoAula>()
+        for (i in 0 until subs.length()) {
+            val sb = subs.optJSONObject(i) ?: continue
+            if (sb.has("is_active") && !sb.optBoolean("is_active", true)) continue
+            val res = sb.optJSONObject("data")?.optJSONObject("resolved")
+                ?: sb.optJSONObject("simple_data")?.optJSONObject("resolved") ?: continue
+            if (res.optString("type") != "video" && !sb.optString("type").contains("video", true)) continue
+            val url = res.optString("data").takeIf(::ehMp4)
+                ?: res.optJSONObject("resolutions")?.let { rs ->
+                    rs.keys().asSequence().mapNotNull { k -> rs.optString(k).takeIf(::ehMp4)?.let { (Regex("\\d{3,4}").find(k)?.value?.toIntOrNull() ?: 0) to it } }
+                        .maxByOrNull { it.first }?.second
+                } ?: continue
+            r += VideoAula(
+                id = res.optString("id").ifBlank { url.substringBefore('?') },
+                nome = res.optString("name").ifBlank { "Vídeo ${r.size + 1}" }.trim(),
+                url = url,
+                duracao = hms(res.optString("video_duration")),
+                tamanho = res.optLong("file_size"),
+                legenda = res.optString("captions").takeIf { it.startsWith("http") }
+            )
+        }
+        return titulo to r
+    }
+
+    /** Respostas de um item (com páginas, se houver mais de 30 blocos). */
+    private fun baixarItem(ctx: Context, itemId: String): String {
+        val primeira = JSONObject(get(ctx, "$API/v3/mci/items/$itemId"))
+        val meta = primeira.optJSONObject("meta")
+        val total = meta?.optInt("total") ?: 0
+        val porPagina = meta?.optInt("per_page")?.takeIf { it > 0 } ?: 30
+        val dados = primeira.optJSONObject("data") ?: return primeira.toString()
+        val subs = dados.optJSONArray("sub_blocks") ?: JSONArray()
+        var pagina = 2
+        while (subs.length() < total && pagina <= 20) {
+            val prox = JSONObject(get(ctx, "$API/v3/mci/items/$itemId?page=$pagina&per_page=$porPagina"))
+            val mais = prox.optJSONObject("data")?.optJSONArray("sub_blocks") ?: break
+            if (mais.length() == 0) break
+            for (i in 0 until mais.length()) subs.put(mais.get(i))
+            pagina++
+        }
+        return primeira.toString()
+    }
+
+    /**
+     * Seções do capítulo com os vídeos (cache primeiro; [atualizar] busca de novo).
+     * [progresso] recebe (feitos, total) durante o carregamento.
+     */
+    fun secoes(ctx: Context, slug: String, cap: CapituloCurso, atualizar: Boolean, progresso: (Int, Int) -> Unit): List<Secao> {
+        val dir = File(pasta(ctx, slug), "itens")
+        val alvo = cap.itens.filter { it.first in cap.itensComVideo }
+        val feitos = java.util.concurrent.atomic.AtomicInteger(0)
+        var semLogin: SemLogin? = null
+        val pool = Executors.newFixedThreadPool(5)
+        val res = try {
+            pool.invokeAll(alvo.map { (itemId, tituloIndice) ->
+                Callable {
+                    val f = File(dir, "$itemId.json")
+                    val txt = (if (atualizar) null else ler(f)) ?: try {
+                        baixarItem(ctx, itemId).also { gravar(f, it) }
+                    } catch (e: SemLogin) {
+                        semLogin = e; ler(f)
+                    } catch (e: Exception) {
+                        ler(f)
+                    }
+                    progresso(feitos.incrementAndGet(), alvo.size)
+                    txt?.let { runCatching { videosDe(it) }.getOrNull() }?.let { (t, v) ->
+                        Secao(itemId, tituloIndice.ifBlank { t }, v)
+                    }
+                }
+            }, 120, TimeUnit.SECONDS).map { runCatching { it.get() }.getOrNull() }
+        } finally {
+            pool.shutdownNow()
+        }
+        val secoes = res.filterNotNull().filter { it.videos.isNotEmpty() }
+        if (secoes.isEmpty()) semLogin?.let { throw it }
+        // resumo para a tela inicial (quantidade e duração reais)
+        runCatching {
+            val todos = secoes.flatMap { it.videos }
+            gravar(File(pasta(ctx, slug), "resumo_${cap.chapterId}.json"), JSONObject()
+                .put("videos", todos.size).put("duracao", todos.sumOf { it.duracao })
+                .put("ids", JSONArray(todos.map { it.id })).toString())
+        }
+        return secoes
+    }
+
+    /** Resumo salvo de um capítulo já aberto: (quantidade, duração, ids dos vídeos). */
+    fun resumo(ctx: Context, slug: String, chapterId: String): Triple<Int, Int, List<String>>? = runCatching {
+        val o = JSONObject(ler(File(pasta(ctx, slug), "resumo_$chapterId.json")) ?: return null)
+        val a = o.optJSONArray("ids") ?: JSONArray()
+        Triple(o.optInt("videos"), o.optInt("duracao"), (0 until a.length()).map { a.getString(it) })
+    }.getOrNull()
+
+    /** Legenda guardada no aparelho (baixada em segundo plano), ou null. */
+    fun legendaLocal(ctx: Context, video: VideoAula): File? {
+        val f = File(File(ctx.filesDir, "legendas"), "${video.id}.vtt")
+        return if (f.exists() && f.length() > 0) f else null
+    }
+
+    /** Baixa as legendas que faltam (para não depender da internet na hora de tocar). */
+    fun baixarLegendas(ctx: Context, videos: List<VideoAula>) {
+        val dir = File(ctx.filesDir, "legendas").apply { mkdirs() }
+        videos.filter { it.legenda != null && legendaLocal(ctx, it) == null }.take(80).forEach { v ->
+            runCatching {
+                val c = URL(v.legenda).openConnection() as HttpURLConnection
+                try {
+                    c.connectTimeout = 10_000; c.readTimeout = 20_000
+                    cabecalhosPara(ctx, v.legenda!!).forEach { (k, x) -> c.setRequestProperty(k, x) }
+                    if (c.responseCode in 200..299) {
+                        val t = c.inputStream.use { String(it.readBytes()) }
+                        if (t.trimStart().startsWith("WEBVTT")) gravar(File(dir, "${v.id}.vtt"), t)
+                    }
+                } finally { c.disconnect() }
+            }
+        }
+    }
+
+    /** Arquivo baixado deste vídeo (se houver), para tocar sem internet. */
+    fun arquivoLocal(ctx: Context, video: VideoAula): String? {
+        val chave = video.url.substringBefore('?')
+        return Downloads.lista(ctx).firstOrNull { d ->
+            d.status == Downloads.CONCLUIDO && d.uri != null &&
+                runCatching { JSONObject(d.pedido ?: "{}").optString("src").substringBefore('?') == chave }.getOrDefault(false)
+        }?.uri
+    }
+}
+
+/** Progresso local de cada vídeo: posição, concluído e o último assistido. */
+object Progresso {
+    class Estado(var posicao: Long = 0, var duracao: Long = 0, var concluido: Boolean = false, var quando: Long = 0)
+
+    private var cache: JSONObject? = null
+    private fun arquivo(ctx: Context) = File(ctx.filesDir, "progresso.json")
+
+    @Synchronized
+    private fun dados(ctx: Context): JSONObject {
+        cache?.let { return it }
+        val o = runCatching { JSONObject(arquivo(ctx).readText()) }.getOrElse { JSONObject() }
+        cache = o
+        return o
+    }
+
+    @Synchronized
+    private fun salvar(ctx: Context) {
+        val f = arquivo(ctx)
+        val tmp = File(f.path + ".tmp")
+        tmp.writeText(dados(ctx).toString())
+        tmp.renameTo(f)
+    }
+
+    @Synchronized
+    fun de(ctx: Context, videoId: String): Estado {
+        val o = dados(ctx).optJSONObject("v")?.optJSONObject(videoId) ?: return Estado()
+        return Estado(o.optLong("p"), o.optLong("d"), o.optBoolean("ok"), o.optLong("t"))
+    }
+
+    @Synchronized
+    private fun por(ctx: Context, videoId: String, e: Estado) {
+        val d = dados(ctx)
+        val v = d.optJSONObject("v") ?: JSONObject().also { d.put("v", it) }
+        v.put(videoId, JSONObject().put("p", e.posicao).put("d", e.duracao).put("ok", e.concluido).put("t", e.quando))
+    }
+
+    /** Guarda a posição; a partir de 95% do vídeo conta como concluído. */
+    @Synchronized
+    fun posicao(ctx: Context, videoId: String, pos: Long, dur: Long) {
+        val e = de(ctx, videoId)
+        e.posicao = pos; if (dur > 0) e.duracao = dur; e.quando = System.currentTimeMillis()
+        if (dur > 0 && pos >= dur * 95 / 100) e.concluido = true
+        por(ctx, videoId, e)
+        salvar(ctx)
+    }
+
+    @Synchronized
+    fun marcar(ctx: Context, videoId: String, concluido: Boolean) {
+        val e = de(ctx, videoId)
+        e.concluido = concluido
+        if (!concluido && e.duracao > 0 && e.posicao >= e.duracao * 95 / 100) e.posicao = 0
+        e.quando = System.currentTimeMillis()
+        por(ctx, videoId, e)
+        salvar(ctx)
+    }
+
+    /** Último vídeo assistido: (curso, capítulo, vídeo). */
+    @Synchronized
+    fun ultimo(ctx: Context, slug: String, chapterId: String, videoId: String) {
+        dados(ctx).put("ultimo_$slug", JSONObject().put("cap", chapterId).put("video", videoId).put("t", System.currentTimeMillis()))
+        salvar(ctx)
+    }
+
+    @Synchronized
+    fun ultimo(ctx: Context, slug: String): Pair<String, String>? =
+        dados(ctx).optJSONObject("ultimo_$slug")?.let { it.optString("cap") to it.optString("video") }
+}

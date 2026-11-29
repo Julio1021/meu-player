@@ -571,6 +571,7 @@ class MainActivity : AppCompatActivity() {
     private fun mostrarCapitulo(r: Capitulo.Resultado, siteCap: Int, pedidoBase: JSONObject) {
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
+        var modoDiferente = "ampliar"
         val caixas = mutableListOf<Pair<android.widget.CheckBox, VideoPagina>>()
         val resumo = TextView(this).apply { textSize = 14f; setPadding(dp(20), dp(8), dp(20), dp(8)) }
         val lista = android.widget.LinearLayout(this).apply {
@@ -628,14 +629,32 @@ class MainActivity : AppCompatActivity() {
                 }
             })
             put("qualidade", "Original · ${videos.size} vídeos juntos · ${Juntar.tempo(videos.sumOf { it.duracao })}")
+            put("diferente", modoDiferente)
         }
 
-        // Confere a resolução de cada vídeo: os diferentes vão num arquivo à parte.
+        // Escolha para vídeos de resolução diferente (aparece só se houver algum).
+        val opcoesModo = android.widget.RadioGroup(this).apply {
+            orientation = android.widget.RadioGroup.VERTICAL
+            setPadding(dp(16), 0, dp(16), dp(4))
+            visibility = View.GONE
+            listOf(
+                "ampliar" to "Ampliar para a resolução dos demais (converte só esse vídeo)",
+                "colar" to "Colar como está, sem converter (muda de resolução no meio)",
+                "separar" to "Salvar esse vídeo num arquivo à parte"
+            ).forEachIndexed { i, (k, rot) ->
+                addView(android.widget.RadioButton(this@MainActivity).apply {
+                    id = View.generateViewId(); text = rot; textSize = 13f; tag = k; isChecked = i == 0
+                })
+            }
+            setOnCheckedChangeListener { g, idSel -> modoDiferente = g.findViewById<View>(idSel)?.tag as? String ?: "ampliar" }
+        }
+        // Confere a resolução de cada vídeo antes de baixar.
         val aviso = TextView(this).apply {
             textSize = 13f; setPadding(dp(20), 0, dp(20), dp(4))
             text = "Conferindo a resolução dos vídeos…"
         }
         corpo.addView(aviso, 1)
+        corpo.addView(opcoesModo, 2)
         Thread {
             val cliente = HlsCliente(pedidoBase) {}
             val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
@@ -652,15 +671,16 @@ class MainActivity : AppCompatActivity() {
                     val rv = res[v] ?: return@forEach
                     if (principal != null && rv != principal) {
                         diferentes++
-                        cb.text = "${cb.text}\n⚠️ ${rv.first}×${rv.second} no site — será ampliado para ${principal.second}p"
+                        cb.text = "${cb.text}\n⚠️ ${rv.first}×${rv.second} no site (os demais: ${principal.first}×${principal.second})"
                         cb.setTextColor(android.graphics.Color.parseColor("#FFB74D"))
                     }
                 }
+                if (diferentes > 0) opcoesModo.visibility = View.VISIBLE
                 aviso.text = when {
                     principal == null -> "Não deu para conferir a resolução agora (será conferida ao juntar)."
                     diferentes == 0 -> "✅ Todos em ${principal.first}×${principal.second} — tudo num arquivo só, sem perda."
-                    else -> "⚠️ $diferentes vídeo(s) em resolução menor no site: serão ampliados para " +
-                        "${principal.first}×${principal.second} e juntados. Os demais não são mexidos."
+                    else -> "⚠️ $diferentes vídeo(s) em outra resolução no site. Os demais " +
+                        "(${principal.first}×${principal.second}) não são mexidos. O que fazer com o diferente:"
                 }
             }
         }.start()

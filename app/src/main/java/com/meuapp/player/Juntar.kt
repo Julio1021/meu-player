@@ -81,7 +81,7 @@ object Juntar {
     }
 
     /** Formato de um .mp4: vídeos com a mesma [chave] podem ser colados sem recodificar. */
-    class Formato(val chave: String, val largura: Int, val altura: Int, val amostragem: Int, val canais: Int) {
+    class Formato(val chave: String, val largura: Int, val altura: Int, val amostragem: Int, val canais: Int, val semResolucao: String) {
         val res get() = "${largura}×$altura"
     }
 
@@ -95,7 +95,8 @@ object Juntar {
             val sr = int(a, MediaFormat.KEY_SAMPLE_RATE)
             val ch = int(a, MediaFormat.KEY_CHANNEL_COUNT)
             val chave = listOf(v.getString(MediaFormat.KEY_MIME), w, h, a?.getString(MediaFormat.KEY_MIME), sr, ch).joinToString("|")
-            return Formato(chave, w, h, sr, ch)
+            val semRes = listOf(v.getString(MediaFormat.KEY_MIME), a?.getString(MediaFormat.KEY_MIME), sr, ch).joinToString("|")
+            return Formato(chave, w, h, sr, ch, semRes)
         } finally {
             runCatching { x.ex.release() }
         }
@@ -132,7 +133,10 @@ object Juntar {
      * Cola os .mp4 um atrás do outro num único .mp4, copiando os quadros como estão
      * (sem recodificar: qualidade idêntica). [nomes] servem só para as mensagens.
      */
-    fun juntar(partes: List<File>, nomes: List<String>, saida: File, anota: (String) -> Unit, cancelado: () -> Boolean): Long {
+    fun juntar(
+        partes: List<File>, nomes: List<String>, saida: File, anota: (String) -> Unit, cancelado: () -> Boolean,
+        permitirResolucao: Boolean = false
+    ): Long {
         val fs = mutableListOf<Faixas>()
         try {
             partes.forEach { fs += abrir(it) }
@@ -151,7 +155,7 @@ object Juntar {
                 val nome = nomes.getOrElse(i) { "vídeo ${i + 1}" }
                 if (vf.getString(MediaFormat.KEY_MIME) != v0.getString(MediaFormat.KEY_MIME))
                     throw Aviso("\"$nome\" usa outro formato de vídeo. Desmarque esse vídeo e junte os demais.")
-                if (int(vf, MediaFormat.KEY_WIDTH) != w0 || int(vf, MediaFormat.KEY_HEIGHT) != h0)
+                if (!permitirResolucao && (int(vf, MediaFormat.KEY_WIDTH) != w0 || int(vf, MediaFormat.KEY_HEIGHT) != h0))
                     throw Aviso("\"$nome\" tem outra resolução (${int(vf, MediaFormat.KEY_WIDTH)}×${int(vf, MediaFormat.KEY_HEIGHT)}). Desmarque esse vídeo e junte os demais.")
                 if ((af == null) != (a0 == null))
                     throw Aviso("\"$nome\" ${if (af == null) "não tem" else "tem"} áudio, diferente do primeiro. Desmarque esse vídeo.")

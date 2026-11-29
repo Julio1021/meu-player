@@ -416,7 +416,22 @@ class BaixarService : Service() {
         val principal = porFormato.maxByOrNull { (_, idx) -> idx.sumOf { itens[it].optInt("duracao").coerceAtLeast(1) } }!!.key
         val fp = formatos[porFormato[principal]!!.first()]
         val separados = mutableListOf<Int>()
+        val colados = mutableListOf<Int>()
         val observacoes = mutableListOf<String>()
+        val modo = t.p.optString("diferente", "ampliar") // ampliar | colar | separar
+        fun podeColar(i: Int) = formatos[i].semResolucao == fp.semResolucao
+        fun colar(i: Int, motivo: String) {
+            val curto = nomes[i].take(60)
+            if (podeColar(i)) {
+                colados += i
+                observacoes += "⚠️ \"$curto\" colado em ${formatos[i].res}, sem converter$motivo — alguns players podem falhar nesse trecho"
+                t.anota("Parte ${i + 1} colada como está (${formatos[i].res})")
+            } else {
+                separados += i
+                observacoes += "⚠️ \"$curto\" (${formatos[i].res}, áudio diferente) salvo num arquivo à parte"
+                t.anota("Parte ${i + 1}: áudio em outro formato, não dá para colar — arquivo à parte")
+            }
+        }
 
         // Vídeos em outro formato: converte só eles para o formato principal (os demais não são tocados).
         val diferentes = porFormato.filterKeys { it != principal }.values.flatten().sorted()
@@ -427,9 +442,16 @@ class BaixarService : Service() {
             val bytes = idxP.sumOf { partes[it].length() }
             val seg = idxP.sumOf { itens[it].optInt("duracao") }.coerceAtLeast(1)
             val taxa = maxOf(1_500_000, (bytes * 8 / seg * 1.3).toInt())
+            t.anota("Modo para resolução diferente: $modo")
             diferentes.forEach { i ->
                 val f = formatos[i]
                 val curto = nomes[i].take(60)
+                if (modo == "colar") { colar(i, ""); return@forEach }
+                if (modo == "separar") {
+                    separados += i
+                    observacoes += "⚠️ \"$curto\" (${f.res}) salvo num arquivo à parte"
+                    return@forEach
+                }
                 Downloads.alterar(this, t.id) { it.observacao = "⚠️ Convertendo \"$curto\" (${f.res}) para ${fp.res}…" }
                 nm.notify(ID_PROGRESSO, NotificationCompat.Builder(this, CANAL)
                     .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(t.titulo)
@@ -453,9 +475,8 @@ class BaixarService : Service() {
                     t.anota("Parte ${i + 1} convertida de ${f.res} para ${fp.res} (taxa ${taxa / 1000} kbps)")
                 } catch (e: Exception) {
                     if (t.id in cancelados) throw Cancelado()
-                    t.anota("Conversão da parte ${i + 1} falhou: ${e.message} — vai num arquivo à parte")
-                    separados += i
-                    observacoes += "⚠️ \"$curto\" (${f.res}) salvo num arquivo à parte"
+                    t.anota("Conversão da parte ${i + 1} falhou: ${e.message}")
+                    colar(i, " (a ampliação falhou)")
                 }
             }
             Downloads.alterar(this, t.id) { it.observacao = observacoes.joinToString("\n") }
@@ -464,7 +485,8 @@ class BaixarService : Service() {
         fun juntarGrupo(idx: List<Int>, destino: File): Long {
             if (idx.size == 1) { partes[idx[0]].copyTo(destino, overwrite = true); return itens[idx[0]].optLong("duracao") }
             return try {
-                Juntar.juntar(idx.map { partes[it] }, idx.map { nomes[it] }, destino, { t.anota(it) }, { t.id in cancelados })
+                Juntar.juntar(idx.map { partes[it] }, idx.map { nomes[it] }, destino, { t.anota(it) }, { t.id in cancelados },
+                    permitirResolucao = colados.isNotEmpty())
             } catch (e: Aviso) {
                 throw e
             } catch (e: Exception) {

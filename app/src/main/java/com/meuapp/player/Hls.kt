@@ -7,6 +7,9 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** Erro com mensagem já pronta para o usuário. */
 class Aviso(msg: String) : IOException(msg)
@@ -219,6 +222,75 @@ class HlsCliente(val p: JSONObject, private val anota: (String) -> Unit) {
         if (vs.isEmpty()) throw Aviso("A lista do vídeo não tem nenhuma qualidade.")
         anota("Qualidades: " + vs.joinToString { it.rotulo() + if (it.audio != null) " (+áudio)" else "" })
         return vs
+    }
+
+    // ------------------------------------------------------------ arquivo completo
+
+    /** Resultado do teste de um endereço candidato a arquivo completo. */
+    class Teste(val url: String, val altura: Int, val codigo: Int, val tipo: String, val tamanho: Long, val mp4: Boolean) {
+        val encontrado get() = codigo in 200..299 && (mp4 || tipo.startsWith("video/")) && tamanho > 1_000_000
+    }
+
+    /** Testa um endereço lendo só os primeiros bytes. */
+    fun testar(url: String, altura: Int): Teste {
+        return try {
+            val c = abrir(url)
+            c.readTimeout = 15_000
+            c.setRequestProperty("Range", "bytes=0-15")
+            try {
+                val code = c.responseCode
+                val tipo = c.contentType ?: ""
+                val total = c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: c.contentLengthLong
+                var mp4 = false
+                if (code in 200..299) {
+                    val b = ByteArray(16)
+                    var n = 0
+                    c.inputStream.use { s -> while (n < 16) { val r = s.read(b, n, 16 - n); if (r < 0) break; n += r } }
+                    mp4 = n >= 8 && String(b, 4, 4, Charsets.ISO_8859_1) == "ftyp"
+                }
+                Teste(url, altura, code, tipo, total, mp4)
+            } finally {
+                c.disconnect()
+            }
+        } catch (e: Exception) {
+            Teste(url, altura, -1, e.javaClass.simpleName, -1, false)
+        }
+    }
+
+    /** Endereços onde um .mp4 completo da aula poderia estar (na pasta dela, pelos dois caminhos do site). */
+    fun candidatos(variantes: List<Variante>): List<Pair<String, Int>> {
+        val pastas = LinkedHashSet<String>()
+        variantes.forEach { v -> pastas += v.url.substringBefore('?').substringBeforeLast('/') + "/" }
+        val sign = lista("m3u8").firstOrNull { it.contains("/sign/") }?.let { it.substringBefore("/sign/") + "/sign/" }
+        if (sign != null) pastas.toList().forEach { pa ->
+            runCatching { URL(pa).path.removePrefix("/") }.getOrNull()?.let { if (!pa.startsWith(sign)) pastas += sign + it }
+        }
+        val alturas = variantes.map { it.altura }.filter { it > 0 }.distinct()
+        val r = mutableListOf<Pair<String, Int>>()
+        for (pa in pastas) {
+            val hash = pa.trimEnd('/').substringAfterLast('/')
+            for (q in alturas) {
+                listOf("${q}p.mp4", "video_${q}p.mp4", "${q}.mp4", "playlist_${q}p.mp4", "mp4_${q}p.mp4", "video-${q}p.mp4", "${hash}_${q}p.mp4")
+                    .forEach { r += pa + it to q }
+            }
+            listOf("video.mp4", "original.mp4", "source.mp4", "download.mp4", "file.mp4", "master.mp4",
+                "index.mp4", "playlist.mp4", "$hash.mp4", "video_original.mp4")
+                .forEach { r += pa + it to 0 }
+        }
+        return r.distinctBy { it.first }
+    }
+
+    /** Testa todos os candidatos em paralelo (alguns segundos). */
+    fun procurarInteiros(variantes: List<Variante>): List<Teste> {
+        val cand = candidatos(variantes)
+        if (cand.isEmpty()) return emptyList()
+        val pool = Executors.newFixedThreadPool(8)
+        return try {
+            pool.invokeAll(cand.map { (u, q) -> Callable { testar(u, q) } }, 40, TimeUnit.SECONDS)
+                .mapNotNull { f -> runCatching { f.get() }.getOrNull() }
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     companion object {

@@ -12,6 +12,11 @@ import android.provider.MediaStore
 import android.util.Base64
 import android.widget.Toast
 import org.json.JSONArray
+import org.json.JSONTokener
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import android.os.Handler
+import android.os.Looper
 import org.json.JSONObject
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -163,6 +168,13 @@ class MainActivity : AppCompatActivity() {
     /** Origem da página atual (lida fora da thread principal, então guardada aqui). */
     @Volatile private var origemPagina = "https://cj.estrategia.com"
 
+    // ------------------------------------------------------------ investigação
+    @Volatile private var investigando = false
+    private val requisicoesInv = ArrayList<String>()
+    private val principal = Handler(Looper.getMainLooper())
+    private var conclusaoAgendada = false
+    private val concluirInvestigacao = Runnable { concluirInvestigacao() }
+
     private lateinit var botaoDownloads: ImageButton
 
     private fun aviso(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
@@ -192,6 +204,14 @@ class MainActivity : AppCompatActivity() {
         }
         val ehMidia = listOf(".m3u8", ".mpd", ".ts", ".m4s", ".mp4", ".key", ".aac", ".m4a", ".m4v")
             .any { caminho.endsWith(it) } || u.contains(".m3u8", true)
+        if (investigando) {
+            synchronized(requisicoesInv) { if (requisicoesInv.size < 6000) requisicoesInv += u }
+            if (!conclusaoAgendada && (caminho.endsWith(".m3u8") || u.contains(".m3u8", true) || caminho.endsWith(".mp4"))) {
+                conclusaoAgendada = true
+                // deixa a aula tocar um pouco para registrar tudo
+                principal.postDelayed(concluirInvestigacao, 15_000)
+            }
+        }
         val host = request.url.host
         if (host != null && !request.isForMainFrame) synchronized(recentes) {
             recentes.addLast(host + (request.url.path ?: ""))
@@ -302,6 +322,69 @@ class MainActivity : AppCompatActivity() {
         return saida.toString()
     }
 
+    /** Recarrega a página registrando tudo; o relatório abre sozinho quando a aula tocar. */
+    private fun iniciarInvestigacao() {
+        synchronized(requisicoesInv) { requisicoesInv.clear() }
+        investigando = true
+        conclusaoAgendada = false
+        principal.removeCallbacks(concluirInvestigacao)
+        principal.postDelayed(concluirInvestigacao, 90_000) // limite
+        webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null)
+        webView.reload()
+        AlertDialog.Builder(this)
+            .setTitle("Investigando o vídeo")
+            .setMessage("A página foi recarregada.\n\nDê play na aula e deixe tocar. Em uns 15 segundos o relatório abre sozinho.")
+            .setPositiveButton("Ok", null)
+            .show()
+    }
+
+    private fun concluirInvestigacao() {
+        if (!investigando) return
+        investigando = false
+        principal.removeCallbacks(concluirInvestigacao)
+        aviso("Analisando o vídeo… (leva alguns segundos)")
+        val js = """
+            (function(){
+              var r = [];
+              document.querySelectorAll('a[href],source[src],video[src],[data-src],[data-url],[download]').forEach(function(e){
+                ['href','src','data-src','data-url'].forEach(function(k){
+                  var v = e.getAttribute(k);
+                  if (v && /mp4|m3u8|download|video/i.test(v)) {
+                    try { r.push({fonte: 'página <' + e.tagName.toLowerCase() + '>', url: new URL(v, location.href).href}); } catch (x) {}
+                  }
+                });
+              });
+              var v = (window.__mp && window.__mp.video && window.__mp.video()) || document.querySelector('video');
+              return JSON.stringify({
+                achados: (window.__mpAchados || []).slice(0, 3000),
+                dom: r,
+                src: v ? (v.currentSrc || v.src || '') : '',
+                titulo: document.title || ''
+              });
+            })()
+        """.trimIndent()
+        webView.evaluateJavascript(js) { bruto ->
+            val texto = runCatching { JSONTokener(bruto).nextValue() as? String }.getOrNull() ?: "{}"
+            val o = runCatching { JSONObject(texto) }.getOrElse { JSONObject() }
+            val pedido = montarPedido(o.optString("src"), o.optString("titulo", "videoaula"))
+            val pagina = webView.url ?: ""
+            val reqs = synchronized(requisicoesInv) { requisicoesInv.toList() }
+            Thread {
+                runCatching { Investigacao.executar(pedido, pagina, reqs, texto) }
+                    .onFailure { e -> Investigacao.relatorio = "Falha na investigação: ${e.message}" }
+                runOnUiThread { startActivity(Intent(this, InvestigacaoActivity::class.java)) }
+            }.start()
+        }
+    }
+
+    private fun menuBotao() {
+        AlertDialog.Builder(this)
+            .setItems(arrayOf("Meus downloads", "Investigar o vídeo desta página")) { _, i ->
+                if (i == 0) abrirDownloads() else iniciarInvestigacao()
+            }
+            .show()
+    }
+
     private fun baixarVideo(src: String, titulo: String) {
         pedirNotificacoes()
         val pedido = montarPedido(src, titulo)
@@ -314,25 +397,37 @@ class MainActivity : AppCompatActivity() {
         // Lê as qualidades disponíveis e deixa escolher.
         aviso("Verificando as qualidades disponíveis…")
         Thread {
-            val qualidades = runCatching { HlsCliente(pedido) {}.analisar() }.getOrNull()
+            val cliente = HlsCliente(pedido) {}
+            val qualidades = runCatching { cliente.analisar() }.getOrNull()
+            // Se existir um .mp4 completo da aula no servidor, ele vira opção também.
+            val inteiros = qualidades?.let { q -> runCatching { cliente.procurarInteiros(q).filter { it.encontrado } }.getOrNull() }
+                .orEmpty().sortedByDescending { it.altura }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (qualidades.isNullOrEmpty() || qualidades.size == 1) {
+                if (inteiros.isEmpty() && (qualidades.isNullOrEmpty() || qualidades.size == 1)) {
                     qualidades?.firstOrNull()?.let { escolher(pedido, it) }
                     iniciarDownload(pedido)
                     return@runOnUiThread
                 }
-                val nomes = qualidades.map { v ->
-                    val tam = HlsCliente.tamanhoTexto(v.tamanhoEstimado())
-                    v.rotulo() + (if (v.largura > 0) "  (${v.largura}×${v.altura})" else "") +
-                        (if (tam.isNotEmpty()) "  ·  ~$tam" else "")
-                }.toTypedArray()
-                AlertDialog.Builder(this)
-                    .setTitle("Qualidade do download")
-                    .setItems(nomes) { _, i ->
-                        escolher(pedido, qualidades[i])
+                val opcoes = mutableListOf<Pair<String, () -> Unit>>()
+                inteiros.forEach { t ->
+                    opcoes += ("${if (t.altura > 0) "${t.altura}p" else "Original"} · MP4 completo · ${HlsCliente.tamanhoTexto(t.tamanho)}") to {
+                        pedido.put("src", t.url).put("qualidade", "${if (t.altura > 0) "${t.altura}p" else "Original"} MP4")
+                        pedido.remove("variante")
                         iniciarDownload(pedido)
                     }
+                }
+                qualidades.orEmpty().forEach { v ->
+                    val tam = HlsCliente.tamanhoTexto(v.tamanhoEstimado())
+                    opcoes += (v.rotulo() + (if (v.largura > 0) "  (${v.largura}×${v.altura})" else "") +
+                        (if (tam.isNotEmpty()) "  ·  ~$tam" else "")) to {
+                        escolher(pedido, v)
+                        iniciarDownload(pedido)
+                    }
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Qualidade do download")
+                    .setItems(opcoes.map { it.first }.toTypedArray()) { _, i -> opcoes[i].second() }
                     .setNegativeButton("Cancelar", null)
                     .show()
             }
@@ -497,6 +592,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.addJavascriptInterface(Ponte(), "MeuPlayerApp")
+        // Lê as respostas do site (antes dos scripts dele) procurando links de vídeo/download.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching {
+                WebViewCompat.addDocumentStartJavaScript(
+                    webView, assets.open("espiao.js").bufferedReader().use { it.readText() }, setOf("*")
+                )
+            }
+        }
         webView.setDownloadListener { url, ua, disposicao, mime, _ ->
             aoBaixarDoSite(url, ua, disposicao, mime)
         }
@@ -635,16 +738,21 @@ class MainActivity : AppCompatActivity() {
         }
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var x0 = 0f; var y0 = 0f; var tx0 = 0f; var ty0 = 0f; var arrastou = false
+        var segurou = false
+        val segurar = Runnable { segurou = true; botaoDownloads.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); menuBotao() }
         botaoDownloads.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     x0 = e.rawX; y0 = e.rawY; tx0 = v.translationX; ty0 = v.translationY; arrastou = false
+                    segurou = false
+                    principal.postDelayed(segurar, 550)
                     v.alpha = 1f
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - x0
                     val dy = e.rawY - y0
                     if (arrastou || abs(dx) > slop || abs(dy) > slop) {
+                        if (!arrastou) principal.removeCallbacks(segurar)
                         arrastou = true
                         val pai = v.parent as View
                         v.translationX = (tx0 + dx).coerceIn(-v.left.toFloat(), (pai.width - v.right).toFloat())
@@ -652,8 +760,11 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    principal.removeCallbacks(segurar)
                     v.alpha = 0.85f
-                    if (arrastou) {
+                    if (segurou) {
+                        // já abriu o menu
+                    } else if (arrastou) {
                         prefs.edit().putFloat("botaoX", v.translationX).putFloat("botaoY", v.translationY).apply()
                     } else if (e.actionMasked == MotionEvent.ACTION_UP) {
                         v.performClick()

@@ -33,6 +33,10 @@
             android:label="@string/meus_downloads" />
 
         <activity
+            android:name=".InvestigacaoActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".PcloudLoginActivity"
             android:exported="false" />
 

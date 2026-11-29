@@ -625,6 +625,7 @@
     fechar: fechar,
     qualidades: receberQualidades,
     comando: comando,
+    video: function () { return video; },
     aberto: function () { return aberto; }
   };
 })();

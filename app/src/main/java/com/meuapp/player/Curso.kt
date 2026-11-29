@@ -215,8 +215,10 @@ object CursoApi {
         val titulo = d.optString("title").ifBlank { d.optString("name") }.trim()
         val subs = d.optJSONArray("sub_blocks") ?: JSONArray()
         val r = mutableListOf<VideoAula>()
+        val vistos = HashSet<String>()
         for (i in 0 until subs.length()) {
             val sb = subs.optJSONObject(i) ?: continue
+            sb.optString("id").takeIf { it.isNotBlank() }?.let { if (!vistos.add("b:$it")) continue }
             if (sb.has("is_active") && !sb.optBoolean("is_active", true)) continue
             val res = sb.optJSONObject("data")?.optJSONObject("resolved")
                 ?: sb.optJSONObject("simple_data")?.optJSONObject("resolved") ?: continue
@@ -226,8 +228,10 @@ object CursoApi {
                     rs.keys().asSequence().mapNotNull { k -> rs.optString(k).takeIf(::ehMp4)?.let { (Regex("\\d{3,4}").find(k)?.value?.toIntOrNull() ?: 0) to it } }
                         .maxByOrNull { it.first }?.second
                 } ?: continue
+            val idVideo = res.optString("id").ifBlank { url.substringBefore('?') }
+            if (!vistos.add("v:$idVideo") || !vistos.add("u:" + url.substringBefore('?'))) continue
             r += VideoAula(
-                id = res.optString("id").ifBlank { url.substringBefore('?') },
+                id = idVideo,
                 nome = res.optString("name").ifBlank { "Vídeo ${r.size + 1}" }.trim(),
                 url = url,
                 duracao = hms(res.optString("video_duration")),
@@ -246,6 +250,11 @@ object CursoApi {
         val porPagina = meta?.optInt("per_page")?.takeIf { it > 0 } ?: 30
         val dados = primeira.optJSONObject("data") ?: return primeira.toString()
         val subs = dados.optJSONArray("sub_blocks") ?: JSONArray()
+        fun chave(b: Any?): String = (b as? JSONObject)?.let { o ->
+            o.optString("id").ifBlank { o.optJSONObject("data")?.optJSONObject("resolved")?.optString("id").orEmpty() }
+                .ifBlank { o.toString().hashCode().toString() }
+        } ?: b.toString()
+        val vistos = HashSet<String>().apply { for (i in 0 until subs.length()) add(chave(subs.opt(i))) }
         var pagina = 2
         while (subs.length() < total && pagina <= 20) {
             val prox = JSONObject(get(ctx, urlItem(ctx, itemId, pagina).let { u ->
@@ -253,7 +262,9 @@ object CursoApi {
             }))
             val mais = prox.optJSONObject("data")?.optJSONArray("sub_blocks") ?: break
             if (mais.length() == 0) break
-            for (i in 0 until mais.length()) subs.put(mais.get(i))
+            var novos = 0
+            for (i in 0 until mais.length()) if (vistos.add(chave(mais.opt(i)))) { subs.put(mais.get(i)); novos++ }
+            if (novos == 0) break   // o servidor repetiu a mesma página: acabou
             pagina++
         }
         return primeira.toString()

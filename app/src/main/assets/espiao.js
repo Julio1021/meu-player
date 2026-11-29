@@ -6,6 +6,9 @@
 (function () {
   if (window.__mpAchados) return;
   var A = window.__mpAchados = [];
+  // Respostas que citam .mp4 (ex.: dados da aula em /v3/mci/items/) ficam guardadas
+  // inteiras para o app descobrir qual .mp4 é o vídeo que está tocando.
+  var T = window.__mpTextos = [];
   var vistos = {};
   var RX = /https?:\/\/[^\s"'<>\\]+/g;
   var INTERESSE = /\.(mp4|m4v|mov|webm|mkv|m3u8|mpd)(\?|$)|download|video|stream|media/i;
@@ -13,7 +16,12 @@
   function analisar(fonte, txt) {
     try {
       if (!txt || typeof txt !== 'string' || txt.length > 3000000) return;
-      var m = txt.replace(/\\\//g, '/').replace(/\\u002F/gi, '/').match(RX);
+      var limpo = txt.replace(/\\\//g, '/').replace(/\\u002F/gi, '/');
+      if (/\.mp4/i.test(limpo) && /^\s*[\[{]/.test(txt)) {
+        T.push({ fonte: String(fonte || ''), texto: txt });
+        if (T.length > 12) T.shift();
+      }
+      var m = limpo.match(RX);
       if (!m) return;
       for (var i = 0; i < m.length && A.length < 3000; i++) {
         var u = m[i];

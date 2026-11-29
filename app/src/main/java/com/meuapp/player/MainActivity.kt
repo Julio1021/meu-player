@@ -356,6 +356,7 @@ class MainActivity : AppCompatActivity() {
               });
               var v = (window.__mp && window.__mp.video && window.__mp.video()) || document.querySelector('video');
               return JSON.stringify({
+                textos: (window.__mpTextos || []).map(function(t){ return t.texto; }),
                 achados: (window.__mpAchados || []).slice(0, 3000),
                 dom: r,
                 src: v ? (v.currentSrc || v.src || '') : '',
@@ -394,44 +395,58 @@ class MainActivity : AppCompatActivity() {
             iniciarDownload(pedido)
             return
         }
-        // Lê as qualidades disponíveis e deixa escolher.
+        // Lê as qualidades disponíveis (e o .mp4 completo citado nos dados da aula) e deixa escolher.
         aviso("Verificando as qualidades disponíveis…")
-        Thread {
-            val cliente = HlsCliente(pedido) {}
-            val qualidades = runCatching { cliente.analisar() }.getOrNull()
-            // Se existir um .mp4 completo da aula no servidor, ele vira opção também.
-            val inteiros = qualidades?.let { q -> runCatching { cliente.procurarInteiros(q).filter { it.encontrado } }.getOrNull() }
-                .orEmpty().sortedByDescending { it.altura }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                if (inteiros.isEmpty() && (qualidades.isNullOrEmpty() || qualidades.size == 1)) {
-                    qualidades?.firstOrNull()?.let { escolher(pedido, it) }
-                    iniciarDownload(pedido)
-                    return@runOnUiThread
-                }
-                val opcoes = mutableListOf<Pair<String, () -> Unit>>()
-                inteiros.forEach { t ->
-                    opcoes += ("${if (t.altura > 0) "${t.altura}p" else "Original"} · MP4 completo · ${HlsCliente.tamanhoTexto(t.tamanho)}") to {
-                        pedido.put("src", t.url).put("qualidade", "${if (t.altura > 0) "${t.altura}p" else "Original"} MP4")
-                        pedido.remove("variante")
-                        iniciarDownload(pedido)
-                    }
-                }
-                qualidades.orEmpty().forEach { v ->
-                    val tam = HlsCliente.tamanhoTexto(v.tamanhoEstimado())
-                    opcoes += (v.rotulo() + (if (v.largura > 0) "  (${v.largura}×${v.altura})" else "") +
-                        (if (tam.isNotEmpty()) "  ·  ~$tam" else "")) to {
-                        escolher(pedido, v)
-                        iniciarDownload(pedido)
-                    }
-                }
-                AlertDialog.Builder(this)
-                    .setTitle("Qualidade do download")
-                    .setItems(opcoes.map { it.first }.toTypedArray()) { _, i -> opcoes[i].second() }
-                    .setNegativeButton("Cancelar", null)
-                    .show()
+        webView.evaluateJavascript("JSON.stringify((window.__mpTextos||[]).map(function(t){return t.texto;}))") { bruto ->
+            val textos = runCatching {
+                val arr = JSONArray(JSONTokener(bruto).nextValue() as String)
+                (0 until arr.length()).map { arr.getString(it) }
+            }.getOrElse { emptyList() }
+            Thread {
+                val cliente = HlsCliente(pedido) {}
+                val qualidades = runCatching { cliente.analisar() }.getOrNull()
+                val mp4s = runCatching { cliente.mp4sAcessiveis(textos, qualidades.orEmpty()) }.getOrElse { emptyList() }
+                runOnUiThread { mostrarQualidades(pedido, qualidades, mp4s) }
+            }.start()
+        }
+    }
+
+    private fun mostrarQualidades(
+        pedido: JSONObject, qualidades: List<HlsCliente.Variante>?, mp4s: List<HlsCliente.Mp4Testado>
+    ) {
+        if (isFinishing || isDestroyed) return
+        if (mp4s.isEmpty() && (qualidades.isNullOrEmpty() || qualidades.size == 1)) {
+            qualidades?.firstOrNull()?.let { escolher(pedido, it) }
+            iniciarDownload(pedido)
+            return
+        }
+        val opcoes = mutableListOf<Pair<String, () -> Unit>>()
+        mp4s.forEachIndexed { i, m ->
+            val rot = when {
+                m.mp4.altura > 0 -> "${m.mp4.altura}p"
+                m.doVideoTocando && mp4s.size == 1 -> "Original"
+                m.doVideoTocando -> "Original ${i + 1}"
+                else -> "Arquivo ${i + 1} (confira)"
             }
-        }.start()
+            opcoes += "⭐ $rot · MP4 completo · ${HlsCliente.tamanhoTexto(m.teste.tamanho)}" to {
+                pedido.put("src", m.mp4.url).put("qualidade", "$rot MP4")
+                pedido.remove("variante")
+                iniciarDownload(pedido)
+            }
+        }
+        qualidades.orEmpty().forEach { v ->
+            val tam = HlsCliente.tamanhoTexto(v.tamanhoEstimado())
+            opcoes += (v.rotulo() + (if (v.largura > 0) "  (${v.largura}×${v.altura})" else "") +
+                (if (tam.isNotEmpty()) "  ·  ~$tam" else "") + "  ·  em pedaços") to {
+                escolher(pedido, v)
+                iniciarDownload(pedido)
+            }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Qualidade do download")
+            .setItems(opcoes.map { it.first }.toTypedArray()) { _, i -> opcoes[i].second() }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun escolher(pedido: JSONObject, v: HlsCliente.Variante) {

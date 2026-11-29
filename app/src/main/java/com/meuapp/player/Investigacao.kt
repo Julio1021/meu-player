@@ -30,6 +30,7 @@ import java.util.Locale
 object Investigacao {
     var relatorio: String = ""
     var encontrados: List<HlsCliente.Teste> = emptyList()
+    var mp4s: List<HlsCliente.Mp4Testado> = emptyList()
     var pedido: JSONObject? = null
 
     private val VIDEO = Regex("\\.(mp4|m4v|mov|webm|mkv)(\\?|$)", RegexOption.IGNORE_CASE)
@@ -49,7 +50,8 @@ object Investigacao {
         val sb = StringBuilder()
         fun l(s: String = "") { sb.append(s).append('\n') }
 
-        val h = HlsCliente(pedido) {}
+        val log = StringBuilder()
+        val h = HlsCliente(pedido) { log.append(it).append('\n') }
         l("INVESTIGAÇÃO DE VÍDEO — Meu Player")
         l(SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date()))
         l("Página: ${curto(pagina, 200)}")
@@ -60,8 +62,16 @@ object Investigacao {
         val variantes = runCatching { h.analisar() }.getOrElse { e ->
             l("Não consegui ler a lista do vídeo: ${e.message}"); emptyList()
         }
-        val testes = if (variantes.isNotEmpty()) h.procurarInteiros(variantes) else emptyList()
-        encontrados = testes.filter { it.encontrado }.sortedByDescending { it.altura }
+        val textos = runCatching {
+            val a = JSONObject(js ?: "{}").optJSONArray("textos") ?: JSONArray()
+            (0 until a.length()).map { a.getString(it) }
+        }.getOrElse { emptyList() }
+        log.setLength(0)
+        mp4s = runCatching { h.mp4sAcessiveis(textos, variantes) }.getOrElse { emptyList() }
+        val logMp4 = log.toString()
+        val testes = if (variantes.isNotEmpty() && mp4s.isEmpty()) h.procurarInteiros(variantes) else emptyList()
+        encontrados = (mp4s.map { it.teste } + testes.filter { it.encontrado }).distinctBy { it.url }
+            .sortedByDescending { it.tamanho }
 
         l("═══ CONCLUSÃO ═══")
         if (encontrados.isNotEmpty()) {
@@ -95,6 +105,12 @@ object Investigacao {
                 l("⚠️ Nenhum dos nomes testados existe, mas há PISTAS abaixo (.mp4 citados).")
             }
         }
+        l()
+
+        l("═══ 0. MP4 CITADO NOS DADOS DA AULA ═══")
+        l("Respostas guardadas com .mp4: ${textos.size}")
+        if (logMp4.isBlank()) l("(nada)") else logMp4.lines().filter { it.isNotBlank() }.forEach { l(it) }
+        if (mp4s.isNotEmpty()) l(if (mp4s.first().doVideoTocando) "→ Identificado como o vídeo que está tocando." else "→ Não deu para confirmar qual é o vídeo tocando; confira pelo tamanho.")
         l()
 
         l("═══ 1. TESTE DIRETO NA PASTA DA AULA (${testes.size} endereços) ═══")

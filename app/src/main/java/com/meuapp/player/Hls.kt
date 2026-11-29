@@ -37,6 +37,10 @@ class HlsCliente(val p: JSONObject, private val anota: (String) -> Unit) {
         fun tamanhoEstimado(): Long = if (banda > 0 && duracao > 0) (banda * duracao / 8).toLong() else 0
     }
 
+    /** Endereço pedido da lista de qualidades da aula que está tocando (preenchido por [analisar]). */
+    var masterPedido: String? = null
+    var tocandoPedido: String? = null
+
     val ua: String = p.optString("ua")
     val referer: String = p.optString("referer")
 
@@ -187,6 +191,7 @@ class HlsCliente(val p: JSONObject, private val anota: (String) -> Unit) {
         }
 
         val tocando = medias.filter { recencia(it) != Int.MAX_VALUE }.minByOrNull { recencia(it) }
+        tocandoPedido = tocando?.pedido
         val master = if (tocando != null) {
             anota("Vídeo tocando: ${curto(tocando.url)}")
             masters.firstOrNull { pertence(it, tocando) }
@@ -196,6 +201,7 @@ class HlsCliente(val p: JSONObject, private val anota: (String) -> Unit) {
             masters.firstOrNull()
         }
 
+        masterPedido = master?.pedido
         if (master == null) {
             val unica = tocando ?: medias.first()
             anota("Sem lista de qualidades; usando ${curto(unica.url)}")
@@ -288,6 +294,88 @@ class HlsCliente(val p: JSONObject, private val anota: (String) -> Unit) {
         return try {
             pool.invokeAll(cand.map { (u, q) -> Callable { testar(u, q) } }, 40, TimeUnit.SECONDS)
                 .mapNotNull { f -> runCatching { f.get() }.getOrNull() }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    // ------------------------------------------------------------ MP4 citado nos dados da aula
+
+    class Mp4(val url: String, val rotulo: String, val altura: Int)
+
+    /**
+     * Procura, nas respostas do site (JSON dos dados da aula), os .mp4 que pertencem
+     * ao vídeo que está tocando: o trecho do JSON que cita a lista HLS desse vídeo
+     * é o mesmo que cita o .mp4 dele. [textos]: respostas guardadas pela página.
+     * Retorna (mp4 do vídeo tocando, se identificado; todos os mp4 citados).
+     */
+    fun mp4sDaAula(textos: List<String>, variantes: List<Variante>): Pair<List<Mp4>, List<Mp4>> {
+        // identificadores do vídeo tocando: token da lista assinada e pasta (hash) dos pedaços
+        val chaves = LinkedHashSet<String>()
+        listOfNotNull(masterPedido, tocandoPedido).forEach { u ->
+            u.substringBefore('?').substringAfterLast('/').takeIf { it.length >= 12 && !it.endsWith(".m3u8") }?.let { chaves += it }
+            u.substringBefore('?').substringBeforeLast('/').substringAfterLast('/').takeIf { it.length >= 24 }?.let { chaves += it }
+        }
+        variantes.forEach { v ->
+            v.url.substringBefore('?').substringBeforeLast('/').substringAfterLast('/').takeIf { it.length >= 24 }?.let { chaves += it }
+        }
+
+        class Folha(val valor: String, val caminho: List<Int>, val nomes: List<String>)
+        val folhas = mutableListOf<Folha>()
+        var proximo = 0
+        fun andar(no: Any?, caminho: List<Int>, nomes: List<String>) {
+            val id = proximo++
+            val cam = caminho + id
+            when (no) {
+                is JSONObject -> no.keys().forEach { k -> andar(no.opt(k), cam, nomes + k) }
+                is JSONArray -> for (i in 0 until no.length()) andar(no.opt(i), cam, nomes)
+                is String -> folhas += Folha(no.replace("\\/", "/"), cam, nomes)
+                else -> {}
+            }
+        }
+        textos.forEach { t ->
+            runCatching { org.json.JSONTokener(t).nextValue() }.getOrNull()?.let { andar(it, emptyList(), emptyList()) }
+        }
+
+        fun ehMp4(f: Folha) = f.valor.startsWith("http") && f.valor.substringBefore('?').lowercase().endsWith(".mp4")
+        fun rotular(f: Folha): Mp4 {
+            val alt = Regex("(\\d{3,4})p", RegexOption.IGNORE_CASE).find(f.nomes.joinToString(" ") + " " + f.valor)
+                ?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val nome = f.nomes.takeLast(2).joinToString(".")
+            return Mp4(f.valor, if (alt > 0) "${alt}p" else nome.ifEmpty { "MP4" }, alt)
+        }
+        val todos = folhas.filter(::ehMp4).distinctBy { it.valor }.map(::rotular)
+
+        // trecho do JSON que cita o vídeo tocando → sobe até achar .mp4 no mesmo trecho
+        val marca = folhas.firstOrNull { f -> chaves.any { c -> f.valor.contains(c) } }
+        if (marca != null) {
+            anota("Dados da aula: vídeo tocando citado em \"${marca.nomes.joinToString(".")}\"")
+            for (anc in marca.caminho.asReversed()) {
+                val doTrecho = folhas.filter { ehMp4(it) && anc in it.caminho }.distinctBy { it.valor }
+                if (doTrecho.isNotEmpty()) {
+                    // trecho grande demais (a aula toda) não identifica o vídeo
+                    if (doTrecho.size > 6) break
+                    return doTrecho.map(::rotular) to todos
+                }
+            }
+        } else anota("Dados da aula: não achei a citação do vídeo tocando (chaves: ${chaves.joinToString()})")
+        return emptyList<Mp4>() to todos
+    }
+
+    /** Resultado: .mp4 completos acessíveis e se são com certeza do vídeo tocando. */
+    class Mp4Testado(val mp4: Mp4, val teste: Teste, val doVideoTocando: Boolean)
+
+    fun mp4sAcessiveis(textos: List<String>, variantes: List<Variante>): List<Mp4Testado> {
+        val (doVideo, todos) = mp4sDaAula(textos, variantes)
+        val alvo = if (doVideo.isNotEmpty()) doVideo else todos.take(8)
+        if (alvo.isEmpty()) return emptyList()
+        val pool = Executors.newFixedThreadPool(4)
+        return try {
+            pool.invokeAll(alvo.map { m -> Callable { Mp4Testado(m, testar(m.url, m.altura), doVideo.isNotEmpty()) } }, 30, TimeUnit.SECONDS)
+                .mapNotNull { f -> runCatching { f.get() }.getOrNull() }
+                .onEach { anota("MP4 citado: ${if (it.teste.encontrado) "✅" else "✗"} HTTP ${it.teste.codigo} ${tamanhoTexto(it.teste.tamanho)} · ${curto(it.mp4.url)}") }
+                .filter { it.teste.encontrado }
+                .sortedByDescending { it.teste.tamanho }
         } finally {
             pool.shutdownNow()
         }

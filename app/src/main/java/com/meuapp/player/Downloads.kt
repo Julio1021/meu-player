@@ -24,10 +24,18 @@ object Downloads {
         var criado: Long = System.currentTimeMillis(),
         var atualizado: Long = System.currentTimeMillis(),
         var posicao: Long = 0,
-        var pedido: String? = null
+        var pedido: String? = null,
+        /** pCloud: null (não enviado), "enviando", "ok" ou "falhou". */
+        var nuvem: String? = null,
+        var nuvemProgresso: Int = 0,
+        var nuvemErro: String? = null,
+        var nuvemId: Long = 0
     ) {
         /** Ficou "baixando" mas o app foi fechado no meio. */
         fun interrompido() = status == BAIXANDO && id !in BaixarService.ativos
+
+        /** Envio ao pCloud parado (app fechou no meio). */
+        fun nuvemParada() = nuvem == "enviando" && "nuvem:$id" !in BaixarService.ativos && id !in BaixarService.ativos
     }
 
     private var cache: MutableList<Item>? = null
@@ -56,7 +64,11 @@ object Downloads {
                         criado = o.optLong("criado"),
                         atualizado = o.optLong("atualizado"),
                         posicao = o.optLong("posicao"),
-                        pedido = o.optString("pedido").ifEmpty { null }
+                        pedido = o.optString("pedido").ifEmpty { null },
+                        nuvem = o.optString("nuvem").ifEmpty { null },
+                        nuvemProgresso = o.optInt("nuvemProgresso"),
+                        nuvemErro = o.optString("nuvemErro").ifEmpty { null },
+                        nuvemId = o.optLong("nuvemId")
                     )
                 }
             }
@@ -75,6 +87,8 @@ object Downloads {
                 put("erro", it.erro ?: ""); put("detalhes", it.detalhes ?: "")
                 put("criado", it.criado); put("atualizado", it.atualizado)
                 put("posicao", it.posicao); put("pedido", it.pedido ?: "")
+                put("nuvem", it.nuvem ?: ""); put("nuvemProgresso", it.nuvemProgresso)
+                put("nuvemErro", it.nuvemErro ?: ""); put("nuvemId", it.nuvemId)
             })
         }
         val f = arquivo(ctx)

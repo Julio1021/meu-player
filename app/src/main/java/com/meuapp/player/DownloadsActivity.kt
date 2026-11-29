@@ -37,6 +37,10 @@ import java.util.Locale
 class DownloadsActivity : AppCompatActivity() {
 
     private lateinit var lista: LinearLayout
+    private lateinit var botaoNuvem: TextView
+    private val loginPcloud = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { r -> if (r.resultCode == RESULT_OK) configurarNuvem(primeiraVez = true) }
     private val handler = Handler(Looper.getMainLooper())
     private var assinatura = ""
     private val atualizar = object : Runnable {
@@ -82,7 +86,19 @@ class DownloadsActivity : AppCompatActivity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(8), 0, 0, 0)
-        })
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        botaoNuvem = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.parseColor("#2A2A2A"))
+            }
+            setOnClickListener { abrirNuvem() }
+        }
+        topo.addView(botaoNuvem)
         raiz.addView(topo, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         lista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -92,6 +108,7 @@ class DownloadsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        botaoNuvem.text = if (Pcloud.conectado(this)) "☁ pCloud ✓" else "☁ pCloud"
         assinatura = ""
         handler.post(atualizar)
     }
@@ -104,7 +121,9 @@ class DownloadsActivity : AppCompatActivity() {
     private fun montar() {
         val itens = Downloads.lista(this)
         // Só redesenha se algo mudou (evita piscar).
-        val nova = itens.joinToString { "${it.id}${it.status}${it.progresso}${it.interrompido()}" }
+        val nova = itens.joinToString {
+            "${it.id}${it.status}${it.progresso}${it.interrompido()}${it.nuvem}${it.nuvemProgresso}${it.nuvemParada()}${it.uri}"
+        }
         if (nova == assinatura) return
         assinatura = nova
         lista.removeAllViews()
@@ -159,6 +178,21 @@ class DownloadsActivity : AppCompatActivity() {
                 progress = it.progresso
                 isIndeterminate = it.progresso <= 0
             }, LinearLayout.LayoutParams(MATCH_PARENT, dp(10)).apply { topMargin = dp(8) })
+        }
+        val (nuvemTxt, nuvemCor) = when {
+            it.nuvem == "ok" -> (if (it.uri == null) "☁ Só no pCloud (toca pela internet)" else "☁ Salvo no pCloud") to "#81D4FA"
+            it.nuvemParada() -> "☁ Envio interrompido — segure para tentar de novo" to "#FFB74D"
+            it.nuvem == "enviando" -> "☁ Enviando para o pCloud… ${it.nuvemProgresso}%" to "#81D4FA"
+            it.nuvem == "falhou" -> "☁ Falha no envio: ${it.nuvemErro ?: ""}" to "#E57373"
+            else -> null to null
+        }
+        if (nuvemTxt != null) {
+            caixa.addView(TextView(this).apply {
+                text = nuvemTxt
+                setTextColor(Color.parseColor(nuvemCor))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(0, dp(3), 0, 0)
+            })
         }
         if (it.status == Downloads.CONCLUIDO && it.posicao > 5000) {
             caixa.addView(TextView(this).apply {
@@ -226,13 +260,52 @@ class DownloadsActivity : AppCompatActivity() {
         val acoes = mutableListOf<Pair<String, () -> Unit>>()
         if (it.status == Downloads.CONCLUIDO) {
             acoes += "Assistir" to { aoTocar(id) }
-            acoes += "Abrir em outro app" to { abrirFora(it) }
+            if (it.uri != null) acoes += "Abrir em outro app" to { abrirFora(it) }
+            val enviando = it.nuvem == "enviando" && !it.nuvemParada()
+            if (it.uri != null && it.nuvem != "ok" && !enviando) {
+                acoes += "Enviar para o pCloud" to {
+                    if (Pcloud.conectado(this)) { BaixarService.enviarNuvem(this, id); assinatura = "" }
+                    else loginPcloud.launch(Intent(this, PcloudLoginActivity::class.java))
+                }
+            }
             acoes += "Ver detalhes técnicos" to { mostrarDetalhes(it) }
         }
         acoes += "Excluir" to { confirmarExcluir(it) }
         AlertDialog.Builder(this)
             .setTitle(it.titulo)
             .setItems(acoes.map { a -> a.first }.toTypedArray()) { _, i -> acoes[i].second() }
+            .show()
+    }
+
+    private fun abrirNuvem() {
+        if (!Pcloud.conectado(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("Salvar no pCloud")
+                .setMessage("Conecte sua conta do pCloud para enviar as aulas baixadas para a pasta \"${Pcloud.PASTA}\".\n\nO login é feito no site oficial do pCloud; sua senha não passa pelo app.")
+                .setPositiveButton("Conectar") { _, _ -> loginPcloud.launch(Intent(this, PcloudLoginActivity::class.java)) }
+                .setNegativeButton("Agora não", null)
+                .show()
+        } else configurarNuvem(primeiraVez = false)
+    }
+
+    private fun configurarNuvem(primeiraVez: Boolean) {
+        botaoNuvem.text = "☁ pCloud ✓"
+        val marcados = booleanArrayOf(
+            if (primeiraVez && !Pcloud.configurou(this)) true else Pcloud.auto(this),
+            Pcloud.apagar(this)
+        )
+        AlertDialog.Builder(this)
+            .setTitle("pCloud · ${Pcloud.email(this) ?: "conectado"}")
+            .setMultiChoiceItems(
+                arrayOf("Enviar automaticamente ao baixar", "Apagar do celular depois de enviar"),
+                marcados
+            ) { _, i, v -> marcados[i] = v }
+            .setPositiveButton("Salvar") { _, _ -> Pcloud.definir(this, marcados[0], marcados[1]) }
+            .setNeutralButton("Desconectar") { _, _ ->
+                Pcloud.desconectar(this)
+                botaoNuvem.text = "☁ pCloud"
+            }
+            .setNegativeButton("Cancelar") { _, _ -> if (primeiraVez) Pcloud.definir(this, marcados[0], marcados[1]) }
             .show()
     }
 
@@ -265,7 +338,11 @@ class DownloadsActivity : AppCompatActivity() {
     private fun confirmarExcluir(it: Downloads.Item) {
         AlertDialog.Builder(this)
             .setTitle("Excluir download?")
-            .setMessage(if (it.status == Downloads.CONCLUIDO) "O vídeo será apagado do celular." else it.titulo)
+            .setMessage(when {
+                it.status != Downloads.CONCLUIDO -> it.titulo
+                it.nuvem == "ok" -> "O vídeo será apagado do celular e sai desta lista. A cópia no pCloud continua lá."
+                else -> "O vídeo será apagado do celular."
+            })
             .setPositiveButton("Excluir") { _, _ ->
                 if (it.status == Downloads.BAIXANDO) BaixarService.cancelar(it.id)
                 it.uri?.let { u -> apagarArquivo(u) }

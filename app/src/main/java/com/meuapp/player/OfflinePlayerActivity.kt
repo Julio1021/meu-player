@@ -31,7 +31,7 @@ class OfflinePlayerActivity : AppCompatActivity() {
         id = intent.getStringExtra("id")
         val item = id?.let { Downloads.obter(this, it) }
         val uri = item?.uri
-        if (item == null || uri == null) {
+        if (item == null || (uri == null && item.nuvemId <= 0)) {
             Toast.makeText(this, "Vídeo não encontrado", Toast.LENGTH_SHORT).show()
             finish()
             return
@@ -64,16 +64,34 @@ class OfflinePlayerActivity : AppCompatActivity() {
         }
         setContentView(view)
 
-        p.setMediaItem(MediaItem.fromUri(Uri.parse(uri)))
         p.playbackParameters = PlaybackParameters(prefs.getFloat("velocidade", 1f))
-        if (item.posicao > 0) p.seekTo(item.posicao)
+        if (uri != null) {
+            p.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), item.posicao)
+        } else {
+            // Só no pCloud: pede um link e toca pela internet.
+            Toast.makeText(this, "Abrindo do pCloud…", Toast.LENGTH_SHORT).show()
+            Thread {
+                val link = runCatching { Pcloud.link(applicationContext, item.nuvemId) }
+                runOnUiThread {
+                    val pl = player ?: return@runOnUiThread
+                    link.onSuccess { l ->
+                        pl.setMediaItem(MediaItem.fromUri(l), item.posicao)
+                        pl.prepare()
+                        pl.playWhenReady = true
+                    }.onFailure { e ->
+                        Toast.makeText(this, e.message ?: "Não consegui abrir do pCloud", Toast.LENGTH_LONG).show()
+                        finish()
+                    }
+                }
+            }.start()
+        }
         p.addListener(object : Player.Listener {
             override fun onPlaybackParametersChanged(pp: PlaybackParameters) {
                 prefs.edit().putFloat("velocidade", pp.speed).apply()
             }
 
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) salvarPosicao(0)
+                if (state == Player.STATE_ENDED && p.mediaItemCount > 0) salvarPosicao(0)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -81,8 +99,10 @@ class OfflinePlayerActivity : AppCompatActivity() {
                     "Não foi possível tocar este arquivo (${error.errorCodeName})", Toast.LENGTH_LONG).show()
             }
         })
-        p.prepare()
-        p.playWhenReady = true
+        if (uri != null) {
+            p.prepare()
+            p.playWhenReady = true
+        }
     }
 
     private fun salvarPosicao(pos: Long) {

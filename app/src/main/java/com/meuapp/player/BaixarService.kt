@@ -74,6 +74,14 @@ class BaixarService : Service() {
 
         fun cancelar(id: String) { cancelados += id }
 
+        /** Envia uma aula já baixada para o pCloud. */
+        fun enviarNuvem(ctx: Context, id: String) {
+            Downloads.alterar(ctx, id) { it.nuvem = "enviando"; it.nuvemProgresso = 0; it.nuvemErro = null }
+            ativos += "nuvem:$id"
+            ContextCompat.startForegroundService(ctx,
+                Intent(ctx, BaixarService::class.java).putExtra("id", id).putExtra("nuvem", true))
+        }
+
         fun nomeSeguro(s: String): String =
             s.replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]"), " ")
                 .replace(Regex("\\s+"), " ").trim().take(90).ifEmpty { "videoaula" }
@@ -133,6 +141,16 @@ class BaixarService : Service() {
             this, ID_PROGRESSO, notifProgresso(item?.titulo ?: "Download", 0, 0),
             if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
         )
+        if (intent?.getBooleanExtra("nuvem", false) == true && item != null) {
+            pendentes.incrementAndGet()
+            executor.execute {
+                try { enviarNuvem(item.id) } finally {
+                    ativos.remove("nuvem:${item.id}")
+                    if (pendentes.decrementAndGet() == 0) encerrar()
+                }
+            }
+            return START_NOT_STICKY
+        }
         val pedido = item?.pedido?.let { runCatching { JSONObject(it) }.getOrNull() }
         if (item == null || pedido == null) {
             if (pendentes.get() == 0) encerrar()
@@ -155,6 +173,11 @@ class BaixarService : Service() {
                 it.erro = null; it.detalhes = t.log.toString()
             }
             notifFim(t, "Download concluído — toque para assistir", true)
+            if (Pcloud.conectado(this) && Pcloud.auto(this)) {
+                Downloads.alterar(this, t.id) { it.nuvem = "enviando"; it.nuvemProgresso = 0 }
+                ativos += "nuvem:${t.id}"
+                try { enviarNuvem(t.id) } finally { ativos.remove("nuvem:${t.id}") }
+            }
         } catch (e: Cancelado) {
             Downloads.remover(this, t.id)
         } catch (e: Throwable) {
@@ -181,6 +204,70 @@ class BaixarService : Service() {
         executor.shutdownNow()
         super.onDestroy()
     }
+
+    // ---------------------------------------------------------------- pCloud
+
+    private fun enviarNuvem(id: String) {
+        val item = Downloads.obter(this, id) ?: return
+        val uri = item.uri?.let { Uri.parse(it) }
+        if (uri == null) {
+            Downloads.alterar(this, id) { it.nuvem = "falhou"; it.nuvemErro = "O arquivo não está mais no celular." }
+            return
+        }
+        val nome = nomeSeguro(item.titulo) + if (ehMp4Nome(uri)) ".mp4" else ".ts"
+        var ultima = 0L
+        try {
+            val fileId = Pcloud.enviar(this, uri, nomeArquivo(uri) ?: nome, { pct ->
+                Downloads.alterar(this, id) { it.nuvemProgresso = pct }
+                val agora = System.currentTimeMillis()
+                if (agora - ultima > 1000) {
+                    ultima = agora
+                    nm.notify(ID_PROGRESSO, NotificationCompat.Builder(this, CANAL)
+                        .setSmallIcon(android.R.drawable.stat_sys_upload)
+                        .setContentTitle(item.titulo)
+                        .setContentText("Enviando para o pCloud… $pct%")
+                        .setProgress(100, pct, false)
+                        .setOngoing(true).setOnlyAlertOnce(true)
+                        .setContentIntent(abrirTela(null))
+                        .build())
+                }
+            }, { id in cancelados })
+            var apagou = false
+            if (Pcloud.apagar(this)) {
+                apagou = runCatching {
+                    if (uri.scheme == "file") File(uri.path!!).delete()
+                    else contentResolver.delete(uri, null, null) > 0
+                }.getOrDefault(false)
+            }
+            Downloads.alterar(this, id) {
+                it.nuvem = "ok"; it.nuvemId = fileId; it.nuvemProgresso = 100; it.nuvemErro = null
+                if (apagou) it.uri = null
+            }
+            nm.notify(id.hashCode(), NotificationCompat.Builder(this, CANAL)
+                .setSmallIcon(android.R.drawable.stat_sys_upload_done)
+                .setContentTitle(item.titulo)
+                .setContentText(if (apagou) "Salvo no pCloud (removido do celular)" else "Salvo no pCloud")
+                .setContentIntent(abrirTela(null)).setAutoCancel(true).build())
+        } catch (e: Exception) {
+            Downloads.alterar(this, id) {
+                it.nuvem = "falhou"; it.nuvemErro = e.message ?: e.javaClass.simpleName
+            }
+            nm.notify(id.hashCode(), NotificationCompat.Builder(this, CANAL)
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle(item.titulo)
+                .setContentText("Falha ao enviar para o pCloud: ${e.message}")
+                .setContentIntent(abrirTela(null)).setAutoCancel(true).build())
+        }
+    }
+
+    private fun ehMp4Nome(uri: Uri) = (nomeArquivo(uri) ?: "").endsWith(".mp4")
+
+    private fun nomeArquivo(uri: Uri): String? = runCatching {
+        if (uri.scheme == "file") return@runCatching uri.lastPathSegment
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
 
     // ---------------------------------------------------------------- escolha
 

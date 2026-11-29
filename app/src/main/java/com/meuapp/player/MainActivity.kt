@@ -106,6 +106,9 @@ class MainActivity : AppCompatActivity() {
     /** Cabeçalhos que o site usou nas requisições de vídeo, por servidor. */
     private val cabecalhos = HashMap<String, Map<String, String>>()
 
+    /** Últimas requisições da página (host + caminho), para saber qual vídeo está tocando. */
+    private val recentes = ArrayDeque<String>()
+
     private lateinit var botaoDownloads: ImageButton
 
     private fun aviso(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
@@ -136,6 +139,10 @@ class MainActivity : AppCompatActivity() {
         val ehMidia = listOf(".m3u8", ".mpd", ".ts", ".m4s", ".mp4", ".key", ".aac", ".m4a", ".m4v")
             .any { caminho.endsWith(it) } || u.contains(".m3u8", true)
         val host = request.url.host
+        if (host != null && !request.isForMainFrame) synchronized(recentes) {
+            recentes.addLast(host + (request.url.path ?: ""))
+            while (recentes.size > 600) recentes.removeFirst()
+        }
         if (ehMidia && host != null) synchronized(cabecalhos) { cabecalhos[host] = HashMap(request.requestHeaders) }
     }
 
@@ -147,6 +154,7 @@ class MainActivity : AppCompatActivity() {
             put("ua", webView.settings.userAgentString)
             put("referer", webView.url ?: URL_INICIAL)
             put("m3u8", JSONArray(synchronized(m3u8Vistas) { m3u8Vistas.asReversed().toList() }))
+            put("recentes", JSONArray(synchronized(recentes) { recentes.reversed().take(400) }))
             put("mpd", JSONArray(synchronized(mpdVistas) { mpdVistas.asReversed().toList() }))
             put("cabecalhos", JSONObject().also { o ->
                 synchronized(cabecalhos) { cabecalhos.forEach { (h, m) -> o.put(h, JSONObject(m)) } }

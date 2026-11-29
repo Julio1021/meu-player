@@ -16,4 +16,18 @@
         android:layout_width="match_parent"
         android:layout_height="3dp"
         android:max="100" />
+
+    <ImageButton
+        android:id="@+id/botaoDownloads"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="start|center_vertical"
+        android:layout_marginStart="6dp"
+        android:alpha="0.85"
+        android:background="@drawable/fundo_botao"
+        android:contentDescription="@string/meus_downloads"
+        android:elevation="6dp"
+        android:padding="12dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_download" />
 </FrameLayout>

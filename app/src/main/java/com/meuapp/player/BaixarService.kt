@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.MediaCodec
 import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
@@ -21,12 +22,16 @@ import android.webkit.CookieManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
@@ -34,33 +39,49 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Baixa videoaulas em HLS (.m3u8) — sem criptografia ou com AES-128 —
- * e salva como .mp4 na galeria (Filmes/Meu Player).
- * Roda como serviço em primeiro plano, com progresso na notificação.
+ * Baixa videoaulas e salva como .mp4 na galeria (Filmes/Meu Player).
+ * Aceita arquivo direto (.mp4) ou HLS (.m3u8) sem criptografia ou com AES-128.
+ * Tudo fica registrado em [Downloads], inclusive o motivo detalhado de falhas.
+ *
+ * O "pedido" é um JSON: { titulo, src, ua, referer, m3u8:[...], mpd:[...],
+ * cabecalhos:{ host:{ nome:valor } } } — m3u8/mpd do mais recente ao mais antigo.
  */
 class BaixarService : Service() {
 
     companion object {
         private const val CANAL = "downloads"
         private const val ID_PROGRESSO = 1
+        private val cancelados: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-        /** [playlists]: endereços .m3u8 candidatos, do mais recente para o mais antigo. */
-        fun iniciar(ctx: Context, playlists: List<String>, titulo: String, ua: String, referer: String) {
-            val i = Intent(ctx, BaixarService::class.java)
-                .putExtra("playlists", playlists.toTypedArray())
-                .putExtra("titulo", titulo)
-                .putExtra("ua", ua)
-                .putExtra("referer", referer)
+        fun iniciar(ctx: Context, pedido: JSONObject, idExistente: String? = null): String {
+            val id = idExistente ?: UUID.randomUUID().toString()
+            Downloads.salvar(ctx, Downloads.Item(
+                id = id,
+                titulo = pedido.optString("titulo", "videoaula"),
+                pedido = pedido.toString(),
+                criado = Downloads.obter(ctx, id)?.criado ?: System.currentTimeMillis()
+            ))
+            val i = Intent(ctx, BaixarService::class.java).putExtra("id", id)
             ContextCompat.startForegroundService(ctx, i)
+            return id
         }
+
+        fun cancelar(id: String) { cancelados += id }
 
         fun nomeSeguro(s: String): String =
             s.replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]"), " ")
                 .replace(Regex("\\s+"), " ").trim().take(90).ifEmpty { "videoaula" }
     }
 
-    private class Tarefa(val playlists: List<String>, val titulo: String, val ua: String, val referer: String)
-    private class Protegido : IOException("Este vídeo é protegido (DRM) e não pode ser baixado.")
+    /** Erro com mensagem já pronta para o usuário. */
+    private class Aviso(msg: String) : IOException(msg)
+    private class Cancelado : IOException("cancelado")
+
+    private class Tarefa(val id: String, val titulo: String, val p: JSONObject, val log: StringBuilder) {
+        val ua: String = p.optString("ua")
+        val referer: String = p.optString("referer")
+        fun anota(s: String) { log.append(s).append('\n') }
+    }
 
     private val executor = Executors.newSingleThreadExecutor()
     private val pendentes = AtomicInteger(0)
@@ -78,29 +99,47 @@ class BaixarService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val titulo = intent?.getStringExtra("titulo") ?: "videoaula"
+        val id = intent?.getStringExtra("id")
+        val item = id?.let { Downloads.obter(this, it) }
         ServiceCompat.startForeground(
-            this, ID_PROGRESSO, notifProgresso(titulo, 0, 0),
+            this, ID_PROGRESSO, notifProgresso(item?.titulo ?: "Download", 0, 0),
             if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
         )
-        val pls = intent?.getStringArrayExtra("playlists")?.toList().orEmpty()
-        if (pls.isEmpty()) {
+        val pedido = item?.pedido?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (item == null || pedido == null) {
             if (pendentes.get() == 0) encerrar()
             return START_NOT_STICKY
         }
-        val t = Tarefa(pls, titulo, intent!!.getStringExtra("ua") ?: "", intent.getStringExtra("referer") ?: "")
+        cancelados.remove(item.id)
         pendentes.incrementAndGet()
-        executor.execute {
-            try {
-                val uri = baixar(t)
-                notifFim(t.titulo, "Download concluído — toque para assistir", uri)
-            } catch (e: Throwable) {
-                notifFim(t.titulo, "Falha no download: " + (e.message ?: e.javaClass.simpleName), null)
-            } finally {
-                if (pendentes.decrementAndGet() == 0) encerrar()
-            }
-        }
+        executor.execute { executar(Tarefa(item.id, item.titulo, pedido, StringBuilder())) }
         return START_NOT_STICKY
+    }
+
+    private fun executar(t: Tarefa) {
+        try {
+            t.anota("Meu Player ${versaoApp(this)} · Android ${Build.VERSION.RELEASE} · ${Build.MODEL}")
+            val (uri, tamanho) = baixar(t)
+            Downloads.alterar(this, t.id) {
+                it.status = Downloads.CONCLUIDO; it.progresso = 100
+                it.uri = uri.toString(); it.tamanho = tamanho
+                it.erro = null; it.detalhes = t.log.toString()
+            }
+            notifFim(t, "Download concluído — toque para assistir", true)
+        } catch (e: Cancelado) {
+            Downloads.remover(this, t.id)
+        } catch (e: Throwable) {
+            t.anota("ERRO: ${e.javaClass.simpleName}: ${e.message}")
+            e.stackTrace.take(4).forEach { t.anota("  em $it") }
+            val msg = if (e is Aviso) (e.message ?: "falha") else "Erro inesperado (${e.message ?: e.javaClass.simpleName})"
+            Downloads.alterar(this, t.id) {
+                it.status = Downloads.FALHOU; it.erro = msg; it.detalhes = t.log.toString()
+            }
+            notifFim(t, "Falhou: $msg", false)
+        } finally {
+            cancelados.remove(t.id)
+            if (pendentes.decrementAndGet() == 0) encerrar()
+        }
     }
 
     private fun encerrar() {
@@ -113,52 +152,185 @@ class BaixarService : Service() {
         super.onDestroy()
     }
 
-    // ---------------------------------------------------------------- download
+    // ---------------------------------------------------------------- escolha
 
-    private fun baixar(t: Tarefa): Uri? {
-        // Escolhe a playlist: prefere uma "master" (lista de qualidades) recente.
-        var escolhida: String? = null
-        var texto: String? = null
-        for (url in t.playlists.take(12)) {
-            val txt = try { String(get(url, t)) } catch (e: IOException) { continue }
-            if (!txt.contains("#EXTM3U")) continue
-            if (escolhida == null) { escolhida = url; texto = txt }
-            if (txt.contains("#EXT-X-STREAM-INF")) { escolhida = url; texto = txt; break }
-        }
-        if (escolhida == null || texto == null) throw IOException("não consegui ler o endereço do vídeo")
+    private fun lista(t: Tarefa, chave: String): List<String> {
+        val a = t.p.optJSONArray(chave) ?: JSONArray()
+        return (0 until a.length()).map { a.getString(it) }
+    }
 
-        var videoPl: String = escolhida
-        var audioPl: String? = null
-        val txtEscolhido: String = texto
-        if (txtEscolhido.contains("#EXT-X-STREAM-INF")) {
-            val (v, a) = melhorVariante(escolhida, txtEscolhido)
-            videoPl = v; audioPl = a
-        }
+    private fun curto(u: String) = if (u.length > 140) u.take(140) + "…" else u
 
-        val tmp = File(cacheDir, "dl_" + System.currentTimeMillis()).apply { mkdirs() }
+    private fun baixar(t: Tarefa): Pair<Uri, Long> {
+        val src = t.p.optString("src")
+        val m3u8 = lista(t, "m3u8")
+        val mpd = lista(t, "mpd")
+        t.anota("Fonte do <video>: " + if (src.isEmpty()) "(vazia)" else curto(src))
+        t.anota("Playlists HLS vistas: ${m3u8.size} · DASH vistas: ${mpd.size}")
+        val hosts = t.p.optJSONObject("cabecalhos")?.keys()?.asSequence()?.joinToString()
+        t.anota("Cabeçalhos capturados de: " + (hosts?.ifEmpty { null } ?: "nenhum"))
+
+        val tmp = File(cacheDir, "dl_" + t.id).apply { deleteRecursively(); mkdirs() }
         try {
-            val partes = mutableListOf<File>()
-            val v = File(tmp, "video")
-            baixarMidia(videoPl, v, t, if (audioPl != null) 0.0 to 0.85 else 0.0 to 1.0)
-            partes += v
-            if (audioPl != null) {
-                val a = File(tmp, "audio")
-                baixarMidia(audioPl, a, t, 0.85 to 1.0)
-                partes += a
-            }
-            nm.notify(ID_PROGRESSO, notifProgresso(t.titulo, -1, 0))
-            val mp4 = File(tmp, "final.mp4")
-            return try {
-                remux(partes, mp4)
-                salvarNaGaleria(mp4, nomeSeguro(t.titulo) + ".mp4", "video/mp4")
-            } catch (e: Exception) {
-                // Se não der para converter, salva o arquivo bruto (abre no VLC).
-                val bruto = partes.first()
-                val ext = if (ehFmp4(bruto)) ".mp4" else ".ts"
-                salvarNaGaleria(bruto, nomeSeguro(t.titulo) + ext, if (ext == ".mp4") "video/mp4" else "video/mp2t")
+            val semQuery = src.substringBefore('?').lowercase()
+            return when {
+                src.startsWith("http") && semQuery.endsWith(".m3u8") -> hls(t, listOf(src) + m3u8, tmp)
+                src.startsWith("http") && !semQuery.endsWith(".mpd") -> direto(t, src, tmp)
+                m3u8.isNotEmpty() -> hls(t, m3u8, tmp)
+                mpd.isNotEmpty() -> throw Aviso("Este vídeo usa o formato DASH, que o app ainda não baixa.")
+                else -> throw Aviso("Não achei o endereço do vídeo. Dê play, deixe tocar uns segundos e tente de novo.")
             }
         } finally {
             tmp.deleteRecursively()
+        }
+    }
+
+    // ---------------------------------------------------------------- rede
+
+    private val ignorar = setOf("range", "host", "connection", "accept-encoding", "content-length", "cookie", "if-range")
+
+    private fun abrir(url: String, t: Tarefa): HttpURLConnection {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 20_000
+        c.readTimeout = 30_000
+        c.instanceFollowRedirects = true
+        if (t.ua.isNotEmpty()) c.setRequestProperty("User-Agent", t.ua)
+        if (t.referer.isNotEmpty()) {
+            c.setRequestProperty("Referer", t.referer)
+            runCatching { URL(t.referer).let { c.setRequestProperty("Origin", "${it.protocol}://${it.host}") } }
+        }
+        // Mesmos cabeçalhos que o site usou para esse servidor (ex.: Authorization).
+        t.p.optJSONObject("cabecalhos")?.optJSONObject(URL(url).host)?.let { h ->
+            h.keys().forEach { k -> if (k.lowercase() !in ignorar) c.setRequestProperty(k, h.optString(k)) }
+        }
+        CookieManager.getInstance().getCookie(url)?.let { c.setRequestProperty("Cookie", it) }
+        return c
+    }
+
+    private fun get(url: String, t: Tarefa, anotar: Boolean = true): ByteArray {
+        val c = abrir(url, t)
+        try {
+            val code = c.responseCode
+            if (code !in 200..299) {
+                t.anota("GET ${curto(url)} → HTTP $code")
+                throw if (code == 401 || code == 403)
+                    Aviso("O servidor recusou o acesso ao vídeo (HTTP $code).")
+                else IOException("servidor respondeu $code")
+            }
+            val b = c.inputStream.use { it.readBytes() }
+            if (anotar) t.anota("GET ${curto(url)} → $code (${b.size / 1024} KB)")
+            return b
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun getComRetentativa(url: String, t: Tarefa): ByteArray {
+        var erro: IOException? = null
+        repeat(4) { n ->
+            if (t.id in cancelados) throw Cancelado()
+            try {
+                return get(url, t, anotar = false)
+            } catch (e: Aviso) {
+                throw e
+            } catch (e: IOException) {
+                erro = e
+                Thread.sleep(1000L * (n + 1))
+            }
+        }
+        t.anota("Segmento falhou 4x: ${curto(url)}")
+        throw erro ?: IOException("falha de rede")
+    }
+
+    // ---------------------------------------------------------------- arquivo direto
+
+    private fun direto(t: Tarefa, url: String, tmp: File): Pair<Uri, Long> {
+        t.anota("Modo: arquivo direto")
+        val dest = File(tmp, "video")
+        val c = abrir(url, t)
+        try {
+            val code = c.responseCode
+            t.anota("GET ${curto(url)} → HTTP $code · ${c.contentType} · ${c.contentLengthLong / 1048576} MB")
+            if (code == 401 || code == 403) throw Aviso("O servidor recusou o acesso ao vídeo (HTTP $code).")
+            if (code !in 200..299) throw Aviso("O servidor respondeu com erro (HTTP $code).")
+            val total = c.contentLengthLong
+            var lidos = 0L
+            var ultima = 0L
+            c.inputStream.use { inp ->
+                FileOutputStream(dest).use { out ->
+                    val buf = ByteArray(256 * 1024)
+                    while (true) {
+                        if (t.id in cancelados) throw Cancelado()
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        lidos += n
+                        val agora = System.currentTimeMillis()
+                        if (agora - ultima > 1000) {
+                            ultima = agora
+                            progresso(t, if (total > 0) (lidos * 100 / total).toInt() else 0)
+                        }
+                    }
+                }
+            }
+            if (total > 0 && lidos < total) throw Aviso("A conexão caiu no meio do download.")
+        } finally {
+            c.disconnect()
+        }
+        return salvarNaGaleria(dest, nomeSeguro(t.titulo) + ".mp4", "video/mp4")
+    }
+
+    // ---------------------------------------------------------------- HLS
+
+    private fun hls(t: Tarefa, candidatas: List<String>, tmp: File): Pair<Uri, Long> {
+        t.anota("Modo: HLS")
+        var escolhida: String? = null
+        var texto: String? = null
+        var ultimoAviso: Aviso? = null
+        for (url in candidatas.distinct().take(12)) {
+            val txt = try {
+                String(get(url, t))
+            } catch (e: Aviso) {
+                ultimoAviso = e; continue
+            } catch (e: IOException) {
+                continue
+            }
+            if (!txt.contains("#EXTM3U")) { t.anota("  (não é playlist)"); continue }
+            if (escolhida == null) { escolhida = url; texto = txt }
+            if (txt.contains("#EXT-X-STREAM-INF")) { escolhida = url; texto = txt; break }
+        }
+        val base: String = escolhida ?: throw (ultimoAviso ?: Aviso("Não consegui ler a lista do vídeo (playlist)."))
+        val txtBase: String = texto ?: ""
+
+        var videoPl: String = base
+        var audioPl: String? = null
+        if (txtBase.contains("#EXT-X-STREAM-INF")) {
+            val (v, a) = melhorVariante(base, txtBase)
+            videoPl = v; audioPl = a
+            t.anota("Qualidade escolhida: ${curto(v)}" + (if (a != null) " + áudio separado" else ""))
+        }
+
+        val partes = mutableListOf<File>()
+        val v = File(tmp, "video")
+        baixarMidia(videoPl, v, t, if (audioPl != null) 0 to 85 else 0 to 100)
+        partes += v
+        if (audioPl != null) {
+            val a = File(tmp, "audio")
+            baixarMidia(audioPl, a, t, 85 to 100)
+            partes += a
+        }
+        progresso(t, -1)
+        val mp4 = File(tmp, "final.mp4")
+        return try {
+            remux(partes, mp4)
+            t.anota("Convertido para MP4 (${mp4.length() / 1048576} MB)")
+            salvarNaGaleria(mp4, nomeSeguro(t.titulo) + ".mp4", "video/mp4")
+        } catch (e: Exception) {
+            t.anota("Conversão para MP4 falhou (${e.message}); salvando arquivo original")
+            val bruto = partes.first()
+            val fmp4 = ehFmp4(bruto)
+            salvarNaGaleria(bruto, nomeSeguro(t.titulo) + if (fmp4) ".mp4" else ".ts",
+                if (fmp4) "video/mp4" else "video/mp2t")
         }
     }
 
@@ -172,15 +344,15 @@ class BaixarService : Service() {
 
     private fun resolver(base: String, rel: String) = URL(URL(base), rel).toString()
 
-    /** Retorna (playlist de vídeo de maior qualidade, playlist de áudio separado ou null). */
     private fun melhorVariante(base: String, txt: String): Pair<String, String?> {
         val linhas = txt.lines().map { it.trim() }
         val audios = HashMap<String, String>()
         linhas.filter { it.startsWith("#EXT-X-MEDIA:") }.forEach {
             val a = atributos(it)
-            if (a["TYPE"] == "AUDIO" && a["URI"] != null) {
+            val uri = a["URI"]
+            if (a["TYPE"] == "AUDIO" && uri != null) {
                 val g = a["GROUP-ID"] ?: ""
-                if (!audios.containsKey(g) || a["DEFAULT"] == "YES") audios[g] = resolver(base, a["URI"]!!)
+                if (!audios.containsKey(g) || a["DEFAULT"] == "YES") audios[g] = resolver(base, uri)
             }
         }
         var melhor: String? = null
@@ -197,14 +369,14 @@ class BaixarService : Service() {
                 melhorAudio = a["AUDIO"]?.let { audios[it] }
             }
         }
-        return (melhor ?: throw IOException("playlist sem qualidades")) to melhorAudio
+        return (melhor ?: throw Aviso("A lista do vídeo não tem nenhuma qualidade.")) to melhorAudio
     }
 
     private class Seg(val url: String, val chave: ByteArray?, val iv: ByteArray?, val seq: Long)
 
-    private fun baixarMidia(urlPl: String, destino: File, t: Tarefa, faixa: Pair<Double, Double>) {
+    private fun baixarMidia(urlPl: String, destino: File, t: Tarefa, faixa: Pair<Int, Int>) {
         val txt = String(get(urlPl, t))
-        if (!txt.contains("#EXTM3U")) throw IOException("playlist inválida")
+        if (!txt.contains("#EXTM3U")) throw Aviso("A lista do vídeo veio em formato inválido.")
         val chaves = HashMap<String, ByteArray>()
         var chave: ByteArray? = null
         var iv: ByteArray? = null
@@ -215,41 +387,43 @@ class BaixarService : Service() {
             val l = raw.trim()
             when {
                 l.startsWith("#EXT-X-MEDIA-SEQUENCE:") -> seq = l.substringAfter(':').trim().toLongOrNull() ?: 0L
-                l.startsWith("#EXT-X-KEY:") || l.startsWith("#EXT-X-SESSION-KEY:") -> {
+                l.startsWith("#EXT-X-KEY:") -> {
                     val a = atributos(l)
+                    t.anota("Criptografia: ${a["METHOD"]} ${a["KEYFORMAT"] ?: ""}")
                     when (a["METHOD"]) {
                         null, "NONE" -> { chave = null; iv = null }
                         "AES-128" -> {
-                            val u = resolver(urlPl, a["URI"] ?: throw IOException("chave sem endereço"))
+                            val u = resolver(urlPl, a["URI"] ?: throw Aviso("Chave do vídeo sem endereço."))
                             chave = chaves.getOrPut(u) { get(u, t) }
                             iv = a["IV"]?.let { hex(it) }
                         }
-                        else -> throw Protegido()
+                        else -> throw Aviso("Este vídeo é protegido contra download (${a["METHOD"]}).")
                     }
                 }
                 l.startsWith("#EXT-X-MAP:") -> mapa = atributos(l)["URI"]?.let { resolver(urlPl, it) }
-                l.startsWith("#EXT-X-BYTERANGE") -> throw IOException("formato de vídeo não suportado")
+                l.startsWith("#EXT-X-BYTERANGE") -> throw Aviso("Formato de vídeo ainda não suportado (BYTERANGE).")
                 l.isNotEmpty() && !l.startsWith("#") -> {
                     segs += Seg(resolver(urlPl, l), chave, iv, seq)
                     seq++
                 }
             }
         }
-        if (segs.isEmpty()) throw IOException("vídeo sem segmentos")
+        if (segs.isEmpty()) throw Aviso("A lista do vídeo está vazia.")
+        t.anota("Segmentos: ${segs.size} · primeiro: ${curto(segs.first().url)}")
 
-        var ultimaNotif = 0L
+        var ultima = 0L
         FileOutputStream(destino).use { out ->
             mapa?.let { out.write(get(it, t)) }
             segs.forEachIndexed { i, s ->
-                if (Thread.currentThread().isInterrupted) throw IOException("cancelado")
+                if (t.id in cancelados) throw Cancelado()
                 var b = getComRetentativa(s.url, t)
-                if (s.chave != null) b = decifrar(b, s.chave, s.iv ?: ivDaSequencia(s.seq))
+                val k = s.chave
+                if (k != null) b = decifrar(b, k, s.iv ?: ivDaSequencia(s.seq))
                 out.write(b)
                 val agora = System.currentTimeMillis()
-                if (agora - ultimaNotif > 1000 || i == segs.size - 1) {
-                    ultimaNotif = agora
-                    val p = faixa.first + (faixa.second - faixa.first) * (i + 1) / segs.size
-                    nm.notify(ID_PROGRESSO, notifProgresso(t.titulo, (p * 100).toInt(), 100))
+                if (agora - ultima > 1000 || i == segs.size - 1) {
+                    ultima = agora
+                    progresso(t, faixa.first + (faixa.second - faixa.first) * (i + 1) / segs.size)
                 }
             }
         }
@@ -270,38 +444,7 @@ class BaixarService : Service() {
         return c.doFinal(dados)
     }
 
-    private fun getComRetentativa(url: String, t: Tarefa): ByteArray {
-        var erro: IOException? = null
-        repeat(4) { tentativa ->
-            try { return get(url, t) } catch (e: IOException) {
-                erro = e
-                Thread.sleep(1000L * (tentativa + 1))
-            }
-        }
-        throw erro ?: IOException("falha de rede")
-    }
-
-    private fun get(url: String, t: Tarefa): ByteArray {
-        val c = URL(url).openConnection() as HttpURLConnection
-        try {
-            c.connectTimeout = 20_000
-            c.readTimeout = 30_000
-            c.instanceFollowRedirects = true
-            if (t.ua.isNotEmpty()) c.setRequestProperty("User-Agent", t.ua)
-            if (t.referer.isNotEmpty()) {
-                c.setRequestProperty("Referer", t.referer)
-                runCatching { URL(t.referer).let { c.setRequestProperty("Origin", "${it.protocol}://${it.host}") } }
-            }
-            CookieManager.getInstance().getCookie(url)?.let { c.setRequestProperty("Cookie", it) }
-            val code = c.responseCode
-            if (code !in 200..299) throw IOException("servidor respondeu $code")
-            return c.inputStream.use { it.readBytes() }
-        } finally {
-            c.disconnect()
-        }
-    }
-
-    // ---------------------------------------------------------------- conversão
+    // ---------------------------------------------------------------- conversão / gravação
 
     private fun ehFmp4(f: File): Boolean = f.inputStream().use {
         val b = ByteArray(8)
@@ -313,22 +456,25 @@ class BaixarService : Service() {
         val muxer = MediaMuxer(saida.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         val exs = entradas.map { f -> MediaExtractor().apply { setDataSource(f.path) } }
         try {
-            val destino = HashMap<Pair<Int, Int>, Int>() // (extrator, faixa) -> faixa no mp4
+            val destino = HashMap<Pair<Int, Int>, Int>()
             var temVideo = false
             var temAudio = false
             exs.forEachIndexed { e, ex ->
                 for (i in 0 until ex.trackCount) {
                     val fmt = ex.getTrackFormat(i)
-                    val mime = fmt.getString(android.media.MediaFormat.KEY_MIME) ?: continue
-                    val ok = (mime.startsWith("video/") && !temVideo).also { if (it) temVideo = true } ||
-                        (mime.startsWith("audio/") && !temAudio).also { if (it) temAudio = true }
-                    if (!ok) continue
+                    val mime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
+                    val usar = when {
+                        mime.startsWith("video/") && !temVideo -> { temVideo = true; true }
+                        mime.startsWith("audio/") && !temAudio -> { temAudio = true; true }
+                        else -> false
+                    }
+                    if (!usar) continue
                     ex.selectTrack(i)
                     destino[e to i] = muxer.addTrack(fmt)
                 }
             }
             if (!temVideo) throw IOException("sem faixa de vídeo")
-            val base = exs.filter { it.sampleTime >= 0 }.minOfOrNull { it.sampleTime } ?: 0L
+            val base = exs.map { it.sampleTime }.filter { it >= 0 }.minOrNull() ?: 0L
             muxer.start()
             val buf = ByteBuffer.allocate(8 * 1024 * 1024)
             val info = MediaCodec.BufferInfo()
@@ -336,9 +482,9 @@ class BaixarService : Service() {
                 while (true) {
                     val tr = ex.sampleTrackIndex
                     if (tr < 0) break
-                    val m = destino[e to tr]
                     val n = ex.readSampleData(buf, 0)
                     if (n < 0) break
+                    val m = destino[e to tr]
                     if (m != null) {
                         info.set(0, n, (ex.sampleTime - base).coerceAtLeast(0),
                             if (ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0)
@@ -355,7 +501,8 @@ class BaixarService : Service() {
         }
     }
 
-    private fun salvarNaGaleria(arq: File, nome: String, mime: String): Uri? {
+    private fun salvarNaGaleria(arq: File, nome: String, mime: String): Pair<Uri, Long> {
+        val tamanho = arq.length()
         if (Build.VERSION.SDK_INT >= 29) {
             val cv = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, nome)
@@ -364,19 +511,36 @@ class BaixarService : Service() {
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }
             val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv)
-                ?: throw IOException("não consegui salvar na galeria")
-            contentResolver.openOutputStream(uri)!!.use { out -> arq.inputStream().use { it.copyTo(out) } }
+                ?: throw Aviso("Não consegui gravar o vídeo na galeria.")
+            val out = contentResolver.openOutputStream(uri) ?: throw Aviso("Não consegui gravar o vídeo na galeria.")
+            out.use { o -> arq.inputStream().use { it.copyTo(o) } }
             cv.clear()
             cv.put(MediaStore.Video.Media.IS_PENDING, 0)
             contentResolver.update(uri, cv, null, null)
-            return uri
+            return uri to tamanho
         }
         val dir = File(getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Meu Player").apply { mkdirs() }
-        arq.copyTo(File(dir, nome), overwrite = true)
-        return null
+        val f = File(dir, nome)
+        arq.copyTo(f, overwrite = true)
+        return Uri.fromFile(f) to tamanho
     }
 
-    // ---------------------------------------------------------------- notificações
+    // ---------------------------------------------------------------- progresso / notificações
+
+    private fun progresso(t: Tarefa, pct: Int) {
+        Downloads.alterar(this, t.id) { if (pct >= 0) it.progresso = pct }
+        nm.notify(ID_PROGRESSO, notifProgresso(t.titulo, pct, 100))
+    }
+
+    private fun abrirTela(id: String?): PendingIntent {
+        val i = if (id != null) Intent(this, OfflinePlayerActivity::class.java).putExtra("id", id)
+        else Intent(this, DownloadsActivity::class.java)
+        return PendingIntent.getActivity(
+            this, id?.hashCode() ?: 0,
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
 
     private fun notifProgresso(titulo: String, atual: Int, max: Int): Notification =
         NotificationCompat.Builder(this, CANAL)
@@ -385,30 +549,29 @@ class BaixarService : Service() {
             .setContentText(
                 when {
                     atual < 0 -> "Finalizando o arquivo…"
-                    max > 0 -> "Baixando… $atual%"
+                    max > 0 && atual > 0 -> "Baixando… $atual%"
                     else -> "Preparando download…"
                 }
             )
-            .setProgress(max.coerceAtLeast(0), atual.coerceAtLeast(0), atual < 0 || max == 0)
+            .setProgress(100, atual.coerceAtLeast(0), atual <= 0)
+            .setContentIntent(abrirTela(null))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .build()
 
-    private fun notifFim(titulo: String, texto: String, uri: Uri?) {
-        val b = NotificationCompat.Builder(this, CANAL)
-            .setSmallIcon(if (uri != null) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)
-            .setContentTitle(titulo)
+    private fun notifFim(t: Tarefa, texto: String, ok: Boolean) {
+        val n = NotificationCompat.Builder(this, CANAL)
+            .setSmallIcon(if (ok) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)
+            .setContentTitle(t.titulo)
             .setContentText(texto)
             .setStyle(NotificationCompat.BigTextStyle().bigText(texto))
+            .setContentIntent(abrirTela(if (ok) t.id else null))
             .setAutoCancel(true)
-        if (uri != null) {
-            val abrir = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/*")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            b.setContentIntent(
-                PendingIntent.getActivity(this, uri.hashCode(), abrir,
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            )
-        }
-        nm.notify((System.currentTimeMillis() % 100000).toInt() + 10, b.build())
+            .build()
+        nm.notify(t.id.hashCode(), n)
     }
 }
+
+fun versaoApp(ctx: Context): String = runCatching {
+    ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
+}.getOrNull() ?: "?"

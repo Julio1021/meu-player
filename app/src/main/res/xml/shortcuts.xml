@@ -1,0 +1,12 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_download_atalho"
+        android:shortcutId="downloads"
+        android:shortcutShortLabel="@string/meus_downloads">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.meuapp.player.DownloadsActivity"
+            android:targetPackage="com.meuapp.player" />
+    </shortcut>
+</shortcuts>

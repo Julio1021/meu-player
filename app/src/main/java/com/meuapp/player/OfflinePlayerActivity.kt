@@ -1,0 +1,106 @@
+package com.meuapp.player
+
+import android.content.pm.ActivityInfo
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.annotation.OptIn
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+
+/** Toca uma aula baixada, retomando de onde parou. */
+@OptIn(UnstableApi::class)
+class OfflinePlayerActivity : AppCompatActivity() {
+
+    private var player: ExoPlayer? = null
+    private var id: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        id = intent.getStringExtra("id")
+        val item = id?.let { Downloads.obter(this, it) }
+        val uri = item?.uri
+        if (item == null || uri == null) {
+            Toast.makeText(this, "Vídeo não encontrado", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+
+        val prefs = getSharedPreferences("player", MODE_PRIVATE)
+        val p = ExoPlayer.Builder(this)
+            .setSeekBackIncrementMs(10_000)
+            .setSeekForwardIncrementMs(10_000)
+            .build()
+        player = p
+
+        val view = PlayerView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            this.player = p
+            setShowRewindButton(true)
+            setShowFastForwardButton(true)
+            setShowNextButton(false)
+            setShowPreviousButton(false)
+            controllerShowTimeoutMs = 3000
+            keepScreenOn = true
+        }
+        setContentView(view)
+
+        p.setMediaItem(MediaItem.fromUri(Uri.parse(uri)))
+        p.playbackParameters = PlaybackParameters(prefs.getFloat("velocidade", 1f))
+        if (item.posicao > 0) p.seekTo(item.posicao)
+        p.addListener(object : Player.Listener {
+            override fun onPlaybackParametersChanged(pp: PlaybackParameters) {
+                prefs.edit().putFloat("velocidade", pp.speed).apply()
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) salvarPosicao(0)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                Toast.makeText(this@OfflinePlayerActivity,
+                    "Não foi possível tocar este arquivo (${error.errorCodeName})", Toast.LENGTH_LONG).show()
+            }
+        })
+        p.prepare()
+        p.playWhenReady = true
+    }
+
+    private fun salvarPosicao(pos: Long) {
+        val i = id ?: return
+        Downloads.alterar(this, i) { it.posicao = pos }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        player?.let {
+            if (it.playbackState != Player.STATE_ENDED) salvarPosicao(it.currentPosition)
+            it.pause()
+        }
+    }
+
+    override fun onDestroy() {
+        player?.release()
+        player = null
+        super.onDestroy()
+    }
+}

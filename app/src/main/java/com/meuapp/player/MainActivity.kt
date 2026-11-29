@@ -11,7 +11,12 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
 import android.widget.Toast
+import org.json.JSONArray
 import org.json.JSONObject
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.widget.ImageButton
+import kotlin.math.abs
 import java.io.File
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -53,6 +58,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun playerAberto(aberto: Boolean) = runOnUiThread {
             playerAberto = aberto
+            atualizarBotao()
             if (aberto) entrarTelaCheia() else sairTelaCheia()
         }
 
@@ -81,6 +87,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun abrirDownloads() = runOnUiThread { this@MainActivity.abrirDownloads() }
+
+        @JavascriptInterface
         fun aviso(msg: String) = runOnUiThread { this@MainActivity.aviso(msg) }
 
         @JavascriptInterface
@@ -90,12 +99,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Endereços .m3u8 vistos pela WebView, do mais antigo para o mais recente. */
-    private val playlistsVistas = ArrayList<String>()
+    /** Endereços de vídeo vistos pela WebView (mais antigo → mais recente). */
+    private val m3u8Vistas = ArrayList<String>()
+    private val mpdVistas = ArrayList<String>()
+
+    /** Cabeçalhos que o site usou nas requisições de vídeo, por servidor. */
+    private val cabecalhos = HashMap<String, Map<String, String>>()
+
+    private lateinit var botaoDownloads: ImageButton
 
     private fun aviso(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
     private fun cookies(url: String) = CookieManager.getInstance().getCookie(url)
+
+    private fun abrirDownloads() = startActivity(Intent(this, DownloadsActivity::class.java))
 
     private fun pedirNotificacoes() {
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -103,25 +120,40 @@ class MainActivity : AppCompatActivity() {
         ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
+    private fun lembrar(lista: ArrayList<String>, u: String) = synchronized(lista) {
+        lista.remove(u)
+        lista.add(u)
+        while (lista.size > 30) lista.removeAt(0)
+    }
+
+    private fun registrarRequisicao(request: WebResourceRequest) {
+        val u = request.url.toString()
+        val caminho = (request.url.path ?: "").lowercase()
+        when {
+            caminho.endsWith(".m3u8") || u.contains(".m3u8", true) -> lembrar(m3u8Vistas, u)
+            caminho.endsWith(".mpd") -> lembrar(mpdVistas, u)
+        }
+        val ehMidia = listOf(".m3u8", ".mpd", ".ts", ".m4s", ".mp4", ".key", ".aac", ".m4a", ".m4v")
+            .any { caminho.endsWith(it) } || u.contains(".m3u8", true)
+        val host = request.url.host
+        if (ehMidia && host != null) synchronized(cabecalhos) { cabecalhos[host] = HashMap(request.requestHeaders) }
+    }
+
     private fun baixarVideo(src: String, titulo: String) {
-        val nome = BaixarService.nomeSeguro(titulo)
-        val ua = webView.settings.userAgentString
-        val referer = webView.url ?: URL_INICIAL
         pedirNotificacoes()
-        val ehArquivoDireto = src.startsWith("http") && !src.contains(".m3u8", ignoreCase = true)
-        if (ehArquivoDireto) {
-            baixarComDownloadManager(src, ua, "$nome.mp4", "video/mp4", Environment.DIRECTORY_MOVIES, "Meu Player/")
-            return
+        val pedido = JSONObject().apply {
+            put("titulo", BaixarService.nomeSeguro(titulo))
+            put("src", src)
+            put("ua", webView.settings.userAgentString)
+            put("referer", webView.url ?: URL_INICIAL)
+            put("m3u8", JSONArray(synchronized(m3u8Vistas) { m3u8Vistas.asReversed().toList() }))
+            put("mpd", JSONArray(synchronized(mpdVistas) { mpdVistas.asReversed().toList() }))
+            put("cabecalhos", JSONObject().also { o ->
+                synchronized(cabecalhos) { cabecalhos.forEach { (h, m) -> o.put(h, JSONObject(m)) } }
+            })
         }
-        val candidatas = ArrayList<String>()
-        if (src.startsWith("http")) candidatas += src
-        synchronized(playlistsVistas) { candidatas += playlistsVistas.asReversed() }
-        if (candidatas.isEmpty()) {
-            aviso("Não achei o endereço do vídeo. Deixe tocar alguns segundos e tente de novo.")
-            return
-        }
-        BaixarService.iniciar(this, candidatas.distinct(), nome, ua, referer)
-        aviso("Download iniciado — acompanhe na notificação")
+        BaixarService.iniciar(this, pedido)
+        aviso("Download iniciado — acompanhe em Meus downloads")
     }
 
     private fun baixarComDownloadManager(
@@ -193,6 +225,7 @@ class MainActivity : AppCompatActivity() {
         configurarBarras()
         configurarWebView()
         configurarVoltar()
+        configurarBotaoDownloads()
 
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState)
@@ -245,14 +278,7 @@ class MainActivity : AppCompatActivity() {
             override fun shouldInterceptRequest(
                 view: WebView?, request: WebResourceRequest?
             ): WebResourceResponse? {
-                val u = request?.url?.toString()
-                if (u != null && u.contains(".m3u8", ignoreCase = true)) {
-                    synchronized(playlistsVistas) {
-                        playlistsVistas.remove(u)
-                        playlistsVistas.add(u)
-                        while (playlistsVistas.size > 30) playlistsVistas.removeAt(0)
-                    }
-                }
+                if (request != null) runCatching { registrarRequisicao(request) }
                 return null
             }
 
@@ -281,6 +307,10 @@ class MainActivity : AppCompatActivity() {
                     <button onclick="location.href='${request.url}'"
                       style="padding:12px 24px;font-size:16px;border:0;border-radius:8px">
                       Tentar de novo</button>
+                    <br><br>
+                    <button onclick="MeuPlayerApp.abrirDownloads()"
+                      style="padding:12px 24px;font-size:16px;border:0;border-radius:8px;background:#3ea6ff;color:#fff">
+                      Meus downloads</button>
                     </body></html>
                 """
                 view?.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
@@ -309,6 +339,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 )
                 webView.visibility = View.GONE
+                atualizarBotao()
                 entrarTelaCheia()
             }
 
@@ -318,6 +349,7 @@ class MainActivity : AppCompatActivity() {
                 webView.visibility = View.VISIBLE
                 customViewCallback?.onCustomViewHidden()
                 customViewCallback = null
+                atualizarBotao()
                 sairTelaCheia()
             }
         }
@@ -340,6 +372,52 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    /** Botão flutuante "Meus downloads": toque abre, arrastar muda de lugar. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun configurarBotaoDownloads() {
+        botaoDownloads = findViewById(R.id.botaoDownloads)
+        val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+        botaoDownloads.post {
+            botaoDownloads.translationX = prefs.getFloat("botaoX", 0f)
+            botaoDownloads.translationY = prefs.getFloat("botaoY", 0f)
+        }
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var x0 = 0f; var y0 = 0f; var tx0 = 0f; var ty0 = 0f; var arrastou = false
+        botaoDownloads.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    x0 = e.rawX; y0 = e.rawY; tx0 = v.translationX; ty0 = v.translationY; arrastou = false
+                    v.alpha = 1f
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - x0
+                    val dy = e.rawY - y0
+                    if (arrastou || abs(dx) > slop || abs(dy) > slop) {
+                        arrastou = true
+                        val pai = v.parent as View
+                        v.translationX = (tx0 + dx).coerceIn(-v.left.toFloat(), (pai.width - v.right).toFloat())
+                        v.translationY = (ty0 + dy).coerceIn(-v.top.toFloat(), (pai.height - v.bottom).toFloat())
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.alpha = 0.85f
+                    if (arrastou) {
+                        prefs.edit().putFloat("botaoX", v.translationX).putFloat("botaoY", v.translationY).apply()
+                    } else if (e.actionMasked == MotionEvent.ACTION_UP) {
+                        v.performClick()
+                    }
+                }
+            }
+            true
+        }
+        botaoDownloads.setOnClickListener { abrirDownloads() }
+    }
+
+    private fun atualizarBotao() {
+        if (!::botaoDownloads.isInitialized) return
+        botaoDownloads.visibility = if (playerAberto || customView != null) View.GONE else View.VISIBLE
     }
 
     private fun entrarTelaCheia() {

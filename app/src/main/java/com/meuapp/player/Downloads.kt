@@ -1,0 +1,115 @@
+package com.meuapp.player
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** Registro dos downloads (arquivo JSON interno do app). */
+object Downloads {
+
+    const val BAIXANDO = "baixando"
+    const val CONCLUIDO = "concluido"
+    const val FALHOU = "falhou"
+
+    data class Item(
+        val id: String,
+        var titulo: String,
+        var status: String = BAIXANDO,
+        var progresso: Int = 0,
+        var uri: String? = null,
+        var tamanho: Long = 0,
+        var erro: String? = null,
+        var detalhes: String? = null,
+        var criado: Long = System.currentTimeMillis(),
+        var atualizado: Long = System.currentTimeMillis(),
+        var posicao: Long = 0,
+        var pedido: String? = null
+    ) {
+        /** Ficou "baixando" mas o app foi fechado no meio. */
+        fun interrompido() = status == BAIXANDO && System.currentTimeMillis() - atualizado > 90_000
+    }
+
+    private var cache: MutableList<Item>? = null
+
+    private fun arquivo(ctx: Context) = File(ctx.filesDir, "downloads.json")
+
+    @Synchronized
+    private fun itens(ctx: Context): MutableList<Item> {
+        cache?.let { return it }
+        val lista = mutableListOf<Item>()
+        try {
+            val f = arquivo(ctx)
+            if (f.exists()) {
+                val arr = JSONArray(f.readText())
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    lista += Item(
+                        id = o.getString("id"),
+                        titulo = o.optString("titulo"),
+                        status = o.optString("status", FALHOU),
+                        progresso = o.optInt("progresso"),
+                        uri = o.optString("uri").ifEmpty { null },
+                        tamanho = o.optLong("tamanho"),
+                        erro = o.optString("erro").ifEmpty { null },
+                        detalhes = o.optString("detalhes").ifEmpty { null },
+                        criado = o.optLong("criado"),
+                        atualizado = o.optLong("atualizado"),
+                        posicao = o.optLong("posicao"),
+                        pedido = o.optString("pedido").ifEmpty { null }
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+        cache = lista
+        return lista
+    }
+
+    @Synchronized
+    private fun gravar(ctx: Context) {
+        val arr = JSONArray()
+        itens(ctx).forEach {
+            arr.put(JSONObject().apply {
+                put("id", it.id); put("titulo", it.titulo); put("status", it.status)
+                put("progresso", it.progresso); put("uri", it.uri ?: ""); put("tamanho", it.tamanho)
+                put("erro", it.erro ?: ""); put("detalhes", it.detalhes ?: "")
+                put("criado", it.criado); put("atualizado", it.atualizado)
+                put("posicao", it.posicao); put("pedido", it.pedido ?: "")
+            })
+        }
+        val f = arquivo(ctx)
+        val tmp = File(f.path + ".tmp")
+        tmp.writeText(arr.toString())
+        tmp.renameTo(f)
+    }
+
+    /** Cópia da lista, mais recentes primeiro. */
+    @Synchronized
+    fun lista(ctx: Context): List<Item> = itens(ctx).map { it.copy() }.sortedByDescending { it.criado }
+
+    @Synchronized
+    fun obter(ctx: Context, id: String): Item? = itens(ctx).firstOrNull { it.id == id }?.copy()
+
+    @Synchronized
+    fun salvar(ctx: Context, item: Item) {
+        val l = itens(ctx)
+        val i = l.indexOfFirst { it.id == item.id }
+        item.atualizado = System.currentTimeMillis()
+        if (i >= 0) l[i] = item.copy() else l += item.copy()
+        gravar(ctx)
+    }
+
+    @Synchronized
+    fun alterar(ctx: Context, id: String, gravarAgora: Boolean = true, bloco: (Item) -> Unit) {
+        val it = itens(ctx).firstOrNull { it.id == id } ?: return
+        bloco(it)
+        it.atualizado = System.currentTimeMillis()
+        if (gravarAgora) gravar(ctx)
+    }
+
+    @Synchronized
+    fun remover(ctx: Context, id: String) {
+        itens(ctx).removeAll { it.id == id }
+        gravar(ctx)
+    }
+}

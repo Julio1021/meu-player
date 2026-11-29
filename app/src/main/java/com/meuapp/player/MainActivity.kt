@@ -1,6 +1,18 @@
 package com.meuapp.player
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.DownloadManager
+import android.content.ContentValues
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
+import android.widget.Toast
+import org.json.JSONObject
+import java.io.File
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Color
@@ -52,11 +64,123 @@ class MainActivity : AppCompatActivity() {
                 else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
 
+        /** Chamado pelo botão de download do player. */
+        @JavascriptInterface
+        fun baixarVideo(src: String, titulo: String) = runOnUiThread { this@MainActivity.baixarVideo(src, titulo) }
+
+        /** Recebe um arquivo (blob:/data:) já lido pelo JavaScript, em base64. */
+        @JavascriptInterface
+        fun salvarArquivo(nome: String, mime: String, base64: String) {
+            try {
+                val bytes = Base64.decode(base64, Base64.DEFAULT)
+                salvarEmDownloads(nome, mime.ifEmpty { "application/octet-stream" }, bytes)
+                runOnUiThread { aviso("Salvo em Downloads: $nome") }
+            } catch (e: Exception) {
+                runOnUiThread { aviso("Não foi possível salvar o arquivo") }
+            }
+        }
+
+        @JavascriptInterface
+        fun aviso(msg: String) = runOnUiThread { this@MainActivity.aviso(msg) }
+
         @JavascriptInterface
         fun telaLigada(ligada: Boolean) = runOnUiThread {
             if (ligada) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+    }
+
+    /** Endereços .m3u8 vistos pela WebView, do mais antigo para o mais recente. */
+    private val playlistsVistas = ArrayList<String>()
+
+    private fun aviso(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+
+    private fun cookies(url: String) = CookieManager.getInstance().getCookie(url)
+
+    private fun pedirNotificacoes() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+
+    private fun baixarVideo(src: String, titulo: String) {
+        val nome = BaixarService.nomeSeguro(titulo)
+        val ua = webView.settings.userAgentString
+        val referer = webView.url ?: URL_INICIAL
+        pedirNotificacoes()
+        val ehArquivoDireto = src.startsWith("http") && !src.contains(".m3u8", ignoreCase = true)
+        if (ehArquivoDireto) {
+            baixarComDownloadManager(src, ua, "$nome.mp4", "video/mp4", Environment.DIRECTORY_MOVIES, "Meu Player/")
+            return
+        }
+        val candidatas = ArrayList<String>()
+        if (src.startsWith("http")) candidatas += src
+        synchronized(playlistsVistas) { candidatas += playlistsVistas.asReversed() }
+        if (candidatas.isEmpty()) {
+            aviso("Não achei o endereço do vídeo. Deixe tocar alguns segundos e tente de novo.")
+            return
+        }
+        BaixarService.iniciar(this, candidatas.distinct(), nome, ua, referer)
+        aviso("Download iniciado — acompanhe na notificação")
+    }
+
+    private fun baixarComDownloadManager(
+        url: String, ua: String, nome: String, mime: String, pasta: String, subpasta: String = ""
+    ) {
+        try {
+            val req = DownloadManager.Request(Uri.parse(url)).apply {
+                setMimeType(mime)
+                cookies(url)?.let { addRequestHeader("Cookie", it) }
+                addRequestHeader("User-Agent", ua)
+                webView.url?.let { addRequestHeader("Referer", it) }
+                setTitle(nome)
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                if (Build.VERSION.SDK_INT >= 29) setDestinationInExternalPublicDir(pasta, subpasta + nome)
+                else setDestinationInExternalFilesDir(this@MainActivity, pasta, nome)
+            }
+            (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+            aviso("Baixando: $nome")
+        } catch (e: Exception) {
+            aviso("Não foi possível iniciar o download")
+        }
+    }
+
+    private fun salvarEmDownloads(nome: String, mime: String, bytes: ByteArray) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val cv = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, nome)
+                put(MediaStore.Downloads.MIME_TYPE, mime)
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+                ?: throw IllegalStateException("sem destino")
+            contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+        } else {
+            val dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)!!
+            File(dir, nome).writeBytes(bytes)
+        }
+    }
+
+    /** Downloads disparados pelo próprio site (PDFs, materiais etc.). */
+    private fun aoBaixarDoSite(url: String, ua: String, disposicao: String?, mime: String?) {
+        val nome = URLUtil.guessFileName(url, disposicao, mime)
+        if (url.startsWith("blob:") || url.startsWith("data:")) {
+            val js = """
+                (function(){
+                  fetch(${JSONObject.quote(url)}).then(function(r){return r.blob();}).then(function(b){
+                    var fr = new FileReader();
+                    fr.onload = function(){
+                      MeuPlayerApp.salvarArquivo(${JSONObject.quote(nome)}, b.type || ${JSONObject.quote(mime ?: "")},
+                        String(fr.result).split(',')[1] || '');
+                    };
+                    fr.readAsDataURL(b);
+                  }).catch(function(){ MeuPlayerApp.aviso('Não foi possível baixar o arquivo'); });
+                })();
+            """
+            webView.evaluateJavascript(js, null)
+            return
+        }
+        baixarComDownloadManager(url, ua, nome, mime ?: "application/octet-stream", Environment.DIRECTORY_DOWNLOADS)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,6 +228,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.addJavascriptInterface(Ponte(), "MeuPlayerApp")
+        webView.setDownloadListener { url, ua, disposicao, mime, _ ->
+            aoBaixarDoSite(url, ua, disposicao, mime)
+        }
 
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
@@ -113,6 +240,20 @@ class MainActivity : AppCompatActivity() {
                     sairTelaCheia()
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
+            }
+
+            override fun shouldInterceptRequest(
+                view: WebView?, request: WebResourceRequest?
+            ): WebResourceResponse? {
+                val u = request?.url?.toString()
+                if (u != null && u.contains(".m3u8", ignoreCase = true)) {
+                    synchronized(playlistsVistas) {
+                        playlistsVistas.remove(u)
+                        playlistsVistas.add(u)
+                        while (playlistsVistas.size > 30) playlistsVistas.removeAt(0)
+                    }
+                }
+                return null
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {

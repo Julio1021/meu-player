@@ -44,6 +44,7 @@
     avancar: '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="translate(24 0) scale(-1 1)"><path d="' + P_REPLAY + '"/></g>' + DEZ + '</svg>',
     fechar: svg('M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z'),
     girar: svg('M16.48 2.52c3.27 1.55 5.61 4.72 5.97 8.48h1.5C23.44 4.84 18.29 0 12 0l-.66.03 3.81 3.81 1.33-1.32zm-6.25-.77c-.59-.59-1.54-.59-2.12 0L1.75 8.11c-.59.59-.59 1.54 0 2.12l12.02 12.02c.59.59 1.54.59 2.12 0l6.36-6.36c.59-.59.59-1.54 0-2.12L10.23 1.75zm4.6 19.44L2.81 9.17l6.36-6.36 12.02 12.02-6.36 6.36zm-7.31.29C4.25 19.94 1.91 16.76 1.55 13H.05C.56 19.16 5.71 24 12 24l.66-.03-3.81-3.81-1.33 1.32z'),
+    baixar: svg('M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z'),
     ajuste: svg('M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16.01H3V4.99h18v14.02z')
   };
 
@@ -106,6 +107,7 @@
         '<div class="topo">' +
           '<button class="ic fechar" aria-label="Fechar">' + IC.fechar + '</button>' +
           '<div class="titulo"></div>' +
+          '<button class="ic baixar" aria-label="Baixar vídeo">' + IC.baixar + '</button>' +
           '<button class="ic ajuste" aria-label="Preencher tela">' + IC.ajuste + '</button>' +
           '<button class="vel" aria-label="Velocidade">1x</button>' +
         '</div>' +
@@ -149,7 +151,7 @@
     var sr = host.attachShadow({ mode: 'closed' });
     sr.innerHTML = '<style>' + CSS + '</style>' + HTML;
     ['mp', 'palco', 'toque', 'ui', 'titulo', 'fechar', 'ajuste', 'vel', 'volta', 'play', 'avanca',
-     'atual', 'barra', 'total', 'girar', 'esq', 'dir', 'turbo', 'menu', 'opcoes'
+     'baixar', 'atual', 'barra', 'total', 'girar', 'esq', 'dir', 'turbo', 'menu', 'opcoes'
     ].forEach(function (c) { $[c] = sr.querySelector('.' + c); });
     document.documentElement.appendChild(host);
     ligarUi();
@@ -164,6 +166,13 @@
     $.avanca.onclick = function () { pular(10, false); agendarOcultar(); };
     $.vel.onclick = abrirMenu;
     $.menu.onclick = function (e) { if (e.target === $.menu) fecharMenu(); };
+    $.baixar.onclick = function () {
+      if (!video) return;
+      try {
+        if (App && App.baixarVideo) App.baixarVideo(video.currentSrc || video.src || '', $.titulo.textContent || document.title || 'videoaula');
+      } catch (e) {}
+      agendarOcultar();
+    };
     $.ajuste.onclick = function () { $.mp.classList.toggle('preencher'); agendarOcultar(); };
     $.girar.onclick = function () { paisagem = !paisagem; app('girar', paisagem); agendarOcultar(); };
 

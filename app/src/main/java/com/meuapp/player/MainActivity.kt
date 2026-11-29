@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
+import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONTokener
@@ -411,42 +412,57 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Uma opção de download, com o que é preciso para comparar qualidade. */
+    private class Opcao(val rotulo: String, val altura: Int, val taxa: Long, val aplicar: (JSONObject) -> Unit)
+
+    /**
+     * Escolhe sozinho a melhor qualidade: maior resolução e, no empate, mais dados
+     * por segundo (imagem melhor). As demais ficam em "Outra qualidade".
+     */
     private fun mostrarQualidades(
         pedido: JSONObject, qualidades: List<HlsCliente.Variante>?, mp4s: List<HlsCliente.Mp4Testado>
     ) {
         if (isFinishing || isDestroyed) return
-        if (mp4s.isEmpty() && (qualidades.isNullOrEmpty() || qualidades.size == 1)) {
-            qualidades?.firstOrNull()?.let { escolher(pedido, it) }
-            iniciarDownload(pedido)
-            return
-        }
-        val opcoes = mutableListOf<Pair<String, () -> Unit>>()
+        val opcoes = mutableListOf<Opcao>()
         mp4s.forEachIndexed { i, m ->
-            val rot = when {
-                m.mp4.altura > 0 -> "${m.mp4.altura}p"
-                m.doVideoTocando && mp4s.size == 1 -> "Original"
-                m.doVideoTocando -> "Original ${i + 1}"
-                else -> "Arquivo ${i + 1} (confira)"
-            }
-            opcoes += "⭐ $rot · MP4 completo · ${HlsCliente.tamanhoTexto(m.teste.tamanho)}" to {
-                pedido.put("src", m.mp4.url).put("qualidade", "$rot MP4")
-                pedido.remove("variante")
-                iniciarDownload(pedido)
+            val res = if (m.altura > 0) "${m.altura}p" else if (mp4s.size == 1) "Original" else "Original ${i + 1}"
+            val taxa = m.taxa()
+            val rot = "$res · MP4 completo · ${HlsCliente.tamanhoTexto(m.teste.tamanho)}" +
+                (if (taxa > 0) " · ${taxa / 1000} kbps" else "")
+            opcoes += Opcao(rot, m.altura, taxa) { p ->
+                p.put("src", m.mp4.url).put("qualidade", "$res MP4")
+                p.remove("variante")
             }
         }
         qualidades.orEmpty().forEach { v ->
             val tam = HlsCliente.tamanhoTexto(v.tamanhoEstimado())
-            opcoes += (v.rotulo() + (if (v.largura > 0) "  (${v.largura}×${v.altura})" else "") +
-                (if (tam.isNotEmpty()) "  ·  ~$tam" else "") + "  ·  em pedaços") to {
-                escolher(pedido, v)
-                iniciarDownload(pedido)
-            }
+            val taxa = v.taxa()
+            val rot = v.rotulo() + " · em pedaços" + (if (tam.isNotEmpty()) " · ${if (v.tamanhoReal > 0) "" else "~"}$tam" else "") +
+                (if (taxa > 0) " · ${taxa / 1000} kbps" else "")
+            opcoes += Opcao(rot, v.altura, taxa) { p -> escolher(p, v) }
         }
-        AlertDialog.Builder(this)
-            .setTitle("Qualidade do download")
-            .setItems(opcoes.map { it.first }.toTypedArray()) { _, i -> opcoes[i].second() }
-            .setNegativeButton("Cancelar", null)
-            .show()
+        if (opcoes.isEmpty()) {
+            iniciarDownload(pedido)
+            return
+        }
+        // MP4 sem resolução conhecida fica atrás das opções com resolução.
+        val ordenadas = opcoes.sortedWith(compareByDescending<Opcao> { it.altura }.thenByDescending { it.taxa })
+        val melhor = ordenadas.first()
+        val srcOriginal = pedido.optString("src")
+        melhor.aplicar(pedido)
+        iniciarDownload(pedido, "Qualidade: ${melhor.rotulo}") {
+            AlertDialog.Builder(this)
+                .setTitle("Outra qualidade")
+                .setItems(ordenadas.map { (if (it === melhor) "★ " else "") + it.rotulo }.toTypedArray()) { _, i ->
+                    val p = JSONObject(pedido.toString())
+                    p.remove("variante"); p.remove("audio")
+                    p.put("src", srcOriginal)
+                    ordenadas[i].aplicar(p)
+                    iniciarDownload(p, "Qualidade: ${ordenadas[i].rotulo}", null)
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
     }
 
     private fun escolher(pedido: JSONObject, v: HlsCliente.Variante) {
@@ -456,7 +472,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Pergunta o nome (já preenchido com o título da aula) e inicia o download. */
-    private fun iniciarDownload(pedido: JSONObject) {
+    private fun iniciarDownload(pedido: JSONObject, info: String? = null, outras: (() -> Unit)? = null) {
         val campo = android.widget.EditText(this).apply {
             setText(pedido.optString("titulo", "videoaula"))
             setSelectAllOnFocus(true)
@@ -468,7 +484,12 @@ class MainActivity : AppCompatActivity() {
             setPadding(margem, margem / 2, margem, 0)
             addView(campo)
         }
-        val dialogo = AlertDialog.Builder(this)
+        if (info != null) caixa.addView(TextView(this).apply {
+            text = info
+            setTextColor(Color.parseColor("#9E9E9E"))
+            textSize = 13f
+        }, FrameLayout.LayoutParams(-1, -2).apply { topMargin = (52 * resources.displayMetrics.density).toInt() })
+        val construtor = AlertDialog.Builder(this)
             .setTitle("Nome do download")
             .setView(caixa)
             .setPositiveButton("Baixar") { _, _ ->
@@ -478,7 +499,8 @@ class MainActivity : AppCompatActivity() {
                 aviso("Download iniciado — acompanhe em Meus downloads")
             }
             .setNegativeButton("Cancelar", null)
-            .create()
+        if (outras != null) construtor.setNeutralButton("Outra qualidade") { _, _ -> outras() }
+        val dialogo = construtor.create()
         campo.setOnEditorActionListener { _, _, _ ->
             dialogo.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick(); true
         }

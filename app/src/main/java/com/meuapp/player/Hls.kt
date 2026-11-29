@@ -28,13 +28,22 @@ class HlsCliente(val p: JSONObject, private val anota: (String) -> Unit) {
         val url: String, val banda: Long, val largura: Int, val altura: Int,
         val audio: String?, val duracao: Double
     ) {
+        /** Tamanho medido nos pedaços (0 = não medido). */
+        var tamanhoReal: Long = 0
         fun rotulo(): String = when {
             altura > 0 -> "${altura}p"
             banda > 0 -> "${banda / 1000} kbps"
             else -> "Qualidade única"
         }
 
-        fun tamanhoEstimado(): Long = if (banda > 0 && duracao > 0) (banda * duracao / 8).toLong() else 0
+        fun tamanhoEstimado(): Long = when {
+            tamanhoReal > 0 -> tamanhoReal
+            banda > 0 && duracao > 0 -> (banda * duracao / 8).toLong()
+            else -> 0
+        }
+
+        /** Dados por segundo (bits/s): quanto maior, melhor a imagem na mesma resolução. */
+        fun taxa(): Long = if (tamanhoReal > 0 && duracao > 0) (tamanhoReal * 8 / duracao).toLong() else banda
     }
 
     /** Endereço pedido da lista de qualidades da aula que está tocando (preenchido por [analisar]). */
@@ -226,9 +235,53 @@ class HlsCliente(val p: JSONObject, private val anota: (String) -> Unit) {
             )
         }.distinctBy { it.url }.sortedWith(compareByDescending<Variante> { it.altura }.thenByDescending { it.banda })
         if (vs.isEmpty()) throw Aviso("A lista do vídeo não tem nenhuma qualidade.")
+        medirTamanhos(vs, lidas)
         anota("Qualidades: " + vs.joinToString { it.rotulo() + if (it.audio != null) " (+áudio)" else "" })
         return vs
     }
+
+    /** Mede o tamanho real de cada qualidade pelo tamanho de 3 pedaços (início, meio e fim). */
+    private fun medirTamanhos(vs: List<Variante>, lidas: Map<String, Pl>) {
+        val pool = Executors.newFixedThreadPool(6)
+        try {
+            val tarefas = vs.mapNotNull { v ->
+                val pl = lidas[v.url] ?: runCatching { lerPlaylist(v.url) }.getOrNull() ?: return@mapNotNull null
+                Callable {
+                    val linhas = pl.txt.lines().map { it.trim() }
+                    val segs = mutableListOf<Pair<String, Double>>()
+                    var dur = 0.0
+                    linhas.forEach { l ->
+                        if (l.startsWith("#EXTINF:")) dur = l.substringAfter(':').substringBefore(',').toDoubleOrNull() ?: 0.0
+                        else if (l.isNotEmpty() && !l.startsWith("#")) { segs += resolver(pl.url, l) to dur; dur = 0.0 }
+                    }
+                    if (segs.isEmpty()) return@Callable
+                    val total = segs.sumOf { it.second }
+                    val amostra = listOf(0, segs.size / 2, segs.size - 1).distinct().map { segs[it] }
+                    var bytes = 0L
+                    var segundos = 0.0
+                    amostra.forEach { (u, d) ->
+                        val t = tamanhoDe(u)
+                        if (t > 0 && d > 0) { bytes += t; segundos += d }
+                    }
+                    if (segundos > 0) v.tamanhoReal = (bytes / segundos * total).toLong()
+                }
+            }
+            pool.invokeAll(tarefas, 25, TimeUnit.SECONDS)
+        } catch (_: Exception) {
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    /** Tamanho de um arquivo sem baixá-lo (pede só 1 byte). */
+    private fun tamanhoDe(url: String): Long = runCatching {
+        val c = abrir(url)
+        c.setRequestProperty("Range", "bytes=0-0")
+        try {
+            c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
+                ?: c.contentLengthLong.takeIf { c.responseCode == 200 } ?: -1L
+        } finally { c.disconnect() }
+    }.getOrDefault(-1L)
 
     // ------------------------------------------------------------ arquivo completo
 
@@ -363,7 +416,68 @@ class HlsCliente(val p: JSONObject, private val anota: (String) -> Unit) {
     }
 
     /** Resultado: .mp4 completos acessíveis e se são com certeza do vídeo tocando. */
-    class Mp4Testado(val mp4: Mp4, val teste: Teste, val doVideoTocando: Boolean)
+    class Mp4Testado(val mp4: Mp4, val teste: Teste, val doVideoTocando: Boolean) {
+        var largura = 0
+        var altura = 0
+        var duracao = 0.0
+        fun taxa(): Long = if (duracao > 0 && teste.tamanho > 0) (teste.tamanho * 8 / duracao).toLong() else 0
+    }
+
+    private fun lerFaixa(url: String, ini: Long, fim: Long): ByteArray? = runCatching {
+        val c = abrir(url)
+        c.setRequestProperty("Range", "bytes=$ini-$fim")
+        c.readTimeout = 20_000
+        try {
+            if (c.responseCode != 206) return@runCatching null
+            c.inputStream.use { it.readBytes() }
+        } finally { c.disconnect() }
+    }.getOrNull()
+
+    private fun u32(b: ByteArray, i: Int) = ((b[i].toLong() and 0xff) shl 24) or ((b[i + 1].toLong() and 0xff) shl 16) or
+        ((b[i + 2].toLong() and 0xff) shl 8) or (b[i + 3].toLong() and 0xff)
+
+    private fun achar(b: ByteArray, tipo: String, de: Int = 0): Int {
+        val t = tipo.toByteArray(Charsets.ISO_8859_1)
+        var i = de
+        while (i <= b.size - 4) {
+            if (b[i] == t[0] && b[i + 1] == t[1] && b[i + 2] == t[2] && b[i + 3] == t[3]) return i
+            i++
+        }
+        return -1
+    }
+
+    /** Lê resolução e duração reais do .mp4 (cabeçalho no início ou no fim do arquivo). */
+    fun lerCabecalho(m: Mp4Testado) {
+        val total = m.teste.tamanho
+        val pedacos = listOfNotNull(
+            lerFaixa(m.mp4.url, 0, 512 * 1024 - 1),
+            if (total > 4 * 1024 * 1024) lerFaixa(m.mp4.url, total - 3 * 1024 * 1024, total - 1) else null
+        )
+        for (b in pedacos) {
+            val mv = achar(b, "mvhd")
+            if (mv >= 0 && mv + 32 < b.size) {
+                val p = mv + 4
+                val v1 = b[p].toInt() == 1
+                val escala = if (v1) u32(b, p + 20) else u32(b, p + 12)
+                val dur = if (v1) (u32(b, p + 24) shl 32) or u32(b, p + 28) else u32(b, p + 16)
+                if (escala > 0) m.duracao = dur.toDouble() / escala
+            }
+            var i = achar(b, "tkhd")
+            while (i >= 0) {
+                val p = i + 4
+                val v1 = b[p].toInt() == 1
+                val off = if (v1) p + 88 else p + 76
+                if (off + 8 <= b.size) {
+                    val w = (u32(b, off) ushr 16).toInt()
+                    val h = (u32(b, off + 4) ushr 16).toInt()
+                    if (w > 0 && h > 0 && h > m.altura) { m.largura = w; m.altura = h }
+                }
+                i = achar(b, "tkhd", i + 4)
+            }
+            if (m.altura > 0) break
+        }
+        anota("MP4: ${m.largura}×${m.altura} · ${m.duracao.toInt()} s · ${m.taxa() / 1000} kbps")
+    }
 
     fun mp4sAcessiveis(textos: List<String>, variantes: List<Variante>): List<Mp4Testado> {
         val (doVideo, todos) = mp4sDaAula(textos, variantes)
@@ -375,6 +489,7 @@ class HlsCliente(val p: JSONObject, private val anota: (String) -> Unit) {
                 .mapNotNull { f -> runCatching { f.get() }.getOrNull() }
                 .onEach { anota("MP4 citado: ${if (it.teste.encontrado) "✅" else "✗"} HTTP ${it.teste.codigo} ${tamanhoTexto(it.teste.tamanho)} · ${curto(it.mp4.url)}") }
                 .filter { it.teste.encontrado }
+                .onEach { runCatching { lerCabecalho(it) } }
                 .sortedByDescending { it.teste.tamanho }
         } finally {
             pool.shutdownNow()

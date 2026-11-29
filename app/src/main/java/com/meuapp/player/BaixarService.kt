@@ -16,7 +16,18 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
+import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import android.provider.MediaStore
 import android.webkit.CookieManager
 import androidx.core.app.NotificationCompat
@@ -249,22 +260,76 @@ class BaixarService : Service() {
         }
         progresso(t, -1)
         val mp4 = File(tmp, "final.mp4")
+        val nome = nomeSeguro(t.titulo)
+
+        if (audioPl == null) {
+            // Áudio e vídeo no mesmo arquivo (.ts): conversão pelo Media3, que copia as
+            // duas faixas sem recodificar. Se falhar, guarda o original (que tem áudio).
+            val bruto = partes.first()
+            val fmp4 = ehFmp4(bruto)
+            try {
+                converterMedia3(bruto, mp4, t)
+                return salvarNaGaleria(mp4, "$nome.mp4", "video/mp4")
+            } catch (e: Exception) {
+                t.anota("Conversão Media3 falhou: ${e.javaClass.simpleName} ${e.message}; salvando o original")
+                return salvarNaGaleria(bruto, nome + if (fmp4) ".mp4" else ".ts",
+                    if (fmp4) "video/mp4" else "video/mp2t")
+            }
+        }
+
+        // Áudio separado: junta as duas faixas.
         try {
             val faixas = remux(partes, mp4)
             t.anota("Faixas no MP4: $faixas (${mp4.length() / 1048576} MB)")
-            if (faixas.none { it.startsWith("audio/") }) {
-                throw Aviso("O vídeo baixado veio sem áudio. Toque em \"Copiar detalhes\" e me envie.")
-            }
-            return salvarNaGaleria(mp4, nomeSeguro(t.titulo) + ".mp4", "video/mp4")
-        } catch (e: Aviso) {
-            throw e
+            if (faixas.none { it.startsWith("audio/") }) throw IOException("sem faixa de áudio")
+            return salvarNaGaleria(mp4, "$nome.mp4", "video/mp4")
         } catch (e: Exception) {
-            t.anota("Conversão para MP4 falhou: ${e.javaClass.simpleName} ${e.message}")
-            if (audioPl != null) throw Aviso("Não consegui juntar o áudio com o vídeo.")
-            val bruto = partes.first()
-            val fmp4 = ehFmp4(bruto)
-            return salvarNaGaleria(bruto, nomeSeguro(t.titulo) + if (fmp4) ".mp4" else ".ts",
-                if (fmp4) "video/mp4" else "video/mp2t")
+            t.anota("Junção de áudio e vídeo falhou: ${e.javaClass.simpleName} ${e.message}")
+            throw Aviso("Não consegui juntar o áudio com o vídeo. Toque em \"Copiar detalhes\" e me envie.")
+        }
+    }
+
+    /** Converte para MP4 com o Media3 Transformer (cópia direta das faixas quando possível). */
+    @OptIn(UnstableApi::class)
+    private fun converterMedia3(entrada: File, saida: File, t: Tarefa) {
+        val thread = HandlerThread("conversao").apply { start() }
+        val fim = CountDownLatch(1)
+        var erro: Exception? = null
+        var resultado: ExportResult? = null
+        var transformer: Transformer? = null
+        try {
+            Handler(thread.looper).post {
+                try {
+                    transformer = Transformer.Builder(this)
+                        .setLooper(thread.looper)
+                        .addListener(object : Transformer.Listener {
+                            override fun onCompleted(composition: Composition, r: ExportResult) {
+                                resultado = r; fim.countDown()
+                            }
+
+                            override fun onError(composition: Composition, r: ExportResult, e: ExportException) {
+                                erro = e; fim.countDown()
+                            }
+                        })
+                        .build()
+                    transformer?.start(MediaItem.fromUri(Uri.fromFile(entrada)), saida.path)
+                } catch (e: Exception) {
+                    erro = e; fim.countDown()
+                }
+            }
+            while (!fim.await(500, TimeUnit.MILLISECONDS)) {
+                if (t.id in cancelados) {
+                    Handler(thread.looper).post { runCatching { transformer?.cancel() } }
+                    throw Cancelado()
+                }
+            }
+            erro?.let { throw it }
+            val r = resultado
+            t.anota("Convertido (Media3): ${saida.length() / 1048576} MB · áudio " +
+                (r?.audioEncoderName ?: "copiado") + " · vídeo " + (r?.videoEncoderName ?: "copiado"))
+            if (!saida.exists() || saida.length() == 0L) throw IOException("arquivo vazio")
+        } finally {
+            thread.quitSafely()
         }
     }
 

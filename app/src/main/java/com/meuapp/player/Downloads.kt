@@ -27,7 +27,7 @@ object Downloads {
         var pedido: String? = null
     ) {
         /** Ficou "baixando" mas o app foi fechado no meio. */
-        fun interrompido() = status == BAIXANDO && System.currentTimeMillis() - atualizado > 90_000
+        fun interrompido() = status == BAIXANDO && id !in BaixarService.ativos
     }
 
     private var cache: MutableList<Item>? = null

@@ -16,18 +16,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import android.os.Handler
-import android.os.HandlerThread
 import android.os.IBinder
-import androidx.annotation.OptIn
-import androidx.media3.common.MediaItem
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.transformer.Composition
-import androidx.media3.transformer.ExportException
-import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.Transformer
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import android.provider.MediaStore
 import android.webkit.CookieManager
 import androidx.core.app.NotificationCompat
@@ -64,8 +53,14 @@ class BaixarService : Service() {
         private const val ID_PROGRESSO = 1
         private val cancelados: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+        /** Downloads realmente em execução neste processo (some se o app fechar). */
+        val ativos: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        @Volatile private var vigiaInstalada = false
+
         fun iniciar(ctx: Context, pedido: JSONObject, idExistente: String? = null): String {
             val id = idExistente ?: UUID.randomUUID().toString()
+            ativos += id
             Downloads.salvar(ctx, Downloads.Item(
                 id = id,
                 titulo = pedido.optString("titulo", "videoaula"),
@@ -100,10 +95,34 @@ class BaixarService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // Se o app fechar por erro durante um download, registra o motivo nele.
+        if (!vigiaInstalada) instalarVigia()
+        // Limpa restos de downloads interrompidos.
+        cacheDir.listFiles()?.filter { it.name.startsWith("dl_") && it.name.removePrefix("dl_") !in ativos }
+            ?.forEach { it.deleteRecursively() }
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(
                 NotificationChannel(CANAL, "Downloads", NotificationManager.IMPORTANCE_LOW)
             )
+        }
+    }
+
+    private fun instalarVigia() {
+        vigiaInstalada = true
+        val ctx = applicationContext
+        val anterior = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { th, e ->
+            runCatching {
+                val pilha = e.stackTraceToString().lines().take(14).joinToString("\n")
+                ativos.toList().forEach { id ->
+                    Downloads.alterar(ctx, id) {
+                        it.status = Downloads.FALHOU
+                        it.erro = "O app fechou durante o download (${e.javaClass.simpleName})."
+                        it.detalhes = (it.detalhes ?: "") + "\nFECHAMENTO na thread ${th.name}:\n$pilha"
+                    }
+                }
+            }
+            anterior?.uncaughtException(th, e)
         }
     }
 
@@ -120,6 +139,7 @@ class BaixarService : Service() {
             return START_NOT_STICKY
         }
         cancelados.remove(item.id)
+        ativos += item.id
         pendentes.incrementAndGet()
         executor.execute { executar(Tarefa(item.id, item.titulo, pedido, StringBuilder())) }
         return START_NOT_STICKY
@@ -147,6 +167,7 @@ class BaixarService : Service() {
             notifFim(t, "Falhou: $msg", false)
         } finally {
             cancelados.remove(t.id)
+            ativos.remove(t.id)
             if (pendentes.decrementAndGet() == 0) encerrar()
         }
     }
@@ -263,18 +284,11 @@ class BaixarService : Service() {
         val nome = nomeSeguro(t.titulo)
 
         if (audioPl == null) {
-            // Áudio e vídeo no mesmo arquivo (.ts): conversão pelo Media3, que copia as
-            // duas faixas sem recodificar. Se falhar, guarda o original (que tem áudio).
+            // Áudio e vídeo no mesmo arquivo: guarda como veio, sem converter
+            // (a conversão para MP4 perdia o áudio ou derrubava o app).
             val bruto = partes.first()
-            val fmp4 = ehFmp4(bruto)
-            try {
-                converterMedia3(bruto, mp4, t)
-                return salvarNaGaleria(mp4, "$nome.mp4", "video/mp4")
-            } catch (e: Exception) {
-                t.anota("Conversão Media3 falhou: ${e.javaClass.simpleName} ${e.message}; salvando o original")
-                return salvarNaGaleria(bruto, nome + if (fmp4) ".mp4" else ".ts",
-                    if (fmp4) "video/mp4" else "video/mp2t")
-            }
+            return if (ehFmp4(bruto)) salvarNaGaleria(bruto, "$nome.mp4", "video/mp4")
+            else salvarTs(bruto, "$nome.ts")
         }
 
         // Áudio separado: junta as duas faixas.
@@ -286,50 +300,6 @@ class BaixarService : Service() {
         } catch (e: Exception) {
             t.anota("Junção de áudio e vídeo falhou: ${e.javaClass.simpleName} ${e.message}")
             throw Aviso("Não consegui juntar o áudio com o vídeo. Toque em \"Copiar detalhes\" e me envie.")
-        }
-    }
-
-    /** Converte para MP4 com o Media3 Transformer (cópia direta das faixas quando possível). */
-    @OptIn(UnstableApi::class)
-    private fun converterMedia3(entrada: File, saida: File, t: Tarefa) {
-        val thread = HandlerThread("conversao").apply { start() }
-        val fim = CountDownLatch(1)
-        var erro: Exception? = null
-        var resultado: ExportResult? = null
-        var transformer: Transformer? = null
-        try {
-            Handler(thread.looper).post {
-                try {
-                    transformer = Transformer.Builder(this)
-                        .setLooper(thread.looper)
-                        .addListener(object : Transformer.Listener {
-                            override fun onCompleted(composition: Composition, r: ExportResult) {
-                                resultado = r; fim.countDown()
-                            }
-
-                            override fun onError(composition: Composition, r: ExportResult, e: ExportException) {
-                                erro = e; fim.countDown()
-                            }
-                        })
-                        .build()
-                    transformer?.start(MediaItem.fromUri(Uri.fromFile(entrada)), saida.path)
-                } catch (e: Exception) {
-                    erro = e; fim.countDown()
-                }
-            }
-            while (!fim.await(500, TimeUnit.MILLISECONDS)) {
-                if (t.id in cancelados) {
-                    Handler(thread.looper).post { runCatching { transformer?.cancel() } }
-                    throw Cancelado()
-                }
-            }
-            erro?.let { throw it }
-            val r = resultado
-            t.anota("Convertido (Media3): ${saida.length() / 1048576} MB · áudio " +
-                (r?.audioEncoderName ?: "copiado") + " · vídeo " + (r?.videoEncoderName ?: "copiado"))
-            if (!saida.exists() || saida.length() == 0L) throw IOException("arquivo vazio")
-        } finally {
-            thread.quitSafely()
         }
     }
 
@@ -506,10 +476,38 @@ class BaixarService : Service() {
         return Uri.fromFile(f) to tamanho
     }
 
+    /** .ts vai para Downloads/Meu Player (a galeria do Android não aceita esse formato). */
+    private fun salvarTs(arq: File, nome: String): Pair<Uri, Long> {
+        val tamanho = arq.length()
+        if (Build.VERSION.SDK_INT >= 29) {
+            val cv = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, nome)
+                put(MediaStore.Downloads.MIME_TYPE, "video/mp2t")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Meu Player")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+                ?: throw Aviso("Não consegui gravar o vídeo no celular.")
+            val out = contentResolver.openOutputStream(uri) ?: throw Aviso("Não consegui gravar o vídeo no celular.")
+            out.use { o -> arq.inputStream().use { it.copyTo(o) } }
+            cv.clear()
+            cv.put(MediaStore.Downloads.IS_PENDING, 0)
+            contentResolver.update(uri, cv, null, null)
+            return uri to tamanho
+        }
+        val dir = File(getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Meu Player").apply { mkdirs() }
+        val f = File(dir, nome)
+        arq.copyTo(f, overwrite = true)
+        return Uri.fromFile(f) to tamanho
+    }
+
     // ---------------------------------------------------------------- progresso / notificações
 
     private fun progresso(t: Tarefa, pct: Int) {
-        Downloads.alterar(this, t.id) { if (pct >= 0) it.progresso = pct }
+        Downloads.alterar(this, t.id) {
+            if (pct >= 0) it.progresso = pct
+            it.detalhes = t.log.toString()
+        }
         nm.notify(ID_PROGRESSO, notifProgresso(t.titulo, pct, 100))
     }
 

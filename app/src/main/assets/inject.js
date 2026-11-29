@@ -423,8 +423,39 @@
     $.barra.style.setProperty('--b', (d ? b / d * 100 : 0) + '%');
   }
 
+  /* ---------- reprodução em segundo plano (notificação) ---------- */
+
+  var ultimoRelato = 0;
+  function relatar(forcar) {
+    if (!video || !App || typeof App.estadoMidia !== 'function') return;
+    var agora = Date.now();
+    if (!forcar && agora - ultimoRelato < 5000) return;
+    ultimoRelato = agora;
+    try {
+      App.estadoMidia(JSON.stringify({
+        tocando: !video.paused && !video.ended,
+        pos: Math.round((video.currentTime || 0) * 1000),
+        dur: Math.round(dur() * 1000),
+        vel: video.playbackRate || 1,
+        titulo: $.titulo.textContent || document.title || 'Aula'
+      }));
+    } catch (e) {}
+  }
+
+  function comando(c, arg) {
+    if (!video) return;
+    if (c === 'play') { var p = video.play(); if (p && p.catch) p.catch(function () {}); }
+    else if (c === 'pause') video.pause();
+    else if (c === 'toggle') alternar();
+    else if (c === 'rew') pular(-10, false);
+    else if (c === 'ff') pular(10, false);
+    else if (c === 'seek') { video.currentTime = Math.max(0, (arg || 0) / 1000); }
+    relatar(true);
+  }
+
   function onEstado() {
     if (!video) return;
+    relatar(true);
     var parado = video.paused || video.ended;
     $.play.innerHTML = video.ended ? IC.repetir : (parado ? IC.play : IC.pausa);
     $.play.setAttribute('aria-label', parado ? 'Reproduzir' : 'Pausar');
@@ -453,15 +484,16 @@
   function ligar(v) {
     var h = {
       play: onEstado, pause: onEstado, ended: onEstado,
-      timeupdate: atualizarTempo, progress: atualizarTempo,
+      timeupdate: function () { atualizarTempo(); relatar(false); },
+      progress: atualizarTempo,
       durationchange: atualizarTempo,
       loadedmetadata: function () { atualizarTempo(); atualizarRes(); },
       waiting: function () { carregando(true); },
       seeking: function () { if (!video.paused) carregando(true); },
       playing: function () { carregando(false); },
       canplay: function () { carregando(false); },
-      seeked: function () { carregando(false); },
-      ratechange: atualizarVel,
+      seeked: function () { carregando(false); relatar(true); },
+      ratechange: function () { atualizarVel(); relatar(true); },
       resize: atualizarRes
     };
     Object.keys(h).forEach(function (k) {
@@ -544,7 +576,23 @@
     document.documentElement.style.overflow = overflowOrig;
     app('telaLigada', false);
     app('playerAberto', false);
+    try { if (App && App.estadoMidia) App.estadoMidia('{"fechado":true}'); } catch (e) {}
   }
+
+  // A página sempre se considera visível: assim o site não pausa a aula
+  // quando a tela apaga ou o app vai para segundo plano.
+  (function sempreVisivel() {
+    try {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: function () { return false; } });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: function () { return 'visible'; } });
+      Object.defineProperty(document, 'webkitHidden', { configurable: true, get: function () { return false; } });
+      ['visibilitychange', 'webkitvisibilitychange', 'pagehide', 'blur'].forEach(function (ev) {
+        window.addEventListener(ev, function (e) {
+          if (aberto) e.stopImmediatePropagation();
+        }, true);
+      });
+    } catch (e) {}
+  })();
 
   // Trava o zoom da página: com zoom a tela "anda" e sai do enquadramento.
   (function travarZoom() {
@@ -576,6 +624,7 @@
     abrir: abrir,
     fechar: fechar,
     qualidades: receberQualidades,
+    comando: comando,
     aberto: function () { return aberto; }
   };
 })();

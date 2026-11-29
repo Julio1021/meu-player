@@ -90,6 +90,20 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        /** Estado da aula (tocando, posição…) para a notificação de reprodução. */
+        @JavascriptInterface
+        fun estadoMidia(json: String) {
+            val o = runCatching { JSONObject(json) }.getOrNull() ?: return
+            Midia.estado = if (o.optBoolean("fechado")) null else Midia.Estado(
+                tocando = o.optBoolean("tocando"),
+                posicao = o.optLong("pos"),
+                duracao = o.optLong("dur"),
+                velocidade = o.optDouble("vel", 1.0).toFloat(),
+                titulo = o.optString("titulo", "Aula")
+            )
+            runOnUiThread { PlayerService.atualizar(this@MainActivity) }
+        }
+
         @JavascriptInterface
         fun qualidadeAtual(): Int = alvoAltura
 
@@ -399,6 +413,12 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         alvoAltura = getSharedPreferences("player", MODE_PRIVATE).getInt("qualidade", 0)
+        Midia.comando = { c, arg ->
+            runOnUiThread {
+                if (!isDestroyed) webView.evaluateJavascript(
+                    "window.__mp && window.__mp.comando(${JSONObject.quote(c)}, $arg)", null)
+            }
+        }
 
         webView = findViewById(R.id.webView)
         progress = findViewById(R.id.progress)
@@ -458,6 +478,10 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 url?.let { u -> runCatching { URL(u).let { origemPagina = "${it.protocol}://${it.host}" } } }
+                if (Midia.estado != null) {
+                    Midia.estado = null
+                    PlayerService.atualizar(this@MainActivity)
+                }
                 if (playerAberto) {
                     playerAberto = false
                     sairTelaCheia()
@@ -641,7 +665,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        webView.onPause()
+        // Com uma aula aberta, a WebView segue ativa (áudio com a tela desligada).
+        if (Midia.estado == null) webView.onPause()
         CookieManager.getInstance().flush()
     }
 
@@ -651,6 +676,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        Midia.comando = null
+        Midia.estado = null
+        PlayerService.atualizar(this)
         webView.apply {
             stopLoading()
             (parent as? ViewGroup)?.removeView(this)

@@ -345,9 +345,36 @@ class MainActivity : AppCompatActivity() {
         pedido.put("qualidade", v.rotulo())
     }
 
+    /** Pergunta o nome (já preenchido com o título da aula) e inicia o download. */
     private fun iniciarDownload(pedido: JSONObject) {
-        BaixarService.iniciar(this, pedido)
-        aviso("Download iniciado — acompanhe em Meus downloads")
+        val campo = android.widget.EditText(this).apply {
+            setText(pedido.optString("titulo", "videoaula"))
+            setSelectAllOnFocus(true)
+            isSingleLine = true
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        }
+        val margem = (20 * resources.displayMetrics.density).toInt()
+        val caixa = FrameLayout(this).apply {
+            setPadding(margem, margem / 2, margem, 0)
+            addView(campo)
+        }
+        val dialogo = AlertDialog.Builder(this)
+            .setTitle("Nome do download")
+            .setView(caixa)
+            .setPositiveButton("Baixar") { _, _ ->
+                val nome = BaixarService.nomeSeguro(campo.text.toString())
+                pedido.put("titulo", nome)
+                BaixarService.iniciar(this, pedido)
+                aviso("Download iniciado — acompanhe em Meus downloads")
+            }
+            .setNegativeButton("Cancelar", null)
+            .create()
+        campo.setOnEditorActionListener { _, _, _ ->
+            dialogo.getButton(AlertDialog.BUTTON_POSITIVE)?.performClick(); true
+        }
+        dialogo.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        dialogo.show()
+        campo.requestFocus()
     }
 
     private fun baixarComDownloadManager(

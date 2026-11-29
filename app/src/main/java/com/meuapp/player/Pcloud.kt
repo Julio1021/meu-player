@@ -161,6 +161,11 @@ object Pcloud {
         }
     }
 
+    /** Renomeia um arquivo no pCloud. Rodar fora da thread principal. */
+    fun renomear(ctx: Context, fileid: Long, nome: String) {
+        chamar(ctx, "renamefile", mapOf("fileid" to fileid.toString(), "toname" to nome))
+    }
+
     /** Link temporário para tocar o arquivo direto do pCloud. Rodar fora da thread principal. */
     fun link(ctx: Context, fileid: Long): String {
         val r = chamar(ctx, "getfilelink", mapOf("fileid" to fileid.toString()))

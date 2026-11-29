@@ -270,11 +270,66 @@ class DownloadsActivity : AppCompatActivity() {
             }
             acoes += "Ver detalhes técnicos" to { mostrarDetalhes(it) }
         }
+        if (it.status == Downloads.CONCLUIDO) acoes += "Renomear" to { renomear(it) }
         acoes += "Excluir" to { confirmarExcluir(it) }
         AlertDialog.Builder(this)
             .setTitle(it.titulo)
             .setItems(acoes.map { a -> a.first }.toTypedArray()) { _, i -> acoes[i].second() }
             .show()
+    }
+
+    private fun renomear(it: Downloads.Item) {
+        val campo = android.widget.EditText(this).apply {
+            setText(it.titulo)
+            setSelectAllOnFocus(true)
+            isSingleLine = true
+        }
+        val caixa = android.widget.FrameLayout(this).apply {
+            setPadding(dp(20), dp(10), dp(20), 0)
+            addView(campo)
+        }
+        val d = AlertDialog.Builder(this)
+            .setTitle("Renomear")
+            .setView(caixa)
+            .setPositiveButton("Salvar") { _, _ ->
+                val novo = BaixarService.nomeSeguro(campo.text.toString())
+                if (novo == it.titulo) return@setPositiveButton
+                Downloads.alterar(this, it.id) { x -> x.titulo = novo }
+                assinatura = ""
+                val ctx = applicationContext
+                Thread {
+                    // arquivo no celular (mantém a extensão)
+                    val uri = it.uri?.let { u -> Uri.parse(u) }
+                    var ext = ".ts"
+                    if (uri != null) runCatching {
+                        if (uri.scheme == "file") {
+                            val f = File(uri.path!!)
+                            ext = "." + f.extension
+                            val nf = File(f.parentFile, novo + ext)
+                            if (f.renameTo(nf)) Downloads.alterar(ctx, it.id) { x -> x.uri = Uri.fromFile(nf).toString() }
+                        } else {
+                            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                                ?.use { c -> if (c.moveToFirst()) c.getString(0)?.substringAfterLast('.', "")?.let { e -> if (e.isNotEmpty()) ext = ".$e" } }
+                            contentResolver.update(uri, android.content.ContentValues().apply {
+                                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, novo + ext)
+                            }, null, null)
+                        }
+                    }
+                    // cópia no pCloud
+                    val erroNuvem = if (it.nuvem == "ok" && it.nuvemId > 0)
+                        runCatching { Pcloud.renomear(ctx, it.nuvemId, novo + ext) }.exceptionOrNull() else null
+                    runOnUiThread {
+                        Toast.makeText(this,
+                            if (erroNuvem == null) "Renomeado" else "Renomeado no app; no pCloud falhou: ${erroNuvem.message}",
+                            Toast.LENGTH_SHORT).show()
+                    }
+                }.start()
+            }
+            .setNegativeButton("Cancelar", null)
+            .create()
+        d.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        d.show()
+        campo.requestFocus()
     }
 
     private fun abrirNuvem() {

@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.*
 import android.widget.FrameLayout
 import android.widget.ProgressBar
@@ -15,7 +16,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
 
@@ -30,24 +30,33 @@ class MainActivity : AppCompatActivity() {
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
     private val injectJs: String by lazy {
-        fun ler(nome: String) = assets.open(nome).bufferedReader().use { it.readText() }
-        val css = JSONObject.quote(ler("plyr.css"))
-        val plyr = ler("plyr.polyfilled.js")
-        val script = ler("inject.js")
-        """
-        (function () {
-          if (!document.getElementById('plyr-css')) {
-            var s = document.createElement('style');
-            s.id = 'plyr-css';
-            s.textContent = $css;
-            (document.head || document.documentElement).appendChild(s);
-          }
-          if (!window.Plyr) {
-            $plyr
-          }
-        })();
-        $script
-        """
+        assets.open("inject.js").bufferedReader().use { it.readText() }
+    }
+
+    /** true enquanto o player próprio (inject.js) estiver aberto em tela cheia */
+    private var playerAberto = false
+
+    /** Ponte chamada pelo inject.js (window.MeuPlayerApp). */
+    inner class Ponte {
+        @JavascriptInterface
+        fun playerAberto(aberto: Boolean) = runOnUiThread {
+            playerAberto = aberto
+            if (aberto) entrarTelaCheia() else sairTelaCheia()
+        }
+
+        @JavascriptInterface
+        fun girar(paisagem: Boolean) = runOnUiThread {
+            if (!playerAberto) return@runOnUiThread
+            requestedOrientation =
+                if (paisagem) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+
+        @JavascriptInterface
+        fun telaLigada(ligada: Boolean) = runOnUiThread {
+            if (ligada) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,7 +103,18 @@ class MainActivity : AppCompatActivity() {
             setAcceptThirdPartyCookies(webView, true)
         }
 
+        webView.addJavascriptInterface(Ponte(), "MeuPlayerApp")
+
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                if (playerAberto) {
+                    playerAberto = false
+                    sairTelaCheia()
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 view?.evaluateJavascript(injectJs, null)
@@ -168,6 +188,9 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 when {
                     customView != null -> chromeClient.onHideCustomView()
+                    playerAberto -> webView.evaluateJavascript(
+                        "window.__mp && window.__mp.fechar()", null
+                    )
                     webView.canGoBack() -> webView.goBack()
                     else -> {
                         isEnabled = false

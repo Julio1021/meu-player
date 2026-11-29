@@ -1,0 +1,45 @@
+name: Gerar APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+
+      - name: Instalar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Instalar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Baixar Plyr
+        run: |
+          mkdir -p app/src/main/assets
+          cd /tmp
+          npm pack plyr@3
+          tar -xzf plyr-*.tgz
+          cp package/dist/plyr.polyfilled.js "$GITHUB_WORKSPACE/app/src/main/assets/"
+          cp package/dist/plyr.css "$GITHUB_WORKSPACE/app/src/main/assets/"
+
+      - name: Compilar APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Enviar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: meu-player-apk
+          path: app/build/outputs/apk/debug/*.apk

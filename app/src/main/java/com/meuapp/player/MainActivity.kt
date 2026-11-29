@@ -69,7 +69,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun playerAberto(aberto: Boolean) = runOnUiThread {
             playerAberto = aberto
-            atualizarBotao()
+            atualizarBarra()
             if (aberto) entrarTelaCheia() else sairTelaCheia()
         }
 
@@ -141,6 +141,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        /** A página (ou uma área interna dela) rolou: mostra a barra de navegação. */
+        @JavascriptInterface
+        fun rolou() = runOnUiThread { if (!playerAberto && customView == null) barra.mostrar() }
+
         @JavascriptInterface
         fun abrirDownloads() = runOnUiThread { this@MainActivity.abrirDownloads() }
 
@@ -177,13 +181,13 @@ class MainActivity : AppCompatActivity() {
     private var conclusaoAgendada = false
     private val concluirInvestigacao = Runnable { concluirInvestigacao() }
 
-    private lateinit var botaoDownloads: ImageButton
+    private lateinit var barra: BarraNavegacao
 
-    private fun aviso(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    private fun aviso(msg: String) = Ui.aviso(this, msg)
 
     private fun cookies(url: String) = CookieManager.getInstance().getCookie(url)
 
-    private fun abrirDownloads() = startActivity(Intent(this, DownloadsActivity::class.java))
+    private fun abrirDownloads() = BarraNavegacao.ir(this, R.id.nav_downloads)
 
     private fun pedirNotificacoes() {
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -333,7 +337,7 @@ class MainActivity : AppCompatActivity() {
         principal.postDelayed(concluirInvestigacao, 90_000) // limite
         webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null)
         webView.reload()
-        AlertDialog.Builder(this)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Investigando o vídeo")
             .setMessage("A página foi recarregada.\n\nDê play na aula e deixe tocar. Em uns 15 segundos o relatório abre sozinho.")
             .setPositiveButton("Ok", null)
@@ -378,24 +382,6 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread { startActivity(Intent(this, InvestigacaoActivity::class.java)) }
             }.start()
         }
-    }
-
-    private fun menuBotao() {
-        AlertDialog.Builder(this)
-            .setItems(arrayOf(
-                "Meus downloads",
-                "Baixar o capítulo inteiro",
-                "Juntar os vídeos carregados nesta página",
-                "Investigar o vídeo desta página"
-            )) { _, i ->
-                when (i) {
-                    0 -> abrirDownloads()
-                    1 -> baixarCapitulo()
-                    2 -> escolherParaJuntar()
-                    else -> iniciarInvestigacao()
-                }
-            }
-            .show()
     }
 
     // ------------------------------------------------------------ capítulo inteiro
@@ -519,7 +505,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(p, p / 2, p, 0); textSize = 15f
             text = "Carregando as seções do capítulo…"
         }
-        val janela = AlertDialog.Builder(this)
+        val janela = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Capítulo inteiro")
             .setView(msg)
             .setNegativeButton("Parar") { _, _ -> webView.evaluateJavascript("window.__mpCap && (window.__mpCap.cancelar = true)", null) }
@@ -586,14 +572,15 @@ class MainActivity : AppCompatActivity() {
     private fun mostrarCapitulo(r: Capitulo.Resultado, siteCap: Int, pedidoBase: JSONObject) {
         val den = resources.displayMetrics.density
         fun dp(v: Int) = (v * den).toInt()
-        val corFundo = android.graphics.Color.parseColor("#121212")
-        val corCartao = android.graphics.Color.parseColor("#1E1E1E")
-        val corLinha = android.graphics.Color.parseColor("#2A2A2A")
-        val corTexto = android.graphics.Color.WHITE
-        val corSuave = android.graphics.Color.parseColor("#A0A0A0")
-        val corDestaque = android.graphics.Color.parseColor("#3EA6FF")
-        val corAlerta = android.graphics.Color.parseColor("#FFB74D")
-        val corOk = android.graphics.Color.parseColor("#81C784")
+        val corFundo = Ui.cor(this, R.color.mp_fundo)
+        val corCartao = Ui.cor(this, R.color.mp_superficie)
+        val corLinha = Ui.cor(this, R.color.mp_linha)
+        val corTexto = Ui.cor(this, R.color.mp_texto)
+        val corSuave = Ui.cor(this, R.color.mp_texto2)
+        val corDestaque = Ui.cor(this, R.color.mp_destaque)
+        val corAlerta = Ui.cor(this, R.color.mp_alerta)
+        val corOk = Ui.cor(this, R.color.mp_ok)
+        val corSobre = Ui.cor(this, R.color.mp_sobre_destaque)
         fun fundo(cor: Int, raio: Int, borda: Int = 0, corBorda: Int = 0) =
             android.graphics.drawable.GradientDrawable().apply {
                 setColor(cor); cornerRadius = dp(raio).toFloat()
@@ -622,7 +609,7 @@ class MainActivity : AppCompatActivity() {
             return num to resto
         }
 
-        val dlg = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar)
+        val dlg = android.app.Dialog(this, R.style.Theme_MeuPlayer)
         val raiz = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setBackgroundColor(corFundo)
@@ -640,6 +627,7 @@ class MainActivity : AppCompatActivity() {
         }
         topo.addView(ImageButton(this).apply {
             setImageResource(R.drawable.ic_fechar)
+            imageTintList = android.content.res.ColorStateList.valueOf(corTexto)
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
             contentDescription = "Fechar"
             setOnClickListener { dlg.dismiss() }
@@ -697,7 +685,7 @@ class MainActivity : AppCompatActivity() {
         var modoDiferente = "ampliar"
         val cartaoRes = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
-            background = fundo(corCartao, 14, 1, android.graphics.Color.parseColor("#5C4A2A"))
+            background = fundo(corCartao, 14, 1, corAlerta)
             setPadding(dp(16), dp(12), dp(16), dp(14))
             visibility = View.GONE
         }
@@ -717,8 +705,8 @@ class MainActivity : AppCompatActivity() {
             modoDiferente = k
             modos.forEachIndexed { i, (chave, _, ajuda) ->
                 val sel = chave == k
-                chipViews[i].setTextColor(if (sel) android.graphics.Color.BLACK else corTexto)
-                chipViews[i].background = if (sel) fundo(corAlerta, 18) else fundo(android.graphics.Color.TRANSPARENT, 18, 1, android.graphics.Color.parseColor("#555555"))
+                chipViews[i].setTextColor(if (sel) corSobre else corTexto)
+                chipViews[i].background = if (sel) fundo(corAlerta, 18) else fundo(android.graphics.Color.TRANSPARENT, 18, 1, corLinha)
                 if (sel) resAjuda.text = ajuda
             }
         }
@@ -776,7 +764,7 @@ class MainActivity : AppCompatActivity() {
                 bloco.addView(texto(if (num.isNotEmpty()) "$num · $nomeCurto" else nomeCurto, 14.5f, corTexto).apply {
                     maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
                 })
-                val selo = texto("", 11f, android.graphics.Color.BLACK, true).apply {
+                val selo = texto("", 11f, corSobre, true).apply {
                     background = fundo(corAlerta, 6); setPadding(dp(6), dp(1), dp(6), dp(1)); visibility = View.GONE
                 }
                 bloco.addView(selo, android.widget.LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
@@ -795,15 +783,15 @@ class MainActivity : AppCompatActivity() {
         // ---- rodapé
         val rodape = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.HORIZONTAL
-            setBackgroundColor(android.graphics.Color.parseColor("#181818"))
+            setBackgroundColor(corCartao)
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         val porSecao = texto("Um por seção", 15f, corTexto, true).apply {
             gravity = android.view.Gravity.CENTER
-            background = fundo(android.graphics.Color.TRANSPARENT, 24, 1, android.graphics.Color.parseColor("#555555"))
+            background = fundo(android.graphics.Color.TRANSPARENT, 24, 1, corLinha)
             setPadding(0, dp(13), 0, dp(13))
         }
-        val umArquivo = texto("Baixar em 1 arquivo", 15f, android.graphics.Color.BLACK, true).apply {
+        val umArquivo = texto("Baixar em 1 arquivo", 15f, corSobre, true).apply {
             gravity = android.view.Gravity.CENTER
             background = fundo(corDestaque, 24)
             setPadding(0, dp(13), 0, dp(13))
@@ -955,7 +943,7 @@ class MainActivity : AppCompatActivity() {
             val capitulo = totais.optInt("capitulo")
             val vids = Juntar.videosDaPagina(textos)
             if (vids.isEmpty()) {
-                AlertDialog.Builder(this)
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                     .setTitle("Nenhum vídeo encontrado")
                     .setMessage("O site ainda não carregou os vídeos desta página.")
                     .setPositiveButton("Carregar o resto") { _, _ -> carregarResto() }
@@ -984,7 +972,7 @@ class MainActivity : AppCompatActivity() {
                 kotlin.math.abs(seg - achado) <= maxOf(90, seg / 30) || achado > seg
             }
             if (falta) {
-                AlertDialog.Builder(this)
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                     .setTitle("Faltam vídeos")
                     .setMessage(conferencia.toString() + "\nO site ainda não carregou todos os vídeos. Toque em \"Carregar o resto\" — o app rola a página sozinho e reabre a lista (uns 30 s).")
                     .setPositiveButton("Carregar o resto") { _, _ -> carregarResto() }
@@ -1009,8 +997,8 @@ class MainActivity : AppCompatActivity() {
                 "${i + 1}. ${v.nome}  ·  ${Juntar.tempo(v.duracao)}" +
                     HlsCliente.tamanhoTexto(v.tamanho).let { if (it.isEmpty()) "" else " · $it" }
             }.toTypedArray()
-            if (conferencia.isNotBlank()) Toast.makeText(this, conferencia.trim(), Toast.LENGTH_LONG).show()
-            val d = AlertDialog.Builder(this)
+            if (conferencia.isNotBlank()) Ui.aviso(this, conferencia.trim())
+            val d = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle(titulo())
                 .setMultiChoiceItems(rotulos, marcados) { dlg, i, v ->
                     marcados[i] = v
@@ -1048,7 +1036,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         // Lê as qualidades disponíveis (e o .mp4 completo citado nos dados da aula) e deixa escolher.
-        aviso("Verificando as qualidades disponíveis…")
+        val carregando = janelaCarregando("Verificando as qualidades…", "Lendo as versões disponíveis desta aula")
         webView.evaluateJavascript("JSON.stringify((window.__mpTextos||[]).map(function(t){return t.texto;}))") { bruto ->
             val textos = runCatching {
                 val arr = JSONArray(JSONTokener(bruto).nextValue() as String)
@@ -1058,7 +1046,7 @@ class MainActivity : AppCompatActivity() {
                 val cliente = HlsCliente(pedido) {}
                 val qualidades = runCatching { cliente.analisar() }.getOrNull()
                 val mp4s = runCatching { cliente.mp4sAcessiveis(textos, qualidades.orEmpty()) }.getOrElse { emptyList() }
-                runOnUiThread { mostrarQualidades(pedido, qualidades, mp4s) }
+                runOnUiThread { carregando.dismiss(); mostrarQualidades(pedido, qualidades, mp4s) }
             }.start()
         }
     }
@@ -1096,13 +1084,31 @@ class MainActivity : AppCompatActivity() {
         val ordenadas = opcoes.sortedWith(
             compareByDescending<Opcao> { it.altura }.thenByDescending { it.original }.thenByDescending { it.taxa }
         )
-        AlertDialog.Builder(this)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Qualidade do download")
             .setItems(ordenadas.mapIndexed { i, o -> (if (i == 0) "★ " else "") + o.rotulo }.toTypedArray()) { _, i ->
                 ordenadas[i].aplicar(pedido)
                 iniciarDownload(pedido)
             }
             .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    /** Janela com indicador de progresso, no lugar dos avisos "Verificando…". */
+    private fun janelaCarregando(titulo: String, sub: String): androidx.appcompat.app.AlertDialog {
+        val corpo = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(Ui.dp(context, 24f), Ui.dp(context, 8f), Ui.dp(context, 24f), Ui.dp(context, 8f))
+        }
+        corpo.addView(Ui.texto(this, sub, 14f, R.color.mp_texto2))
+        corpo.addView(com.google.android.material.progressindicator.LinearProgressIndicator(this).apply {
+            isIndeterminate = true
+            trackCornerRadius = Ui.dp(context, 4f)
+        }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(this@MainActivity, 18f) })
+        return com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(titulo)
+            .setView(corpo)
+            .setCancelable(true)
             .show()
     }
 
@@ -1125,14 +1131,14 @@ class MainActivity : AppCompatActivity() {
             setPadding(margem, margem / 2, margem, 0)
             addView(campo)
         }
-        val construtor = AlertDialog.Builder(this)
+        val construtor = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Nome do download")
             .setView(caixa)
             .setPositiveButton("Baixar") { _, _ ->
                 val nome = BaixarService.nomeSeguro(campo.text.toString())
                 pedido.put("titulo", nome)
                 BaixarService.iniciar(this, pedido)
-                aviso("Download iniciado — acompanhe em Meus downloads")
+                Ui.aviso(this, "Download iniciado", "Ver") { abrirDownloads() }
             }
             .setNegativeButton("Cancelar", null)
         if (outras != null) construtor.setNeutralButton("Outra qualidade") { _, _ -> outras() }
@@ -1221,7 +1227,9 @@ class MainActivity : AppCompatActivity() {
         configurarBarras()
         configurarWebView()
         configurarVoltar()
-        configurarBotaoDownloads()
+        barra = BarraNavegacao(this, findViewById(R.id.root), R.id.nav_aulas, considerarBarrasDoSistema = false)
+        webView.setOnScrollChangeListener { _, _, _, _, _ -> if (!playerAberto && customView == null) barra.mostrar() }
+        intent?.let { tratarAcao(it) }
 
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState)
@@ -1365,7 +1373,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 )
                 webView.visibility = View.GONE
-                atualizarBotao()
+                atualizarBarra()
                 entrarTelaCheia()
             }
 
@@ -1375,7 +1383,7 @@ class MainActivity : AppCompatActivity() {
                 webView.visibility = View.VISIBLE
                 customViewCallback?.onCustomViewHidden()
                 customViewCallback = null
-                atualizarBotao()
+                atualizarBarra()
                 sairTelaCheia()
             }
         }
@@ -1400,58 +1408,69 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    /** Botão flutuante "Meus downloads": toque abre, arrastar muda de lugar. */
-    @SuppressLint("ClickableViewAccessibility")
-    private fun configurarBotaoDownloads() {
-        botaoDownloads = findViewById(R.id.botaoDownloads)
-        val prefs = getSharedPreferences("ui", MODE_PRIVATE)
-        botaoDownloads.post {
-            botaoDownloads.translationX = prefs.getFloat("botaoX", 0f)
-            botaoDownloads.translationY = prefs.getFloat("botaoY", 0f)
-        }
-        val slop = ViewConfiguration.get(this).scaledTouchSlop
-        var x0 = 0f; var y0 = 0f; var tx0 = 0f; var ty0 = 0f; var arrastou = false
-        var segurou = false
-        val segurar = Runnable { segurou = true; botaoDownloads.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); menuBotao() }
-        botaoDownloads.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    x0 = e.rawX; y0 = e.rawY; tx0 = v.translationX; ty0 = v.translationY; arrastou = false
-                    segurou = false
-                    principal.postDelayed(segurar, 550)
-                    v.alpha = 1f
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - x0
-                    val dy = e.rawY - y0
-                    if (arrastou || abs(dx) > slop || abs(dy) > slop) {
-                        if (!arrastou) principal.removeCallbacks(segurar)
-                        arrastou = true
-                        val pai = v.parent as View
-                        v.translationX = (tx0 + dx).coerceIn(-v.left.toFloat(), (pai.width - v.right).toFloat())
-                        v.translationY = (ty0 + dy).coerceIn(-v.top.toFloat(), (pai.height - v.bottom).toFloat())
-                    }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    principal.removeCallbacks(segurar)
-                    v.alpha = 0.85f
-                    if (segurou) {
-                        // já abriu o menu
-                    } else if (arrastou) {
-                        prefs.edit().putFloat("botaoX", v.translationX).putFloat("botaoY", v.translationY).apply()
-                    } else if (e.actionMasked == MotionEvent.ACTION_UP) {
-                        v.performClick()
-                    }
-                }
-            }
-            true
-        }
-        botaoDownloads.setOnClickListener { abrirDownloads() }
+    private fun atualizarBarra() {
+        if (!::barra.isInitialized) return
+        barra.bloqueada = playerAberto || customView != null
     }
 
-    private fun atualizarBotao() {
-        if (!::botaoDownloads.isInitialized) return
-        botaoDownloads.visibility = if (playerAberto || customView != null) View.GONE else View.VISIBLE
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        tratarAcao(intent)
+    }
+
+    /** Ações pedidas por outras telas (ex.: aba Baixar, Ajustes > Investigar). */
+    private fun tratarAcao(i: Intent) {
+        val acao = i.getStringExtra("acao") ?: return
+        i.removeExtra("acao")
+        principal.postDelayed({
+            when (acao) {
+                "baixar" -> acaoBaixar()
+                "investigar" -> iniciarInvestigacao()
+            }
+        }, 300)
+    }
+
+    /** Aba "Baixar": painel com as formas de baixar os vídeos desta página. */
+    fun acaoBaixar() {
+        val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val corpo = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(Ui.dp(context, 8f), Ui.dp(context, 4f), Ui.dp(context, 8f), Ui.dp(context, 24f))
+        }
+        corpo.addView(Ui.texto(this, "Baixar", 20f, R.color.mp_texto, true).apply {
+            setPadding(Ui.dp(context, 16f), Ui.dp(context, 4f), 0, Ui.dp(context, 2f))
+        })
+        corpo.addView(Ui.texto(this, "Os vídeos são baixados no arquivo original, sem perda de qualidade.", 13f, R.color.mp_texto2).apply {
+            setPadding(Ui.dp(context, 16f), 0, Ui.dp(context, 16f), Ui.dp(context, 12f))
+        })
+        fun opcao(icone: Int, titulo: String, sub: String, acao: () -> Unit) {
+            val linha = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(Ui.dp(context, 16f), Ui.dp(context, 12f), Ui.dp(context, 16f), Ui.dp(context, 12f))
+                background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+                setOnClickListener { folha.dismiss(); acao() }
+            }
+            val ic = android.widget.ImageView(this).apply {
+                setImageResource(icone)
+                imageTintList = android.content.res.ColorStateList.valueOf(Ui.cor(context, R.color.mp_destaque))
+                background = Ui.fundo(Ui.cor(context, R.color.mp_destaque_suave), Ui.dp(context, 14f).toFloat())
+                setPadding(Ui.dp(context, 10f), Ui.dp(context, 10f), Ui.dp(context, 10f), Ui.dp(context, 10f))
+            }
+            linha.addView(ic, android.widget.LinearLayout.LayoutParams(Ui.dp(this, 44f), Ui.dp(this, 44f)))
+            val textos = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+            textos.addView(Ui.texto(this, titulo, 16f, R.color.mp_texto, true))
+            textos.addView(Ui.texto(this, sub, 13f, R.color.mp_texto2))
+            linha.addView(textos, android.widget.LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = Ui.dp(this@MainActivity, 14f) })
+            corpo.addView(linha)
+        }
+        opcao(R.drawable.ms_biblioteca, "Capítulo inteiro", "Carrega todas as seções do capítulo e junta os vídeos") { baixarCapitulo() }
+        opcao(R.drawable.ms_baixar, "Vídeos já carregados", "Só o que está aberto nesta página agora") { escolherParaJuntar() }
+        opcao(R.drawable.ms_video, "Vídeo que está tocando", "Abra o vídeo e toque no botão de download do player") {
+            aviso("Dê play no vídeo e toque no ícone de download no topo do player")
+        }
+        folha.setContentView(corpo)
+        folha.show()
     }
 
     private fun entrarTelaCheia() {
@@ -1484,6 +1503,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         webView.onResume()
+        if (::barra.isInitialized && !playerAberto) barra.aoVoltar()
     }
 
     override fun onDestroy() {

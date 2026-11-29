@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/nav_aulas" android:icon="@drawable/ms_aulas" android:title="Aulas" />
+    <item android:id="@+id/nav_baixar" android:icon="@drawable/ms_baixar" android:title="Baixar" />
+    <item android:id="@+id/nav_downloads" android:icon="@drawable/ms_biblioteca" android:title="Downloads" />
+    <item android:id="@+id/nav_ajustes" android:icon="@drawable/ms_ajustes" android:title="Ajustes" />
+</menu>

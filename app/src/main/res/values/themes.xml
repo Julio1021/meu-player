@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MeuPlayer" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/mp_destaque</item>
+        <item name="colorOnPrimary">@color/mp_sobre_destaque</item>
+        <item name="colorSecondary">@color/mp_destaque</item>
+        <item name="colorSecondaryContainer">@color/mp_destaque_suave</item>
+        <item name="colorOnSecondaryContainer">@color/mp_destaque</item>
+        <item name="colorSurface">@color/mp_superficie</item>
+        <item name="colorOnSurface">@color/mp_texto</item>
+        <item name="colorOnSurfaceVariant">@color/mp_texto2</item>
+        <item name="colorSurfaceContainer">@color/mp_superficie</item>
+        <item name="colorSurfaceContainerHigh">@color/mp_superficie2</item>
+        <item name="colorSurfaceContainerHighest">@color/mp_superficie2</item>
+        <item name="colorOutline">@color/mp_linha</item>
+        <item name="colorOutlineVariant">@color/mp_linha</item>
+        <item name="android:colorBackground">@color/mp_fundo</item>
+        <item name="android:windowBackground">@color/mp_fundo</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">@bool/barras_claras</item>
+        <item name="android:windowLightNavigationBar">@bool/barras_claras</item>
+    </style>
+
+    <!-- Telas de vídeo: sempre escuras -->
+    <style name="Theme.MeuPlayer.Video" parent="Theme.MeuPlayer">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

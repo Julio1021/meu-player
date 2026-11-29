@@ -594,6 +594,20 @@
     } catch (e) {}
   })();
 
+  // Avisa o app quando a página (ou uma área interna dela) rola: mostra a barra de navegação.
+  (function avisarRolagem() {
+    var ultimo = 0;
+    function rolou() {
+      var agora = Date.now();
+      if (aberto || agora - ultimo < 350) return;
+      ultimo = agora;
+      app('rolou');
+    }
+    window.addEventListener('scroll', rolou, { passive: true, capture: true });
+    document.addEventListener('scroll', rolou, { passive: true, capture: true });
+    window.addEventListener('wheel', rolou, { passive: true });
+  })();
+
   // Trava o zoom da página: com zoom a tela "anda" e sai do enquadramento.
   (function travarZoom() {
     try {

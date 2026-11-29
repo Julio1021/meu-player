@@ -189,7 +189,7 @@ class InvestigacaoActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val raiz = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#101010"))
+            setBackgroundColor(Ui.cor(this@InvestigacaoActivity, R.color.mp_fundo))
         }
         ViewCompat.setOnApplyWindowInsetsListener(raiz) { v, ins ->
             val b = ins.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -199,17 +199,18 @@ class InvestigacaoActivity : AppCompatActivity() {
         val topo = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#161616"))
+            setBackgroundColor(Ui.cor(this@InvestigacaoActivity, R.color.mp_superficie))
             setPadding(dp(4), dp(4), dp(12), dp(4))
         }
         topo.addView(ImageButton(this).apply {
             setImageResource(R.drawable.ic_voltar)
+            imageTintList = android.content.res.ColorStateList.valueOf(Ui.cor(this@InvestigacaoActivity, R.color.mp_texto))
             setBackgroundColor(Color.TRANSPARENT)
             setOnClickListener { finish() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         topo.addView(TextView(this).apply {
             text = "Investigação do vídeo"
-            setTextColor(Color.WHITE)
+            setTextColor(Ui.cor(this@InvestigacaoActivity, R.color.mp_texto))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -232,7 +233,7 @@ class InvestigacaoActivity : AppCompatActivity() {
                 text = "Baixar MP4 completo · ${if (t.altura > 0) "${t.altura}p · " else ""}${HlsCliente.tamanhoTexto(t.tamanho)}"
                 isAllCaps = false
                 setTextColor(Color.WHITE)
-                background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.parseColor("#1E88E5")) }
+                background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(Ui.cor(this@InvestigacaoActivity, R.color.mp_destaque)) }
                 setOnClickListener {
                     val p = Investigacao.pedido ?: return@setOnClickListener
                     val ped = JSONObject(p.toString()).put("src", t.url).put("qualidade", "${t.altura}p MP4")
@@ -244,7 +245,7 @@ class InvestigacaoActivity : AppCompatActivity() {
         }
         corpo.addView(TextView(this).apply {
             text = Investigacao.relatorio
-            setTextColor(Color.parseColor("#E0E0E0"))
+            setTextColor(Ui.cor(this@InvestigacaoActivity, R.color.mp_texto))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.MONOSPACE
             setTextIsSelectable(true)

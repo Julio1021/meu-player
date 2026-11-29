@@ -411,7 +411,9 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState)
         } else {
-            webView.loadUrl(URL_INICIAL)
+            // Reabre na última página visitada.
+            val ultima = getSharedPreferences("ui", MODE_PRIVATE).getString("ultimaPagina", null)
+            webView.loadUrl(ultima ?: URL_INICIAL)
         }
     }
 
@@ -469,6 +471,14 @@ class MainActivity : AppCompatActivity() {
                 if (request == null) return null
                 runCatching { registrarRequisicao(request) }
                 return runCatching { aplicarQualidade(request) }.getOrNull()
+            }
+
+            // Chamado também na navegação interna do site (sem recarregar a página).
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                if (url != null && (url.startsWith("https://") || url.startsWith("http://"))) {
+                    getSharedPreferences("ui", MODE_PRIVATE).edit().putString("ultimaPagina", url).apply()
+                }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {

@@ -20,7 +20,7 @@ import org.json.JSONObject
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        private const val URL_INICIAL = "https://SEU-SITE-AQUI"
+        private const val URL_INICIAL = "https://cj.estrategia.com"
     }
 
     private lateinit var webView: WebView

@@ -172,6 +172,7 @@ class BaixarService : Service() {
                 it.uri = uri.toString(); it.tamanho = tamanho
                 it.erro = null; it.detalhes = t.log.toString()
             }
+            runCatching { Miniaturas.gerarAgora(this, t.id, uri) }
             notifFim(t, "Download concluído — toque para assistir", true)
             if (Pcloud.conectado(this) && Pcloud.auto(this)) {
                 Downloads.alterar(this, t.id) { it.nuvem = "enviando"; it.nuvemProgresso = 0 }

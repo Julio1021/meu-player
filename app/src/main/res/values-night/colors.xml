@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tema escuro -->
+    <color name="mp_fundo">#0E1014</color>
+    <color name="mp_superficie">#171A20</color>
+    <color name="mp_superficie2">#1F232B</color>
+    <color name="mp_linha">#2A2F39</color>
+    <color name="mp_texto">#F1F3F7</color>
+    <color name="mp_texto2">#98A1B0</color>
+    <color name="mp_destaque">#5AA2FF</color>
+    <color name="mp_destaque_suave">#265AA2FF</color>
+    <color name="mp_sobre_destaque">#04101F</color>
+    <color name="mp_alerta">#FFB454</color>
+    <color name="mp_alerta_suave">#26FFB454</color>
+    <color name="mp_ok">#5BD08A</color>
+    <color name="mp_ok_suave">#265BD08A</color>
+    <color name="mp_erro">#FF7468</color>
+    <color name="mp_erro_suave">#26FF7468</color>
+    <color name="mp_nav">#F0171A20</color>
+    <color name="mp_miniatura">#232832</color>
+</resources>

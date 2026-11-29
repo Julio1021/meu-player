@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,33 +13,48 @@ import android.os.Looper
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
+import com.google.android.material.progressindicator.CircularProgressIndicator
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** Lista dos vídeos baixados, com andamento, falhas (com detalhes) e reprodução offline. */
+/** Biblioteca de aulas baixadas: miniaturas, onde parou, filtros e status do pCloud. */
 class DownloadsActivity : AppCompatActivity() {
 
-    private lateinit var lista: LinearLayout
-    private lateinit var botaoNuvem: TextView
+    private lateinit var lista: RecyclerView
+    private val adaptador = Adaptador()
+    private lateinit var resumo: TextView
+    private lateinit var chipNuvem: TextView
+    private lateinit var vazio: View
+    private lateinit var barra: BarraNavegacao
+    private val chips = HashMap<String, Chip>()
+    private var filtro = "todos"
+
     private val loginPcloud = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) { r -> if (r.resultCode == RESULT_OK) configurarNuvem(primeiraVez = true) }
+
     private val handler = Handler(Looper.getMainLooper())
     private var assinatura = ""
     private val atualizar = object : Runnable {
@@ -50,66 +64,124 @@ class DownloadsActivity : AppCompatActivity() {
         }
     }
 
-    private fun dp(v: Int) = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics
-    ).toInt()
+    private fun dp(v: Int) = Ui.dp(this, v.toFloat())
+    private fun cor(id: Int) = Ui.cor(this, id)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.parseColor("#161616")
+        val raiz = FrameLayout(this).apply { setBackgroundColor(cor(R.color.mp_fundo)) }
+        val conteudo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        Ui.margensDoSistema(conteudo, topo = true, baixo = false)
 
-        val raiz = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#101010"))
-        }
-        ViewCompat.setOnApplyWindowInsetsListener(raiz) { v, ins ->
-            val b = ins.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(b.left, b.top, b.right, b.bottom)
-            ins
-        }
-
-        val topo = LinearLayout(this).apply {
+        // ---- cabeçalho
+        val cab = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor("#161616"))
-            setPadding(dp(4), dp(4), dp(16), dp(4))
+            setPadding(dp(20), dp(18), dp(16), dp(6))
         }
-        topo.addView(ImageButton(this).apply {
-            setImageResource(R.drawable.ic_voltar)
-            setBackgroundColor(Color.TRANSPARENT)
-            contentDescription = "Voltar"
-            setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        topo.addView(TextView(this).apply {
-            text = "Meus downloads"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(8), 0, 0, 0)
-        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        botaoNuvem = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(18).toFloat()
-                setColor(Color.parseColor("#2A2A2A"))
-            }
-            setOnClickListener { abrirNuvem() }
+        val titulos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titulos.addView(Ui.texto(this, "Downloads", 28f, R.color.mp_texto, true))
+        resumo = Ui.texto(this, "", 13.5f, R.color.mp_texto2)
+        titulos.addView(resumo)
+        cab.addView(titulos, LinearLayout.LayoutParams(0, -2, 1f))
+        chipNuvem = Ui.texto(this, "", 13f, R.color.mp_texto, true).apply {
+            compoundDrawablePadding = dp(6)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(8), dp(14), dp(8))
+            background = Ui.fundo(cor(R.color.mp_superficie2), dp(20).toFloat())
+            setOnClickListener { BarraNavegacao.ir(this@DownloadsActivity, R.id.nav_ajustes) }
         }
-        topo.addView(botaoNuvem)
-        raiz.addView(topo, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        cab.addView(chipNuvem)
+        conteudo.addView(cab)
 
-        lista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        raiz.addView(ScrollView(this).apply { addView(lista) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        // ---- filtros
+        val grupo = ChipGroup(this).apply {
+            isSingleSelection = true
+            isSelectionRequired = true
+            setPadding(dp(16), 0, dp(16), 0)
+            chipSpacingHorizontal = dp(8)
+        }
+        listOf("todos" to "Todos", "celular" to "No celular", "nuvem" to "No pCloud", "baixando" to "Baixando").forEach { (k, rot) ->
+            val c = Chip(this).apply {
+                text = rot
+                isCheckable = true
+                isCheckedIconVisible = false
+                isChecked = k == filtro
+                chipCornerRadius = dp(18).toFloat()
+                chipBackgroundColor = android.content.res.ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(cor(R.color.mp_destaque_suave), cor(R.color.mp_superficie))
+                )
+                setTextColor(android.content.res.ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(cor(R.color.mp_destaque), cor(R.color.mp_texto2))
+                ))
+                chipStrokeWidth = dp(1).toFloat()
+                chipStrokeColor = android.content.res.ColorStateList.valueOf(cor(R.color.mp_linha))
+                setOnCheckedChangeListener { _, marcado -> if (marcado) { filtro = k; assinatura = ""; montar() } }
+            }
+            chips[k] = c
+            grupo.addView(c)
+        }
+        conteudo.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(grupo)
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+
+        // ---- lista
+        lista = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@DownloadsActivity)
+            adapter = adaptador
+            clipToPadding = false
+            setPadding(0, dp(4), 0, dp(120))
+            itemAnimator = null
+            addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) { if (dy != 0) barra.mostrar() }
+            })
+        }
+        val area = FrameLayout(this)
+        area.addView(lista, FrameLayout.LayoutParams(-1, -1))
+        vazio = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(40), 0, dp(40), dp(80))
+            addView(ImageView(this@DownloadsActivity).apply {
+                setImageResource(R.drawable.ms_biblioteca)
+                imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_texto2))
+                alpha = 0.6f
+            }, LinearLayout.LayoutParams(dp(56), dp(56)))
+            addView(Ui.texto(this@DownloadsActivity, "Nada por aqui", 18f, R.color.mp_texto, true).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4))
+            })
+            addView(Ui.texto(this@DownloadsActivity, "Abra uma aula e use a aba Baixar, ou o botão de download no player.",
+                14f, R.color.mp_texto2).apply { gravity = Gravity.CENTER })
+            visibility = View.GONE
+        }
+        area.addView(vazio, FrameLayout.LayoutParams(-1, -1))
+        conteudo.addView(area, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        raiz.addView(conteudo, FrameLayout.LayoutParams(-1, -1))
+        barra = BarraNavegacao(this, raiz, R.id.nav_downloads)
         setContentView(raiz)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        // lista curta (sem rolagem): um toque mostra a barra
+        if (ev.actionMasked == MotionEvent.ACTION_UP && ::lista.isInitialized &&
+            !lista.canScrollVertically(1) && !lista.canScrollVertically(-1)) barra.mostrar()
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onResume() {
         super.onResume()
-        botaoNuvem.text = if (Pcloud.conectado(this)) "☁ pCloud ✓" else "☁ pCloud"
         assinatura = ""
+        barra.aoVoltar()
+        val conectado = Pcloud.conectado(this)
+        chipNuvem.text = if (conectado) "pCloud" else "Conectar pCloud"
+        chipNuvem.setCompoundDrawablesRelativeWithIntrinsicBounds(getDrawable(R.drawable.ms_nuvem)?.apply {
+            setTint(cor(if (conectado) R.color.mp_ok else R.color.mp_texto2))
+            setBounds(0, 0, dp(18), dp(18))
+        }, null, null, null)
         handler.post(atualizar)
     }
 
@@ -118,112 +190,223 @@ class DownloadsActivity : AppCompatActivity() {
         handler.removeCallbacks(atualizar)
     }
 
+    // ------------------------------------------------------------ dados
+
+    private sealed class Linha {
+        class Cabecalho(val texto: String) : Linha()
+        class Aula(val item: Downloads.Item) : Linha()
+    }
+
+    private fun passa(it: Downloads.Item) = when (filtro) {
+        "celular" -> it.status == Downloads.CONCLUIDO && it.uri != null
+        "nuvem" -> it.nuvem == "ok"
+        "baixando" -> it.status == Downloads.BAIXANDO && !it.interrompido() || it.nuvem == "enviando" && !it.nuvemParada()
+        else -> true
+    }
+
+    private fun periodo(t: Long): String {
+        val c = Calendar.getInstance()
+        fun inicioDia(dias: Int) = Calendar.getInstance().apply {
+            add(Calendar.DAY_OF_YEAR, -dias); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        c.timeInMillis = t
+        return when {
+            t >= inicioDia(0) -> "Hoje"
+            t >= inicioDia(1) -> "Ontem"
+            t >= inicioDia(7) -> "Últimos 7 dias"
+            t >= inicioDia(30) -> "Últimos 30 dias"
+            else -> "Mais antigos"
+        }
+    }
+
     private fun montar() {
-        val itens = Downloads.lista(this)
-        // Só redesenha se algo mudou (evita piscar).
-        val nova = itens.joinToString {
-            "${it.id}${it.status}${it.progresso}${it.interrompido()}${it.nuvem}${it.nuvemProgresso}${it.nuvemParada()}${it.uri}${it.observacao}"
+        val todos = Downloads.lista(this)
+        val itens = todos.filter(::passa)
+        val nova = filtro + itens.joinToString {
+            "${it.id}${it.status}${it.progresso}${it.interrompido()}${it.nuvem}${it.nuvemProgresso}${it.nuvemParada()}" +
+                "${it.uri}${it.observacao}${it.titulo}${it.posicao / 5000}${it.duracaoMs}"
         }
         if (nova == assinatura) return
         assinatura = nova
-        lista.removeAllViews()
 
-        if (itens.isEmpty()) {
-            lista.addView(TextView(this).apply {
-                text = "Nenhum download ainda.\n\nAbra uma aula, dê play e toque no botão de download (seta para baixo) no topo do player."
-                setTextColor(Color.parseColor("#9E9E9E"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                gravity = Gravity.CENTER
-                setPadding(dp(32), dp(80), dp(32), dp(32))
-            })
-            return
+        val noCel = todos.filter { it.status == Downloads.CONCLUIDO && it.uri != null }
+        resumo.text = if (todos.isEmpty()) "Suas aulas para assistir sem internet"
+            else "${todos.size} ${if (todos.size == 1) "aula" else "aulas"} · ${tamanho(noCel.sumOf { it.tamanho })} no celular"
+        val contagem = mapOf(
+            "todos" to todos.size,
+            "celular" to noCel.size,
+            "nuvem" to todos.count { it.nuvem == "ok" },
+            "baixando" to todos.count { it.status == Downloads.BAIXANDO && !it.interrompido() || it.nuvem == "enviando" && !it.nuvemParada() }
+        )
+        val rotulos = mapOf("todos" to "Todos", "celular" to "No celular", "nuvem" to "No pCloud", "baixando" to "Baixando")
+        chips.forEach { (k, c) -> c.text = rotulos[k] + (contagem[k]?.takeIf { it > 0 }?.let { "  $it" } ?: "") }
+
+        val linhas = mutableListOf<Linha>()
+        var ultimo = ""
+        itens.forEach {
+            val p = periodo(it.criado)
+            if (p != ultimo) { linhas += Linha.Cabecalho(p); ultimo = p }
+            linhas += Linha.Aula(it)
         }
-        itens.forEach { lista.addView(linha(it)) }
+        adaptador.linhas = linhas
+        adaptador.notifyDataSetChanged()
+        vazio.visibility = if (itens.isEmpty()) View.VISIBLE else View.GONE
+        (vazio as LinearLayout).getChildAt(1)?.let { (it as TextView).text = if (todos.isEmpty()) "Nada por aqui" else "Nenhuma aula neste filtro" }
     }
 
-    private fun linha(it: Downloads.Item): View {
-        val caixa = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            isClickable = true
-            background = GradientDrawable().apply { setColor(Color.parseColor("#101010")) }
-            foreground = obterRipple()
-        }
-        caixa.addView(TextView(this).apply {
-            text = it.titulo
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-        })
-        val (txt, cor) = when {
-            it.status == Downloads.CONCLUIDO ->
-                "Concluído · " + (qualidade(it)?.let { q -> "$q · " } ?: "") +
-                    "${tamanho(it.tamanho)} · ${data(it.criado)}" to "#81C784"
-            it.status == Downloads.FALHOU ->
-                "Falhou — toque para ver o motivo" to "#E57373"
-            it.interrompido() ->
-                "Interrompido — toque para tentar de novo" to "#FFB74D"
-            else -> (if (it.progresso > 0) "Baixando… ${it.progresso}%" else "Preparando…") to "#64B5F6"
-        }
-        caixa.addView(TextView(this).apply {
-            text = txt
-            setTextColor(Color.parseColor(cor))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(0, dp(4), 0, 0)
-        })
-        if (it.status == Downloads.BAIXANDO && !it.interrompido()) {
-            caixa.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 100
-                progress = it.progresso
-                isIndeterminate = it.progresso <= 0
-            }, LinearLayout.LayoutParams(MATCH_PARENT, dp(10)).apply { topMargin = dp(8) })
-        }
-        it.observacao?.let { obs ->
-            caixa.addView(TextView(this).apply {
-                text = obs
-                setTextColor(Color.parseColor("#FFB74D"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(0, dp(3), 0, 0)
-            })
-        }
-        val (nuvemTxt, nuvemCor) = when {
-            it.nuvem == "ok" -> (if (it.uri == null) "☁ Só no pCloud (toca pela internet)" else "☁ Salvo no pCloud") to "#81D4FA"
-            it.nuvemParada() -> "☁ Envio interrompido — segure para tentar de novo" to "#FFB74D"
-            it.nuvem == "enviando" -> "☁ Enviando para o pCloud… ${it.nuvemProgresso}%" to "#81D4FA"
-            it.nuvem == "falhou" -> "☁ Falha no envio: ${it.nuvemErro ?: ""}" to "#E57373"
-            else -> null to null
-        }
-        if (nuvemTxt != null) {
-            caixa.addView(TextView(this).apply {
-                text = nuvemTxt
-                setTextColor(Color.parseColor(nuvemCor))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(0, dp(3), 0, 0)
-            })
-        }
-        if (it.status == Downloads.CONCLUIDO && it.posicao > 5000) {
-            caixa.addView(TextView(this).apply {
-                text = "Parou em ${tempo(it.posicao)}"
-                setTextColor(Color.parseColor("#9E9E9E"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            })
-        }
+    // ------------------------------------------------------------ lista
 
-        val id = it.id
-        caixa.setOnClickListener { aoTocar(id) }
-        caixa.setOnLongClickListener { opcoes(id); true }
+    private inner class Adaptador : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        var linhas: List<Linha> = emptyList()
+        override fun getItemCount() = linhas.size
+        override fun getItemViewType(position: Int) = if (linhas[position] is Linha.Cabecalho) 0 else 1
 
-        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        wrap.addView(caixa)
-        wrap.addView(View(this).apply { setBackgroundColor(Color.parseColor("#262626")) },
-            LinearLayout.LayoutParams(MATCH_PARENT, 1))
-        return wrap
+        override fun onCreateViewHolder(parent: ViewGroup, tipo: Int): RecyclerView.ViewHolder =
+            if (tipo == 0) object : RecyclerView.ViewHolder(Ui.rotulo(this@DownloadsActivity, "").apply {
+                setPadding(dp(22), dp(16), dp(22), dp(6))
+                layoutParams = RecyclerView.LayoutParams(-1, -2)
+            }) {} else CartaoAula(parent)
+
+        override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
+            when (val l = linhas[pos]) {
+                is Linha.Cabecalho -> (h.itemView as TextView).text = l.texto.uppercase()
+                is Linha.Aula -> (h as CartaoAula).ligar(l.item)
+            }
+        }
     }
 
-    private fun obterRipple() = TypedValue().let {
-        theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true)
-        getDrawable(it.resourceId)
+    private inner class CartaoAula(parent: ViewGroup) : RecyclerView.ViewHolder(LinearLayout(parent.context)) {
+        val card = itemView as LinearLayout
+        val img = ImageView(this@DownloadsActivity).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        val semImagem = ImageView(this@DownloadsActivity).apply {
+            setImageResource(R.drawable.ms_video)
+            imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_texto2))
+            alpha = 0.55f
+        }
+        val duracao = TextView(this@DownloadsActivity).apply {
+            setTextColor(Color.WHITE); textSize = 11f; setTypeface(typeface, Typeface.BOLD)
+            background = Ui.fundo(Color.parseColor("#B3000000"), dp(6).toFloat())
+            setPadding(dp(5), dp(1), dp(5), dp(1))
+        }
+        val visto = LinearProgressIndicator(this@DownloadsActivity).apply {
+            max = 1000
+            trackThickness = dp(3)
+            setIndicatorColor(cor(R.color.mp_destaque))
+            trackColor = Color.parseColor("#59000000")
+        }
+        val veu = View(this@DownloadsActivity).apply { setBackgroundColor(Color.parseColor("#99000000")) }
+        val girando = CircularProgressIndicator(this@DownloadsActivity).apply {
+            max = 100
+            indicatorSize = dp(34)
+            trackThickness = dp(3)
+            setIndicatorColor(Color.WHITE)
+            trackColor = Color.parseColor("#40FFFFFF")
+        }
+        val pct = TextView(this@DownloadsActivity).apply { setTextColor(Color.WHITE); textSize = 10f; setTypeface(typeface, Typeface.BOLD) }
+        val titulo = Ui.texto(this@DownloadsActivity, "", 15f, R.color.mp_texto, true).apply {
+            maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+        }
+        val meta = Ui.texto(this@DownloadsActivity, "", 12.5f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        val selos = LinearLayout(this@DownloadsActivity).apply { orientation = LinearLayout.HORIZONTAL }
+        val obs = Ui.texto(this@DownloadsActivity, "", 12f, R.color.mp_alerta).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
+        val mais = ImageButton(this@DownloadsActivity).apply {
+            setImageResource(R.drawable.ms_mais)
+            imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_texto2))
+            background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
+            contentDescription = "Opções"
+        }
+        var id = ""
+
+        init {
+            card.orientation = LinearLayout.HORIZONTAL
+            card.gravity = Gravity.CENTER_VERTICAL
+            card.background = Ui.cartao(this@DownloadsActivity, 18f)
+            card.setPadding(dp(10), dp(10), dp(4), dp(10))
+            card.isClickable = true
+            card.foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+            card.layoutParams = RecyclerView.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(5), dp(16), dp(5)) }
+
+            val mini = FrameLayout(this@DownloadsActivity).apply {
+                background = Ui.fundo(cor(R.color.mp_miniatura), dp(12).toFloat())
+                outlineProvider = ViewOutlineProvider.BACKGROUND
+                clipToOutline = true
+            }
+            mini.addView(img, FrameLayout.LayoutParams(-1, -1))
+            mini.addView(semImagem, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
+            mini.addView(veu, FrameLayout.LayoutParams(-1, -1))
+            mini.addView(girando, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            mini.addView(pct, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            mini.addView(duracao, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(6), dp(7)) })
+            mini.addView(visto, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+            card.addView(mini, LinearLayout.LayoutParams(dp(128), dp(72)))
+
+            val info = LinearLayout(this@DownloadsActivity).apply { orientation = LinearLayout.VERTICAL }
+            info.addView(titulo)
+            info.addView(meta, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
+            info.addView(selos, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+            info.addView(obs, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+            card.addView(info, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12) })
+            card.addView(mais, LinearLayout.LayoutParams(dp(40), dp(40)))
+
+            card.setOnClickListener { aoTocar(id) }
+            card.setOnLongClickListener { opcoes(id); true }
+            mais.setOnClickListener { opcoes(id) }
+        }
+
+        fun ligar(it: Downloads.Item) {
+            id = it.id
+            titulo.text = it.titulo
+
+            val bmp = Miniaturas.obter(this@DownloadsActivity, it.id)
+            img.setImageBitmap(bmp)
+            semImagem.visibility = if (bmp == null) View.VISIBLE else View.GONE
+            if (bmp == null && it.status == Downloads.CONCLUIDO && it.uri != null)
+                Miniaturas.gerar(this@DownloadsActivity, it) { runOnUiThread { assinatura = "" } }
+
+            duracao.text = if (it.duracaoMs > 0) tempo(it.duracaoMs) else ""
+            duracao.visibility = if (it.duracaoMs > 0 && it.status == Downloads.CONCLUIDO) View.VISIBLE else View.GONE
+            val fracao = if (it.duracaoMs > 0) (it.posicao * 1000 / it.duracaoMs).toInt().coerceIn(0, 1000) else 0
+            visto.visibility = if (fracao > 10 && it.status == Downloads.CONCLUIDO) View.VISIBLE else View.GONE
+            visto.progress = fracao
+
+            val baixando = it.status == Downloads.BAIXANDO && !it.interrompido()
+            veu.visibility = if (baixando) View.VISIBLE else View.GONE
+            girando.visibility = if (baixando) View.VISIBLE else View.GONE
+            pct.visibility = if (baixando && it.progresso > 0) View.VISIBLE else View.GONE
+            girando.isIndeterminate = it.progresso <= 0
+            if (it.progresso > 0) girando.setProgressCompat(it.progresso, false)
+            pct.text = "${it.progresso}%"
+
+            meta.setTextColor(cor(R.color.mp_texto2))
+            meta.text = when {
+                it.status == Downloads.CONCLUIDO -> listOfNotNull(
+                    qualidade(it)?.substringBefore(" · ")?.replace("Original", "Original"),
+                    tamanho(it.tamanho).takeIf { _ -> it.tamanho > 0 },
+                    data(it.criado)
+                ).joinToString("  ·  ")
+                it.status == Downloads.FALHOU -> { meta.setTextColor(cor(R.color.mp_erro)); "Falhou — toque para ver o motivo" }
+                it.interrompido() -> { meta.setTextColor(cor(R.color.mp_alerta)); "Interrompido — toque para tentar de novo" }
+                it.progresso > 0 -> "Baixando · ${it.progresso}%"
+                else -> "Preparando…"
+            }
+
+            selos.removeAllViews()
+            fun selo(t: String, c: Int, f: Int) = selos.addView(Ui.selo(this@DownloadsActivity, t, c, f),
+                LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
+            when {
+                it.nuvem == "ok" -> selo(if (it.uri == null) "Só no pCloud" else "No pCloud", R.color.mp_ok, R.color.mp_ok_suave)
+                it.nuvemParada() -> selo("Envio interrompido", R.color.mp_alerta, R.color.mp_alerta_suave)
+                it.nuvem == "enviando" -> selo("Enviando ${it.nuvemProgresso}%", R.color.mp_destaque, R.color.mp_destaque_suave)
+                it.nuvem == "falhou" -> selo("Falha no envio", R.color.mp_erro, R.color.mp_erro_suave)
+            }
+            if (it.status == Downloads.CONCLUIDO && it.uri != null && it.nuvem != "ok")
+                selo("No celular", R.color.mp_texto2, R.color.mp_superficie2)
+            selos.visibility = if (selos.childCount > 0) View.VISIBLE else View.GONE
+
+            obs.text = it.observacao ?: ""
+            obs.visibility = if (it.observacao.isNullOrBlank()) View.GONE else View.VISIBLE
+        }
     }
 
     private fun aoTocar(id: String) {
@@ -232,7 +415,7 @@ class DownloadsActivity : AppCompatActivity() {
             it.status == Downloads.CONCLUIDO ->
                 startActivity(Intent(this, OfflinePlayerActivity::class.java).putExtra("id", id))
             it.status == Downloads.FALHOU || it.interrompido() -> mostrarFalha(it)
-            else -> AlertDialog.Builder(this)
+            else -> com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle("Download em andamento")
                 .setMessage("${it.titulo}\n\n${it.progresso}% concluído.")
                 .setPositiveButton("Continuar baixando", null)
@@ -244,13 +427,13 @@ class DownloadsActivity : AppCompatActivity() {
     private fun mostrarFalha(it: Downloads.Item) {
         val msg = (it.erro ?: "O app foi fechado durante o download.") +
             (it.detalhes?.let { d -> "\n\nDetalhes técnicos:\n$d" } ?: "")
-        val d = AlertDialog.Builder(this)
+        val d = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle(it.titulo)
             .setMessage(msg)
             .setNeutralButton("Copiar detalhes") { _, _ ->
                 val cm = getSystemService(ClipboardManager::class.java)
                 cm.setPrimaryClip(ClipData.newPlainText("Detalhes do download", "${it.titulo}\n$msg"))
-                Toast.makeText(this, "Detalhes copiados", Toast.LENGTH_SHORT).show()
+                Ui.aviso(this@DownloadsActivity, "Detalhes copiados")
             }
             .setNegativeButton("Remover") { _, _ -> Downloads.remover(this, it.id); assinatura = "" }
         val pedido = it.pedido?.let { p -> runCatching { JSONObject(p) }.getOrNull() }
@@ -280,7 +463,7 @@ class DownloadsActivity : AppCompatActivity() {
         }
         if (it.status == Downloads.CONCLUIDO) acoes += "Renomear" to { renomear(it) }
         acoes += "Excluir" to { confirmarExcluir(it) }
-        AlertDialog.Builder(this)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle(it.titulo)
             .setItems(acoes.map { a -> a.first }.toTypedArray()) { _, i -> acoes[i].second() }
             .show()
@@ -296,7 +479,7 @@ class DownloadsActivity : AppCompatActivity() {
             setPadding(dp(20), dp(10), dp(20), 0)
             addView(campo)
         }
-        val d = AlertDialog.Builder(this)
+        val d = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Renomear")
             .setView(caixa)
             .setPositiveButton("Salvar") { _, _ ->
@@ -327,9 +510,7 @@ class DownloadsActivity : AppCompatActivity() {
                     val erroNuvem = if (it.nuvem == "ok" && it.nuvemId > 0)
                         runCatching { Pcloud.renomear(ctx, it.nuvemId, novo + ext) }.exceptionOrNull() else null
                     runOnUiThread {
-                        Toast.makeText(this,
-                            if (erroNuvem == null) "Renomeado" else "Renomeado no app; no pCloud falhou: ${erroNuvem.message}",
-                            Toast.LENGTH_SHORT).show()
+                        Ui.aviso(this, if (erroNuvem == null) "Renomeado" else "Renomeado no app; no pCloud falhou: ${erroNuvem.message}")
                     }
                 }.start()
             }
@@ -340,9 +521,10 @@ class DownloadsActivity : AppCompatActivity() {
         campo.requestFocus()
     }
 
+    @Suppress("unused")
     private fun abrirNuvem() {
         if (!Pcloud.conectado(this)) {
-            AlertDialog.Builder(this)
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle("Salvar no pCloud")
                 .setMessage("Conecte sua conta do pCloud para enviar as aulas baixadas para a pasta \"${Pcloud.PASTA}\".\n\nO login é feito no site oficial do pCloud; sua senha não passa pelo app.")
                 .setPositiveButton("Conectar") { _, _ -> loginPcloud.launch(Intent(this, PcloudLoginActivity::class.java)) }
@@ -352,12 +534,11 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     private fun configurarNuvem(primeiraVez: Boolean) {
-        botaoNuvem.text = "☁ pCloud ✓"
         val marcados = booleanArrayOf(
             if (primeiraVez && !Pcloud.configurou(this)) true else Pcloud.auto(this),
             Pcloud.apagar(this)
         )
-        AlertDialog.Builder(this)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("pCloud · ${Pcloud.email(this) ?: "conectado"}")
             .setMultiChoiceItems(
                 arrayOf("Enviar automaticamente ao baixar", "Apagar do celular depois de enviar"),
@@ -366,7 +547,6 @@ class DownloadsActivity : AppCompatActivity() {
             .setPositiveButton("Salvar") { _, _ -> Pcloud.definir(this, marcados[0], marcados[1]) }
             .setNeutralButton("Desconectar") { _, _ ->
                 Pcloud.desconectar(this)
-                botaoNuvem.text = "☁ pCloud"
             }
             .setNegativeButton("Cancelar") { _, _ -> if (primeiraVez) Pcloud.definir(this, marcados[0], marcados[1]) }
             .show()
@@ -374,14 +554,14 @@ class DownloadsActivity : AppCompatActivity() {
 
     private fun mostrarDetalhes(it: Downloads.Item) {
         val txt = it.detalhes ?: "Sem detalhes."
-        AlertDialog.Builder(this)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle(it.titulo)
             .setMessage(txt)
             .setPositiveButton("Fechar", null)
             .setNeutralButton("Copiar") { _, _ ->
                 getSystemService(ClipboardManager::class.java)
                     .setPrimaryClip(ClipData.newPlainText("Detalhes do download", "${it.titulo}\n$txt"))
-                Toast.makeText(this, "Detalhes copiados", Toast.LENGTH_SHORT).show()
+                Ui.aviso(this@DownloadsActivity, "Detalhes copiados")
             }
             .show().findViewById<TextView>(android.R.id.message)?.setTextIsSelectable(true)
     }
@@ -389,17 +569,17 @@ class DownloadsActivity : AppCompatActivity() {
     private fun abrirFora(it: Downloads.Item) {
         val u = it.uri ?: return
         if (u.startsWith("file:")) {
-            Toast.makeText(this, "Disponível só no Android 10 ou superior", Toast.LENGTH_SHORT).show()
+            Ui.aviso(this@DownloadsActivity, "Disponível só no Android 10 ou superior")
             return
         }
         runCatching {
             startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(u), "video/*")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-        }.onFailure { Toast.makeText(this, "Nenhum app de vídeo encontrado", Toast.LENGTH_SHORT).show() }
+        }.onFailure { Ui.aviso(this@DownloadsActivity, "Nenhum app de vídeo encontrado") }
     }
 
     private fun confirmarExcluir(it: Downloads.Item) {
-        AlertDialog.Builder(this)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Excluir download?")
             .setMessage(when {
                 it.status != Downloads.CONCLUIDO -> it.titulo
@@ -409,6 +589,7 @@ class DownloadsActivity : AppCompatActivity() {
             .setPositiveButton("Excluir") { _, _ ->
                 if (it.status == Downloads.BAIXANDO) BaixarService.cancelar(it.id)
                 it.uri?.let { u -> apagarArquivo(u) }
+                Miniaturas.apagar(this, it.id)
                 Downloads.remover(this, it.id)
                 assinatura = ""
                 montar()

@@ -21,6 +21,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -40,6 +41,142 @@ object Investigacao {
 
     private fun semQuery(u: String) = u.substringBefore('?').substringBefore('#')
     private fun curto(u: String, n: Int = 160) = if (u.length > n) u.take(n) + "…" else u
+
+    private val UUID_RX = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+    /** Esboço da estrutura de um JSON: chaves, tipos, tamanhos e exemplos (sem despejar tudo). */
+    private fun esboco(no: Any?, sb: StringBuilder, recuo: String, prof: Int, limite: IntArray) {
+        if (limite[0] <= 0) return
+        fun l(t: String) { if (limite[0]-- > 0) sb.append(recuo).append(t).append('\n') }
+        when (no) {
+            is JSONObject -> {
+                if (prof > 9) { l("{…}"); return }
+                no.keys().forEach { k ->
+                    when (val v = no.opt(k)) {
+                        is JSONObject -> { l("$k: {${v.length()} chaves}"); esboco(v, sb, "$recuo  ", prof + 1, limite) }
+                        is JSONArray -> {
+                            l("$k: [${v.length()} itens]")
+                            if (v.length() > 0) {
+                                val p = v.opt(0)
+                                if (p is JSONObject || p is JSONArray) {
+                                    sb.append(recuo).append("  [0]:\n")
+                                    esboco(p, sb, "$recuo    ", prof + 1, limite)
+                                    if (v.length() > 1 && p is JSONObject && v.opt(1) is JSONObject) {
+                                        val k1 = p.keys().asSequence().toSet()
+                                        val k2 = (v.opt(1) as JSONObject).keys().asSequence().toSet()
+                                        if (k1 != k2) l("  (o item [1] tem outras chaves: ${(k2 - k1).joinToString()})")
+                                    }
+                                } else l("  ex.: ${curto(p.toString(), 70)}")
+                            }
+                        }
+                        is String -> l("$k = \"${curto(v, 70)}\"")
+                        null, JSONObject.NULL -> l("$k = null")
+                        else -> l("$k = $v")
+                    }
+                }
+            }
+            is JSONArray -> { l("[${no.length()} itens]"); if (no.length() > 0) esboco(no.opt(0), sb, "$recuo  ", prof + 1, limite) }
+            else -> l(curto(no.toString(), 70))
+        }
+    }
+
+    /** Caminhos (ex.: data.chapters[2].items[5].id) onde um valor aparece. */
+    private fun caminhosDe(no: Any?, alvo: String, cam: String, r: MutableList<String>) {
+        if (r.size >= 6) return
+        when (no) {
+            is JSONObject -> no.keys().forEach { k ->
+                val v = no.opt(k)
+                if (v is String && v == alvo) r += "$cam.$k" else caminhosDe(v, alvo, "$cam.$k", r)
+            }
+            is JSONArray -> for (i in 0 until no.length()) {
+                val v = no.opt(i)
+                if (v is String && v == alvo) r += "$cam[$i]" else caminhosDe(v, alvo, "$cam[$i]", r)
+            }
+        }
+    }
+
+    /** Objetos com título e id (prováveis capítulos/seções), com o caminho de cada um. */
+    private fun titulados(no: Any?, cam: String, r: MutableList<String>) {
+        if (r.size >= 120) return
+        when (no) {
+            is JSONObject -> {
+                val t = listOf("title", "name", "titulo", "nome", "label").firstNotNullOfOrNull { k -> no.optString(k).takeIf { it.isNotBlank() && it.length < 160 } }
+                val id = listOf("id", "uuid", "slug").firstNotNullOfOrNull { k -> no.optString(k).takeIf { it.isNotBlank() } }
+                if (t != null) r += "${cam.ifEmpty { "(raiz)" }}  ·  \"$t\"" + (id?.let { "  ·  id=$it" } ?: "")
+                no.keys().forEach { k -> titulados(no.opt(k), "$cam.$k", r) }
+            }
+            is JSONArray -> for (i in 0 until no.length()) titulados(no.opt(i), "$cam[$i]", r)
+        }
+    }
+
+    /** Relatório do índice do curso (para montar as playlists). Rodar fora da thread principal. */
+    fun executarCurso(api: List<Pair<String, String>>, caminhos: List<String>, pagina: String): String {
+        encontrados = emptyList(); mp4s = emptyList(); pedido = null
+        val sb = StringBuilder()
+        fun l(s: String = "") { sb.append(s).append('\n') }
+        l("INVESTIGAÇÃO DO CURSO — Meu Player")
+        l(SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR")).format(Date()))
+        l("Página: ${curto(pagina, 200)}")
+        val capId = caminhos.asReversed().firstNotNullOfOrNull { Regex("/chapters?/(${UUID_RX.pattern})").find(it)?.groupValues?.get(1) }
+        val itemId = caminhos.asReversed().firstNotNullOfOrNull { Regex("/items/(${UUID_RX.pattern})").find(it)?.groupValues?.get(1) }
+        val cursoId = caminhos.asReversed().firstNotNullOfOrNull { Regex("/courses/(${UUID_RX.pattern})").find(it)?.groupValues?.get(1) }
+        l("Curso aberto: ${cursoId ?: "?"}")
+        l("Capítulo aberto: ${capId ?: "?"}")
+        l("Item aberto: ${itemId ?: "?"}")
+        l()
+
+        l("═══ 1. RESPOSTAS DO CURSO GUARDADAS (${api.size}) ═══")
+        api.groupBy { semQuery(it.first).replace(UUID_RX, "{id}") }.forEach { (modelo, lista) ->
+            l("${lista.size}× $modelo  (${lista.maxOf { it.second.length } / 1024} KB máx.)")
+        }
+        l()
+
+        val toc = api.lastOrNull { it.first.contains("cached-toc") }
+        l("═══ 2. ÍNDICE DO CURSO (cached-toc) ═══")
+        if (toc == null) {
+            l("❌ Não carregado. Abra a página do curso (com a lista de capítulos) e rode de novo.")
+        } else {
+            l("Endereço: ${curto(semQuery(toc.first), 160)} · ${toc.second.length / 1024} KB")
+            val raiz = runCatching { JSONTokener(toc.second).nextValue() }.getOrNull()
+            if (raiz == null) l("❌ Não é JSON válido.") else {
+                l("Ids diferentes no índice: ${UUID_RX.findAll(toc.second).map { it.value }.toSet().size}")
+                listOf("capítulo aberto" to capId, "item aberto" to itemId).forEach { (nome, id) ->
+                    if (id == null) return@forEach
+                    val r = mutableListOf<String>(); caminhosDe(raiz, id, "", r)
+                    l("Onde aparece o $nome: " + if (r.isEmpty()) "não aparece" else r.joinToString("  |  "))
+                }
+                l()
+                l("── Estrutura ──")
+                esboco(raiz, sb, "", 0, intArrayOf(450))
+                l()
+                l("── Títulos encontrados (caminho · título · id) ──")
+                val t = mutableListOf<String>(); titulados(raiz, "", t)
+                t.forEach { l(it) }
+                if (t.size >= 120) l("…(mais títulos omitidos)")
+            }
+        }
+        l()
+
+        l("═══ 3. DADOS DE UM ITEM (/v3/mci/items/…) ═══")
+        val item = api.lastOrNull { Regex("/items/${UUID_RX.pattern}/?$").containsMatchIn(semQuery(it.first)) }
+        if (item == null) l("(nenhum)") else {
+            l(curto(semQuery(item.first), 160))
+            runCatching { JSONTokener(item.second).nextValue() }.getOrNull()?.let { esboco(it, sb, "", 0, intArrayOf(220)) }
+        }
+        l()
+
+        l("═══ 4. OUTRAS RESPOSTAS (navegação, capítulos, cursos) ═══")
+        api.filter { !it.first.contains("cached-toc") && !Regex("/items/${UUID_RX.pattern}/?$").containsMatchIn(semQuery(it.first)) }
+            .distinctBy { semQuery(it.first).replace(UUID_RX, "{id}") }
+            .take(8)
+            .forEach { (u, t) ->
+                l("── ${curto(semQuery(u), 150)} · ${t.length / 1024} KB")
+                runCatching { JSONTokener(t).nextValue() }.getOrNull()?.let { esboco(it, sb, "  ", 0, intArrayOf(60)) }
+            }
+
+        relatorio = sb.toString()
+        return relatorio
+    }
 
     /**
      * Monta o relatório. Rodar fora da thread principal (faz testes na rede).
@@ -209,7 +346,7 @@ class InvestigacaoActivity : AppCompatActivity() {
             setOnClickListener { finish() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         topo.addView(TextView(this).apply {
-            text = "Investigação do vídeo"
+            text = if (Investigacao.relatorio.startsWith("INVESTIGAÇÃO DO CURSO")) "Investigação do curso" else "Investigação do vídeo"
             setTextColor(Ui.cor(this@InvestigacaoActivity, R.color.mp_texto))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             typeface = Typeface.DEFAULT_BOLD

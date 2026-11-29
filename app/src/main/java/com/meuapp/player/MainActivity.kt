@@ -1429,8 +1429,30 @@ class MainActivity : AppCompatActivity() {
             when (acao) {
                 "baixar" -> acaoBaixar()
                 "investigar" -> iniciarInvestigacao()
+                "investigar_curso" -> investigarCurso()
             }
         }, 300)
+    }
+
+    /** Relatório do índice do curso (para montar as playlists). */
+    private fun investigarCurso() {
+        val carregando = janelaCarregando("Investigando o curso…", "Lendo o índice e os dados que o site carregou")
+        webView.evaluateJavascript("JSON.stringify((window.__mpApi||[]).map(function(a){return [a.url,a.texto];}))") { bruto ->
+            val api = runCatching {
+                val a = JSONArray(JSONTokener(bruto).nextValue() as String)
+                (0 until a.length()).map { a.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } }
+            }.getOrElse { emptyList() }
+            val caminhos = synchronized(recentes) { recentes.toList() }
+            val pagina = webView.url ?: ""
+            Thread {
+                runCatching { Investigacao.executarCurso(api, caminhos, pagina) }
+                    .onFailure { e -> Investigacao.relatorio = "Falha na investigação do curso: ${e.message}" }
+                runOnUiThread {
+                    carregando.dismiss()
+                    startActivity(Intent(this, InvestigacaoActivity::class.java))
+                }
+            }.start()
+        }
     }
 
     /** Aba "Baixar": painel com as formas de baixar os vídeos desta página. */

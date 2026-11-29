@@ -174,6 +174,11 @@ class AjustesActivity : AppCompatActivity() {
             BarraNavegacao.ir(this, R.id.nav_baixar)
         }
         divisor(ferr)
+        linha(ferr, R.drawable.ms_aulas, "Investigar o curso", "Relatório do índice do curso (para as playlists)") {
+            startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "investigar_curso")
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }
+        divisor(ferr)
         linha(ferr, R.drawable.ms_video, "Investigar o vídeo da página aberta", "Relatório técnico (para diagnosticar problemas)") {
             startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "investigar")
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))

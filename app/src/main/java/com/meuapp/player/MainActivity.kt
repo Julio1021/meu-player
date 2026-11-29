@@ -22,6 +22,7 @@ import org.json.JSONObject
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.ImageButton
+import android.util.TypedValue
 import kotlin.math.abs
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -462,7 +463,20 @@ class MainActivity : AppCompatActivity() {
       if ((window.__mpTextos||[]).length > n || Date.now() - t0 > 9000) { clearInterval(i); setTimeout(cb, 700); }
     }, 300);
   }
-  function fim(m){ st.achado = soma(); st.alvo = st.alvo || alvo(); st.msg = m; if (st.fimA < 0) st.fimA = (window.__mpTextos||[]).length; st.fim = true; }
+  function tituloCapitulo(){
+    var card = null, menor = 1e9;
+    document.querySelectorAll('body *').forEach(function(e){
+      var t = e.innerText || '';
+      if (t.length < 150 && ROT.test(t) && t.length < menor) { menor = t.length; card = e; }
+    });
+    if (!card) return '';
+    var tit = '';
+    document.querySelectorAll('h1,h2,h3').forEach(function(h){
+      if (h.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) tit = h.innerText;
+    });
+    return (tit || '').replace(/\s+/g, ' ').trim();
+  }
+  function fim(m){ st.titulo = tituloCapitulo(); st.achado = soma(); st.alvo = st.alvo || alvo(); st.msg = m; if (st.fimA < 0) st.fimA = (window.__mpTextos||[]).length; st.fim = true; }
   function anterior(){
     st.fase = 'anterior';
     if (st.cancelar) return fim('cancelado');
@@ -563,61 +577,256 @@ class MainActivity : AppCompatActivity() {
                 aviso("Não encontrei vídeos nesta página")
                 return@evaluateJavascript
             }
-            val titulo = webView.title?.substringBefore(" | ")?.trim().orEmpty()
+            val titulo = st.optString("titulo").ifBlank { webView.title?.substringBefore(" | ")?.trim().orEmpty() }
             mostrarCapitulo(Capitulo.Resultado(titulo, grupos, ""), alvo, montarPedido("", ""))
         }
     }
 
+    /** Tela de escolha dos vídeos do capítulo (layout próprio, tela cheia). */
     private fun mostrarCapitulo(r: Capitulo.Resultado, siteCap: Int, pedidoBase: JSONObject) {
-        val d = resources.displayMetrics.density
-        fun dp(v: Int) = (v * d).toInt()
-        var modoDiferente = "ampliar"
-        val caixas = mutableListOf<Pair<android.widget.CheckBox, VideoPagina>>()
-        val resumo = TextView(this).apply { textSize = 14f; setPadding(dp(20), dp(8), dp(20), dp(8)) }
-        val lista = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(dp(12), 0, dp(12), dp(8))
+        val den = resources.displayMetrics.density
+        fun dp(v: Int) = (v * den).toInt()
+        val corFundo = android.graphics.Color.parseColor("#121212")
+        val corCartao = android.graphics.Color.parseColor("#1E1E1E")
+        val corLinha = android.graphics.Color.parseColor("#2A2A2A")
+        val corTexto = android.graphics.Color.WHITE
+        val corSuave = android.graphics.Color.parseColor("#A0A0A0")
+        val corDestaque = android.graphics.Color.parseColor("#3EA6FF")
+        val corAlerta = android.graphics.Color.parseColor("#FFB74D")
+        val corOk = android.graphics.Color.parseColor("#81C784")
+        fun fundo(cor: Int, raio: Int, borda: Int = 0, corBorda: Int = 0) =
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(cor); cornerRadius = dp(raio).toFloat()
+                if (borda > 0) setStroke(dp(borda), corBorda)
+            }
+        fun texto(t: String, tam: Float, cor: Int, negrito: Boolean = false) = TextView(this).apply {
+            text = t; textSize = tam; setTextColor(cor)
+            if (negrito) setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
-        fun atualizar() {
-            val sel = caixas.filter { it.first.isChecked }.map { it.second }
-            val dur = sel.sumOf { it.duracao }
-            val tam = HlsCliente.tamanhoTexto(sel.sumOf { it.tamanho })
-            val conf = if (siteCap > 0) {
-                val dif = siteCap - r.duracao
-                "\nSite: ${Juntar.tempo(siteCap)} · encontrados: ${Juntar.tempo(r.duracao)} " +
-                    if (kotlin.math.abs(dif) <= maxOf(120, siteCap / 30)) "✅ completo" else if (dif > 0) "⚠️ faltam ~${Juntar.tempo(dif)}" else "✅"
-            } else ""
-            resumo.text = "Selecionados: ${sel.size} vídeos · ${Juntar.tempo(dur)}" + (if (tam.isNotEmpty()) " · $tam" else "") + conf
-        }
+
+        // Seções com o mesmo título seguidas viram uma só.
+        val grupos = mutableListOf<Pair<String, MutableList<VideoPagina>>>()
         r.grupos.forEach { g ->
-            lista.addView(TextView(this).apply {
-                text = g.titulo
-                textSize = 15f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setPadding(dp(4), dp(12), dp(4), dp(2))
-            })
-            g.videos.forEach { v ->
-                val cb = android.widget.CheckBox(this).apply {
-                    text = "${v.nome}  ·  ${Juntar.tempo(v.duracao)}"
-                    isChecked = true
-                    setOnCheckedChangeListener { _, _ -> atualizar() }
-                }
-                caixas += cb to v
-                lista.addView(cb)
+            if (grupos.isNotEmpty() && grupos.last().first == g.titulo) grupos.last().second += g.videos
+            else grupos += g.titulo to g.videos.toMutableList()
+        }
+        // Nome curto: tira "NN - <título da seção> - " e " - LDI".
+        fun partes(nome: String, secao: String): Pair<String, String> {
+            val m = Regex("^\\s*(\\d+)\\s*[-–.]\\s*(.*)$").find(nome)
+            var num = m?.groupValues?.get(1) ?: ""
+            var resto = m?.groupValues?.get(2) ?: nome
+            if (secao.isNotBlank() && resto.startsWith(secao, ignoreCase = true))
+                resto = resto.substring(secao.length).trimStart(' ', '-', '–', ':')
+            resto = resto.replace(Regex("\\s*-\\s*LDI\\s*$", RegexOption.IGNORE_CASE), "").trim()
+            if (resto.isBlank()) resto = nome
+            return num to resto
+        }
+
+        val dlg = android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar)
+        val raiz = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setBackgroundColor(corFundo)
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(raiz) { v, ins ->
+            val b = ins.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(b.left, b.top, b.right, b.bottom); ins
+        }
+
+        // ---- topo
+        val topo = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(4), dp(16), dp(4))
+        }
+        topo.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_fechar)
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            contentDescription = "Fechar"
+            setOnClickListener { dlg.dismiss() }
+        }, android.widget.LinearLayout.LayoutParams(dp(48), dp(48)))
+        val cabecalho = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        cabecalho.addView(texto("BAIXAR CAPÍTULO", 11f, corSuave, true).apply { letterSpacing = 0.08f })
+        cabecalho.addView(texto(r.titulo.ifBlank { "Capítulo" }, 18f, corTexto, true).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        topo.addView(cabecalho, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+        raiz.addView(topo)
+
+        val conteudo = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(16), dp(4), dp(16), dp(16))
+        }
+
+        // ---- resumo
+        val resumo = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            background = fundo(corCartao, 14)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        val totalTxt = texto("", 30f, corTexto, true)
+        val detalheTxt = texto("", 14f, corSuave)
+        val statusTxt = texto("", 13f, corOk, true).apply { setPadding(dp(10), dp(5), dp(10), dp(5)) }
+        val linhaStatus = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        linhaStatus.addView(statusTxt)
+        val carregarMais = texto("Carregar o resto", 13f, corDestaque, true).apply {
+            setPadding(dp(14), dp(5), dp(4), dp(5))
+            setOnClickListener { dlg.dismiss(); baixarCapitulo() }
+        }
+        linhaStatus.addView(carregarMais)
+        resumo.addView(totalTxt); resumo.addView(detalheTxt); resumo.addView(linhaStatus)
+        conteudo.addView(resumo)
+
+        val totalCap = r.duracao
+        if (siteCap > 0) {
+            val dif = siteCap - totalCap
+            val completo = kotlin.math.abs(dif) <= maxOf(120, siteCap / 30) || dif < 0
+            statusTxt.text = if (completo) "✓ Capítulo completo" else "Faltam ~${Juntar.tempo(dif)} de ${Juntar.tempo(siteCap)}"
+            val c = if (completo) corOk else corAlerta
+            statusTxt.setTextColor(c)
+            statusTxt.background = fundo(android.graphics.Color.argb(40, android.graphics.Color.red(c), android.graphics.Color.green(c), android.graphics.Color.blue(c)), 12)
+            carregarMais.visibility = if (completo) View.GONE else View.VISIBLE
+        } else {
+            linhaStatus.visibility = View.GONE
+        }
+
+        // ---- resolução diferente
+        var modoDiferente = "ampliar"
+        val cartaoRes = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            background = fundo(corCartao, 14, 1, android.graphics.Color.parseColor("#5C4A2A"))
+            setPadding(dp(16), dp(12), dp(16), dp(14))
+            visibility = View.GONE
+        }
+        val resTitulo = texto("", 14f, corAlerta, true)
+        val resAjuda = texto("", 12.5f, corSuave).apply { setPadding(0, dp(8), 0, 0) }
+        val chips = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        val modos = listOf(
+            Triple("ampliar", "Ampliar", "Converte só esse vídeo para a resolução dos demais. Arquivo único, toca em qualquer player."),
+            Triple("colar", "Colar", "Cola sem converter: cada trecho fica na resolução original. Alguns players podem falhar nesse trecho."),
+            Triple("separar", "À parte", "Esse vídeo vai num arquivo separado; os demais ficam juntos.")
+        )
+        val chipViews = mutableListOf<TextView>()
+        fun marcarModo(k: String) {
+            modoDiferente = k
+            modos.forEachIndexed { i, (chave, _, ajuda) ->
+                val sel = chave == k
+                chipViews[i].setTextColor(if (sel) android.graphics.Color.BLACK else corTexto)
+                chipViews[i].background = if (sel) fundo(corAlerta, 18) else fundo(android.graphics.Color.TRANSPARENT, 18, 1, android.graphics.Color.parseColor("#555555"))
+                if (sel) resAjuda.text = ajuda
             }
         }
-        val todos = android.widget.CheckBox(this).apply {
-            text = "Marcar todos"
-            isChecked = true
-            setPadding(dp(4), 0, 0, 0)
-            setOnCheckedChangeListener { _, m -> caixas.forEach { it.first.isChecked = m }; atualizar() }
+        modos.forEachIndexed { i, (k, rot, _) ->
+            val c = texto(rot, 13f, corTexto, true).apply {
+                gravity = android.view.Gravity.CENTER
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                setOnClickListener { marcarModo(k) }
+            }
+            chipViews += c
+            chips.addView(c, android.widget.LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(8) })
         }
-        val corpo = android.widget.LinearLayout(this).apply {
+        cartaoRes.addView(resTitulo); cartaoRes.addView(chips); cartaoRes.addView(resAjuda)
+        marcarModo("ampliar")
+        conteudo.addView(cartaoRes, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+
+        // ---- lista
+        val linhaLista = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(18), dp(4), dp(6))
+        }
+        linhaLista.addView(texto("VÍDEOS", 11f, corSuave, true).apply { letterSpacing = 0.08f },
+            android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+        val todos = texto("Desmarcar todos", 13f, corDestaque, true)
+        linhaLista.addView(todos)
+        conteudo.addView(linhaLista)
+
+        val caixas = mutableListOf<Pair<android.widget.CheckBox, VideoPagina>>()
+        val selos = HashMap<VideoPagina, TextView>()
+        val cartaoLista = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
-            addView(resumo)
-            addView(todos, android.widget.LinearLayout.LayoutParams(-1, -2).apply { leftMargin = dp(12) })
-            addView(android.widget.ScrollView(this@MainActivity).apply { addView(lista) },
-                android.widget.LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.45).toInt()))
+            background = fundo(corCartao, 14)
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        val tint = android.content.res.ColorStateList.valueOf(corDestaque)
+        grupos.forEachIndexed { gi, (titulo, vids) ->
+            if (gi > 0) cartaoLista.addView(View(this).apply { setBackgroundColor(corLinha) },
+                android.widget.LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(4) })
+            cartaoLista.addView(texto(titulo, 13f, corSuave, true).apply { setPadding(dp(16), dp(12), dp(16), dp(4)) })
+            vids.forEach { v ->
+                val (num, nomeCurto) = partes(v.nome, titulo)
+                val linha = android.widget.LinearLayout(this).apply {
+                    orientation = android.widget.LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(dp(6), dp(6), dp(16), dp(6))
+                    isClickable = true
+                    foreground = TypedValue().let { tv ->
+                        theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId)
+                    }
+                }
+                val cb = android.widget.CheckBox(this).apply { isChecked = true; buttonTintList = tint }
+                linha.addView(cb)
+                val bloco = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+                bloco.addView(texto(if (num.isNotEmpty()) "$num · $nomeCurto" else nomeCurto, 14.5f, corTexto).apply {
+                    maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                val selo = texto("", 11f, android.graphics.Color.BLACK, true).apply {
+                    background = fundo(corAlerta, 6); setPadding(dp(6), dp(1), dp(6), dp(1)); visibility = View.GONE
+                }
+                bloco.addView(selo, android.widget.LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+                selos[v] = selo
+                linha.addView(bloco, android.widget.LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(2) })
+                linha.addView(texto(Juntar.tempo(v.duracao), 13f, corSuave).apply { setPadding(dp(12), 0, 0, 0) })
+                linha.setOnClickListener { cb.isChecked = !cb.isChecked }
+                caixas += cb to v
+                cartaoLista.addView(linha)
+            }
+        }
+        conteudo.addView(cartaoLista)
+        raiz.addView(android.widget.ScrollView(this).apply { addView(conteudo) },
+            android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+
+        // ---- rodapé
+        val rodape = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            setBackgroundColor(android.graphics.Color.parseColor("#181818"))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        val porSecao = texto("Um por seção", 15f, corTexto, true).apply {
+            gravity = android.view.Gravity.CENTER
+            background = fundo(android.graphics.Color.TRANSPARENT, 24, 1, android.graphics.Color.parseColor("#555555"))
+            setPadding(0, dp(13), 0, dp(13))
+        }
+        val umArquivo = texto("Baixar em 1 arquivo", 15f, android.graphics.Color.BLACK, true).apply {
+            gravity = android.view.Gravity.CENTER
+            background = fundo(corDestaque, 24)
+            setPadding(0, dp(13), 0, dp(13))
+        }
+        rodape.addView(porSecao, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+        rodape.addView(umArquivo, android.widget.LinearLayout.LayoutParams(0, -2, 1.3f).apply { leftMargin = dp(10) })
+        raiz.addView(View(this).apply { setBackgroundColor(corLinha) }, android.widget.LinearLayout.LayoutParams(-1, 1))
+        raiz.addView(rodape)
+
+        fun selecionados() = caixas.filter { it.first.isChecked }.map { it.second }
+        fun atualizar() {
+            val sel = selecionados()
+            totalTxt.text = Juntar.tempo(sel.sumOf { it.duracao })
+            val tam = HlsCliente.tamanhoTexto(sel.sumOf { it.tamanho })
+            detalheTxt.text = "${sel.size} de ${caixas.size} vídeos" + (if (tam.isNotEmpty()) " · $tam" else "")
+            todos.text = if (sel.size == caixas.size) "Desmarcar todos" else "Marcar todos"
+            val ativo = sel.isNotEmpty()
+            listOf(porSecao, umArquivo).forEach { it.alpha = if (ativo) 1f else 0.4f; it.isEnabled = ativo }
+        }
+        caixas.forEach { (cb, _) -> cb.setOnCheckedChangeListener { _, _ -> atualizar() } }
+        todos.setOnClickListener {
+            val marcar = selecionados().size != caixas.size
+            caixas.forEach { it.first.isChecked = marcar }
         }
         atualizar()
 
@@ -631,30 +840,30 @@ class MainActivity : AppCompatActivity() {
             put("qualidade", "Original · ${videos.size} vídeos juntos · ${Juntar.tempo(videos.sumOf { it.duracao })}")
             put("diferente", modoDiferente)
         }
-
-        // Escolha para vídeos de resolução diferente (aparece só se houver algum).
-        val opcoesModo = android.widget.RadioGroup(this).apply {
-            orientation = android.widget.RadioGroup.VERTICAL
-            setPadding(dp(16), 0, dp(16), dp(4))
-            visibility = View.GONE
-            listOf(
-                "ampliar" to "Ampliar para a resolução dos demais (converte só esse vídeo)",
-                "colar" to "Colar como está, sem converter (muda de resolução no meio)",
-                "separar" to "Salvar esse vídeo num arquivo à parte"
-            ).forEachIndexed { i, (k, rot) ->
-                addView(android.widget.RadioButton(this@MainActivity).apply {
-                    id = View.generateViewId(); text = rot; textSize = 13f; tag = k; isChecked = i == 0
-                })
+        umArquivo.setOnClickListener {
+            val sel = selecionados()
+            if (sel.isEmpty()) return@setOnClickListener
+            dlg.dismiss()
+            pedirNotificacoes()
+            iniciarDownload(pedidoDe(sel, r.titulo.ifBlank { grupos.first().first } + " (completo)"))
+        }
+        porSecao.setOnClickListener {
+            pedirNotificacoes()
+            var n = 0
+            grupos.forEachIndexed { i, (titulo, vids) ->
+                val sel = vids.filter { v -> caixas.any { it.second === v && it.first.isChecked } }
+                if (sel.isNotEmpty()) {
+                    BaixarService.iniciar(this, pedidoDe(sel, "%02d - %s".format(i + 1, titulo)))
+                    n++
+                }
             }
-            setOnCheckedChangeListener { g, idSel -> modoDiferente = g.findViewById<View>(idSel)?.tag as? String ?: "ampliar" }
+            if (n > 0) { dlg.dismiss(); aviso("$n downloads na fila — acompanhe em Meus downloads") }
         }
-        // Confere a resolução de cada vídeo antes de baixar.
-        val aviso = TextView(this).apply {
-            textSize = 13f; setPadding(dp(20), 0, dp(20), dp(4))
-            text = "Conferindo a resolução dos vídeos…"
-        }
-        corpo.addView(aviso, 1)
-        corpo.addView(opcoesModo, 2)
+
+        dlg.setContentView(raiz)
+        dlg.show()
+
+        // Confere a resolução de cada vídeo (em segundo plano).
         Thread {
             val cliente = HlsCliente(pedidoBase) {}
             val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
@@ -665,49 +874,21 @@ class MainActivity : AppCompatActivity() {
             val principal = res.entries.filter { it.value != null }
                 .groupBy { it.value!! }.maxByOrNull { (_, l) -> l.sumOf { it.key.duracao } }?.key
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (!dlg.isShowing || principal == null) return@runOnUiThread
                 var diferentes = 0
-                caixas.forEach { (cb, v) ->
-                    val rv = res[v] ?: return@forEach
-                    if (principal != null && rv != principal) {
+                res.forEach { (v, rv) ->
+                    if (rv != null && rv != principal) {
                         diferentes++
-                        cb.text = "${cb.text}\n⚠️ ${rv.first}×${rv.second} no site (os demais: ${principal.first}×${principal.second})"
-                        cb.setTextColor(android.graphics.Color.parseColor("#FFB74D"))
+                        selos[v]?.apply { text = "${rv.second}p · resolução diferente"; visibility = View.VISIBLE }
                     }
                 }
-                if (diferentes > 0) opcoesModo.visibility = View.VISIBLE
-                aviso.text = when {
-                    principal == null -> "Não deu para conferir a resolução agora (será conferida ao juntar)."
-                    diferentes == 0 -> "✅ Todos em ${principal.first}×${principal.second} — tudo num arquivo só, sem perda."
-                    else -> "⚠️ $diferentes vídeo(s) em outra resolução no site. Os demais " +
-                        "(${principal.first}×${principal.second}) não são mexidos. O que fazer com o diferente:"
+                if (diferentes > 0) {
+                    resTitulo.text = if (diferentes == 1) "1 vídeo em resolução menor (os demais: ${principal.first}×${principal.second})"
+                        else "$diferentes vídeos em resolução menor (os demais: ${principal.first}×${principal.second})"
+                    cartaoRes.visibility = View.VISIBLE
                 }
             }
         }.start()
-
-        AlertDialog.Builder(this)
-            .setTitle(r.titulo.ifBlank { "Capítulo" })
-            .setView(corpo)
-            .setPositiveButton("Um arquivo só") { _, _ ->
-                val sel = caixas.filter { it.first.isChecked }.map { it.second }
-                if (sel.isEmpty()) { aviso("Marque pelo menos um vídeo"); return@setPositiveButton }
-                pedirNotificacoes()
-                iniciarDownload(pedidoDe(sel, r.titulo.ifBlank { r.grupos.first().titulo } + " (completo)"))
-            }
-            .setNeutralButton("Um por seção") { _, _ ->
-                pedirNotificacoes()
-                var n = 0
-                r.grupos.forEachIndexed { i, g ->
-                    val sel = g.videos.filter { v -> caixas.any { it.second === v && it.first.isChecked } }
-                    if (sel.isNotEmpty()) {
-                        BaixarService.iniciar(this, pedidoDe(sel, "%02d - %s".format(i + 1, g.titulo)))
-                        n++
-                    }
-                }
-                aviso(if (n == 0) "Marque pelo menos um vídeo" else "$n downloads na fila — acompanhe em Meus downloads")
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
     }
 
     /** Totais de vídeo que o próprio site mostra (seções e capítulo), em segundos. */

@@ -150,7 +150,25 @@ class BarraNavegacao(
             if (item.itemId != atual || item.itemId == R.id.nav_baixar) ir(act, item.itemId)
             item.itemId != R.id.nav_baixar
         }
-        view.setOnItemReselectedListener { item -> if (item.itemId == R.id.nav_baixar) ir(act, item.itemId) }
+        view.setOnItemReselectedListener { item ->
+            when {
+                item.itemId == R.id.nav_baixar -> ir(act, item.itemId)
+                // tocar de novo em "Site": menu com a página inicial do Estratégia
+                item.itemId == R.id.nav_aulas && act is MainActivity -> act.menuSite()
+            }
+        }
+        // segurar "Site" (de qualquer tela): vai direto para a página inicial
+        view.post {
+            view.findViewById<View>(R.id.nav_aulas)?.setOnLongClickListener {
+                if (act is MainActivity) act.irParaInicio()
+                else {
+                    act.startActivity(android.content.Intent(act, MainActivity::class.java)
+                        .putExtra("acao", "inicio").addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                    @Suppress("DEPRECATION") act.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+                }
+                true
+            }
+        }
         // tocar na barra mantém ela visível
         view.setOnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_DOWN) mostrar(); false }
         view.visibility = View.INVISIBLE

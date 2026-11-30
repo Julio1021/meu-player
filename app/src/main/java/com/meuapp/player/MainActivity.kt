@@ -1462,6 +1462,33 @@ class MainActivity : AppCompatActivity() {
         tratarAcao(intent)
     }
 
+    /** Volta para a página inicial do Estratégia (o link de entrada do app). */
+    fun irParaInicio() {
+        if (playerAberto) webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null)
+        webView.loadUrl(URL_INICIAL)
+        Ui.aviso(this, "Página inicial do Estratégia")
+    }
+
+    /** Menu da aba Site (tocar de novo em "Site"). */
+    fun menuSite() {
+        val opcoes = arrayOf("Página inicial do Estratégia", "Recarregar esta página", "Copiar o link desta página")
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Site")
+            .setItems(opcoes) { _, i ->
+                when (i) {
+                    0 -> irParaInicio()
+                    1 -> webView.reload()
+                    2 -> {
+                        getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Link", webView.url ?: URL_INICIAL))
+                        Ui.aviso(this, "Link copiado")
+                    }
+                }
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
     /** Ações pedidas por outras telas (ex.: aba Baixar, Ajustes > Investigar). */
     private fun tratarAcao(i: Intent) {
         val acao = i.getStringExtra("acao") ?: return
@@ -1469,6 +1496,7 @@ class MainActivity : AppCompatActivity() {
         principal.postDelayed({
             when (acao) {
                 "baixar" -> acaoBaixar()
+                "inicio" -> irParaInicio()
                 "investigar" -> iniciarInvestigacao()
                 "investigar_curso" -> investigarCurso()
             }

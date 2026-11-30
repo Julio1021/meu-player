@@ -178,7 +178,7 @@ class PlaylistsActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(cor(R.color.ic_fundo_inicio), cor(R.color.ic_fundo_fim))).apply { cornerRadius = dp(22).toFloat() }
+                intArrayOf(cor(R.color.mp_card_inicio), cor(R.color.mp_card_fim))).apply { cornerRadius = dp(22).toFloat() }
             setPadding(dp(18), dp(16), dp(14), dp(16))
             isClickable = true
             foreground = ripple()
@@ -205,7 +205,7 @@ class PlaylistsActivity : AppCompatActivity() {
         c.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
         c.addView(ImageView(this).apply {
             setImageResource(R.drawable.ms_play)
-            imageTintList = ColorStateList.valueOf(cor(R.color.ic_fundo_inicio))
+            imageTintList = ColorStateList.valueOf(cor(R.color.mp_card_inicio))
             background = Ui.fundo(0xFFFFFFFF.toInt(), dp(26).toFloat())
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { leftMargin = dp(14) })

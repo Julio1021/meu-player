@@ -152,7 +152,7 @@ class AjustesActivity : AppCompatActivity() {
             isSingleSelection = true
             isSelectionRequired = true
         }
-        val opcoes = listOf(App.TEMA_SISTEMA to "Sistema", App.TEMA_CLARO to "Claro", App.TEMA_ESCURO to "Escuro")
+        val opcoes = listOf(App.TEMA_SISTEMA to "Sistema", App.TEMA_CLARO to "Lavanda", App.TEMA_ESCURO to "Escuro")
         val ids = HashMap<Int, Int>()
         opcoes.forEach { (t, rot) ->
             val b = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {

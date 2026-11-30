@@ -1,23 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Tema claro -->
-    <color name="mp_fundo">#F4F6FA</color>
-    <color name="mp_superficie">#FFFFFF</color>
-    <color name="mp_superficie2">#EDF0F5</color>
-    <color name="mp_linha">#E1E5EC</color>
-    <color name="mp_texto">#11151C</color>
-    <color name="mp_texto2">#5A6475</color>
-    <color name="mp_destaque">#1F6FEB</color>
-    <color name="mp_destaque_suave">#1A1F6FEB</color>
+    <!-- Tema claro "Lavanda": tons suaves de lilás/índigo, sem branco puro -->
+    <color name="mp_fundo">#E9E6F4</color>
+    <color name="mp_superficie">#F4F1FB</color>
+    <color name="mp_superficie2">#DEDAEE</color>
+    <color name="mp_linha">#D0CBE4</color>
+    <color name="mp_texto">#1D1933</color>
+    <color name="mp_texto2">#5F5980</color>
+    <color name="mp_destaque">#5A48D8</color>
+    <color name="mp_destaque_suave">#265A48D8</color>
     <color name="mp_sobre_destaque">#FFFFFF</color>
-    <color name="mp_alerta">#B86E00</color>
-    <color name="mp_alerta_suave">#1FB86E00</color>
-    <color name="mp_ok">#1B8A4A</color>
-    <color name="mp_ok_suave">#1A1B8A4A</color>
-    <color name="mp_erro">#D23F31</color>
-    <color name="mp_erro_suave">#1AD23F31</color>
-    <color name="mp_nav">#F2FFFFFF</color>
-    <color name="mp_miniatura">#DDE3EC</color>
+    <color name="mp_alerta">#A65F00</color>
+    <color name="mp_alerta_suave">#24A65F00</color>
+    <color name="mp_ok">#1D8752</color>
+    <color name="mp_ok_suave">#211D8752</color>
+    <color name="mp_erro">#C73A2E</color>
+    <color name="mp_erro_suave">#21C73A2E</color>
+    <color name="mp_nav">#F5EFEBF9</color>
+    <color name="mp_miniatura">#D8D3EA</color>
+    <!-- Cartão "Continuar assistindo" -->
+    <color name="mp_card_inicio">#4B3BC9</color>
+    <color name="mp_card_fim">#9370F2</color>
+    <!-- Ícone do app -->
     <color name="ic_fundo_inicio">#0B3D91</color>
     <color name="ic_fundo_fim">#2F80ED</color>
 </resources>

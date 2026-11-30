@@ -135,6 +135,11 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         object : android.view.OrientationEventListener(this) {
             override fun onOrientationChanged(g: Int) {
                 if (!travada || g == ORIENTATION_UNKNOWN) return
+                // com a rotação automática desligada no celular, a escolha do botão vale até sair da tela cheia
+                val giroLigado = runCatching {
+                    Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION) == 1
+                }.getOrDefault(false)
+                if (!giroLigado) return
                 val retrato = g <= 20 || g >= 340
                 val deitado = g in 65..115 || g in 245..295
                 val pedido = requestedOrientation

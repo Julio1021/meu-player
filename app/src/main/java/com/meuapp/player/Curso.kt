@@ -167,8 +167,22 @@ object CursoApi {
     // ------------------------------------------------------------ índice
 
     /** Índice do curso: do cache (rápido) ou da internet ([atualizar]). */
+    /** Índices já lidos (o arquivo do curso pode ter vários MB): reabrir a tela é instantâneo. */
+    private val memIndice = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, IndiceCurso>>()
+
+    /** Idade (ms) do índice salvo no aparelho; null se ainda não há. */
+    fun idadeIndice(ctx: Context, slug: String): Long? =
+        File(pasta(ctx, slug), "indice.json").takeIf { it.exists() }?.let { System.currentTimeMillis() - it.lastModified() }
+
     fun indice(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
-        if (ehConcursos(slug)) return indiceEc(ctx, slug, atualizar)
+        val arq = File(pasta(ctx, slug), "indice.json")
+        if (!atualizar) memIndice[slug]?.let { (t, ind) -> if (arq.lastModified() == t) return ind }
+        val ind = if (ehConcursos(slug)) indiceEc(ctx, slug, atualizar) else indiceCj(ctx, slug, atualizar)
+        memIndice[slug] = arq.lastModified() to ind
+        return ind
+    }
+
+    private fun indiceCj(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
         val fToc = File(pasta(ctx, slug), "indice.json")
         val fEst = File(pasta(ctx, slug), "estimativas.json")
         var toc = if (atualizar) null else ler(fToc)
@@ -360,10 +374,26 @@ object CursoApi {
 
     /** Duração (s) lida do cabeçalho do .mp4: começo do arquivo e, se preciso, o fim. */
     private fun duracaoDoArquivo(url: String): Int = runCatching {
-        val (ini, total) = faixa(url, 0, 256 * 1024 - 1)
+        val (ini, total) = faixa(url, 0, 64 * 1024 - 1)
         duracaoMvhd(ini).takeIf { it > 0 }
-            ?: if (total > 256 * 1024) duracaoMvhd(faixa(url, (total - 2 * 1024 * 1024).coerceAtLeast(0), total - 1).first) else 0
+            ?: if (total > 64 * 1024) duracaoMvhd(faixa(url, (total - 1024 * 1024).coerceAtLeast(0), total - 1).first) else 0
     }.getOrDefault(0)
+
+    /** Aplica as durações já descobertas (sem internet). */
+    private fun duracoesSalvas(ctx: Context, slug: String, videos: List<VideoAula>): List<VideoAula> {
+        val salvas = runCatching { JSONObject(ler(File(pasta(ctx, slug), "duracoes.json")) ?: "{}") }.getOrElse { JSONObject() }
+        return videos.map { v -> if (v.duracao == 0 && salvas.optInt(v.id) > 0) v.copy(duracao = salvas.optInt(v.id)) else v }
+    }
+
+    /**
+     * Descobre as durações que faltam (em segundo plano, depois que a lista já
+     * apareceu). Devolve as seções atualizadas, ou null se nada mudou.
+     */
+    fun completarDuracoesDoCapitulo(ctx: Context, slug: String, secoes: List<Secao>): List<Secao>? {
+        if (secoes.none { s -> s.videos.any { it.duracao == 0 } }) return null
+        val novas = secoes.map { s -> s.copy(videos = completarDuracoes(ctx, slug, s.videos)) }
+        return novas.takeIf { it != secoes }
+    }
 
     /** Completa as durações que faltam (lendo os arquivos em paralelo) e guarda. */
     private fun completarDuracoes(ctx: Context, slug: String, videos: List<VideoAula>): List<VideoAula> {
@@ -373,7 +403,7 @@ object CursoApi {
         if (faltam.isNotEmpty()) {
             val pool = Executors.newFixedThreadPool(6)
             try {
-                val lidas = pool.invokeAll(faltam.map { v -> Callable { v.id to duracaoDoArquivo(v.url) } }, 60, TimeUnit.SECONDS)
+                val lidas = pool.invokeAll(faltam.map { v -> Callable { v.id to duracaoDoArquivo(v.economica ?: v.url) } }, 60, TimeUnit.SECONDS)
                     .mapNotNull { runCatching { it.get() }.getOrNull() }
                 synchronized(this) {
                     val atual = runCatching { JSONObject(ler(f) ?: "{}") }.getOrElse { JSONObject() }
@@ -665,12 +695,8 @@ object CursoApi {
         val achados = r.flatMap { it.videos }
         log.append("Resultado: ${achados.size} vídeos · ${achados.sumOf { it.duracao } / 60} min\n")
         diagnostico = log.toString()
-        if (r.isNotEmpty()) runCatching {
-            val todos = r.flatMap { it.videos }
-            gravar(File(pasta(ctx, slug), "resumo2_${cap.chapterId}.json"), JSONObject()
-                .put("videos", todos.size).put("duracao", todos.sumOf { it.duracao })
-                .put("ids", JSONArray(todos.map { it.id })).toString())
-        } else File(pasta(ctx, slug), "resumo2_${cap.chapterId}.json").delete()
+        if (r.isNotEmpty()) salvarResumo(ctx, slug, cap.chapterId, r)
+        else File(pasta(ctx, slug), "resumo2_${cap.chapterId}.json").delete()
         return r
     }
 
@@ -690,7 +716,8 @@ object CursoApi {
                     val f = File(dir, "$itemId.json")
                     var origem = "cache"
                     // Concursos: os links vencem; dados com mais de 50 min são buscados de novo
-                    val velho = ec && f.exists() && System.currentTimeMillis() - f.lastModified() > 50 * 60_000
+                    // Concursos: dados com mais de 12 h são buscados de novo (links vencidos são renovados ao tocar)
+                    val velho = ec && f.exists() && System.currentTimeMillis() - f.lastModified() > 12 * 3600_000L
                     val txt = (if (atualizar || velho) null else ler(f)) ?: try {
                         origem = "internet"
                         (if (ec) baixarAulaEc(ctx, itemId) else baixarItem(ctx, itemId)).also { gravar(f, it) }
@@ -704,7 +731,7 @@ object CursoApi {
                     linhas[itemId] = "• ${tituloIndice.take(50)} [$itemId] tipos=${cap.tiposPorItem[itemId]}\n   $origem · " +
                         (if (txt == null) "sem resposta" else "${txt.length / 1024} KB · ${sec?.second?.size ?: 0} vídeos · ${if (ec) descreverEc(txt) else descrever(txt)}")
                     sec?.let { (t, v) ->
-                        if (ec) Secao(itemId, "Vídeos", completarDuracoes(ctx, slug, v))
+                        if (ec) Secao(itemId, "Vídeos", duracoesSalvas(ctx, slug, v))
                         else Secao(itemId, tituloIndice.ifBlank { t }, v)
                     }
                 }
@@ -730,6 +757,16 @@ object CursoApi {
             Secao(id, if (ec) "Vídeos" else titulo.ifBlank { tt }, vs).takeIf { vs.isNotEmpty() }
         }
         return r.takeIf { it.isNotEmpty() }
+    }
+
+    /** Guarda o resumo (quantidade e duração) mostrado no cartão do capítulo. */
+    fun salvarResumo(ctx: Context, slug: String, chapterId: String, secoes: List<Secao>) {
+        runCatching {
+            val todos = secoes.flatMap { it.videos }
+            gravar(File(pasta(ctx, slug), "resumo2_$chapterId.json"), JSONObject()
+                .put("videos", todos.size).put("duracao", todos.sumOf { it.duracao })
+                .put("ids", JSONArray(todos.map { it.id })).toString())
+        }
     }
 
     /** Resumo salvo de um capítulo já aberto: (quantidade, duração, ids dos vídeos). */

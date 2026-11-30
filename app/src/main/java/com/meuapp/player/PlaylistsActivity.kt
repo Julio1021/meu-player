@@ -63,7 +63,10 @@ class PlaylistsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         barra.aoVoltar()
-        carregar(atualizar = indice == null || semLogin)
+        // da internet só quando falta o índice, o login falhou ou ele tem mais de 6 h
+        val slug = CursoApi.cursoAtual(this)
+        val idade = slug?.let { CursoApi.idadeIndice(this, it) }
+        carregar(atualizar = semLogin || idade == null || (indice == null && idade > 6 * 3600_000L))
     }
 
     /** Mostra o cache na hora e atualiza pela internet em seguida. */
@@ -73,7 +76,8 @@ class PlaylistsActivity : AppCompatActivity() {
         if (indice?.slug != slug) indice = null
         Thread {
             val doCache = runCatching { CursoApi.indice(this, slug, atualizar = false) }.getOrNull()
-            runOnUiThread { if (doCache != null) indice = doCache; carregando = atualizar || doCache == null; montar() }
+            // com o índice salvo, a lista aparece na hora; a atualização roda por trás, sem travar a tela
+            runOnUiThread { if (doCache != null) indice = doCache; carregando = doCache == null; montar() }
             if (atualizar || doCache == null) {
                 val r = runCatching { CursoApi.indice(this, slug, atualizar = true) }
                 runOnUiThread {

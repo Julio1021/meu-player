@@ -66,6 +66,11 @@ class CapituloActivity : AppCompatActivity() {
                     }
                 }
                 runOnUiThread { secoes = s; montar() }
+                // durações que faltam (Concursos): descobertas por trás, depois que a lista já apareceu
+                CursoApi.completarDuracoesDoCapitulo(this, slug, s)?.let { novas ->
+                    CursoApi.salvarResumo(this, slug, c.chapterId, novas)
+                    runOnUiThread { if (!isDestroyed) { secoes = novas; montar() } }
+                }
                 CursoApi.baixarLegendas(this, s.flatMap { it.videos })
             } catch (e: Exception) {
                 runOnUiThread {

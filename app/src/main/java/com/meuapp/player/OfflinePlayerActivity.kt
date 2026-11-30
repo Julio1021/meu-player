@@ -63,6 +63,8 @@ class OfflinePlayerActivity : AppCompatActivity() {
             keepScreenOn = true
         }
         barraVermelha(view)
+        // repetir o vídeo
+        view.setRepeatToggleModes(androidx.media3.common.util.RepeatModeUtil.REPEAT_TOGGLE_MODE_ONE)
         setContentView(view)
 
         p.playbackParameters = PlaybackParameters(prefs.getFloat("velocidade", 1f))

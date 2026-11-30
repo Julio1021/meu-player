@@ -210,6 +210,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             setShowSubtitleButton(true)
             setShowNextButton(true)
             setShowPreviousButton(true)
+            // repetir: desligado → este vídeo → o capítulo inteiro
+            setRepeatToggleModes(androidx.media3.common.util.RepeatModeUtil.REPEAT_TOGGLE_MODE_ONE or
+                androidx.media3.common.util.RepeatModeUtil.REPEAT_TOGGLE_MODE_ALL)
             controllerShowTimeoutMs = 3500
             keepScreenOn = true
             setFullscreenButtonClickListener { cheia ->
@@ -435,6 +438,13 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                     if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) fimDoVideo()
                     atualizarTopo()
                 }
+                override fun onRepeatModeChanged(modo: Int) {
+                    Ui.aviso(this@PlaylistPlayerActivity, when (modo) {
+                        Player.REPEAT_MODE_ONE -> "Repetir: este vídeo"
+                        Player.REPEAT_MODE_ALL -> "Repetir: o capítulo inteiro"
+                        else -> "Repetição desligada"
+                    })
+                }
                 override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, reason: Int) {
                     // voltou o vídeo (ou pulou) durante a contagem: cancela o "A seguir"
                     if (reason == Player.DISCONTINUITY_REASON_SEEK) esconderASeguir()
@@ -584,8 +594,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             Ui.aviso(this, "Timer: aula pausada no fim do vídeo")
             return
         }
-        // na janela flutuante, quem segue para o próximo é o serviço
-        if (emPip) return
+        // na janela flutuante (ou repetindo o vídeo), quem decide é o serviço
+        if (emPip || c.repeatMode == Player.REPEAT_MODE_ONE) return
         listaMontadaPara = -1
         atualizarTopo()
         if (!c.hasNextMediaItem()) { mostrarFimDoCapitulo(); return }

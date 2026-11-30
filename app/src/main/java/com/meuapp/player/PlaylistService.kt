@@ -168,6 +168,8 @@ class PlaylistService : MediaSessionService() {
                 aSeguirCancelado = false
                 handler.removeCallbacks(seguranca)
                 when {
+                    // repetir este vídeo: volta ao começo dele (o timer "fim desta aula" ainda vale)
+                    player.repeatMode == Player.REPEAT_MODE_ONE && !timerFimDaAula -> { player.seekTo(player.currentMediaItemIndex, 0); player.play() }
                     // timer "fim desta aula": fica pausado
                     timerFimDaAula -> { desligarTimer(); parouPeloTimer = true }
                     !telaAtiva -> if (player.hasNextMediaItem()) { player.seekToNextMediaItem(); player.play() }

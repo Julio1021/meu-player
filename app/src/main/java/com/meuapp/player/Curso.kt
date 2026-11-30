@@ -265,7 +265,7 @@ object CursoApi {
     private fun duracaoEc(v: JSONObject): Int {
         for (k in v.keys()) {
             val kl = k.lowercase()
-            if (!(kl.contains("dura") || kl.contains("tempo") || kl == "length")) continue
+            if (!(kl.contains("dura") || kl.contains("tempo") || kl == "length" || kl.contains("segundos") || kl.contains("seconds"))) continue
             val x = v.opt(k)
             val s = x?.toString().orEmpty()
             if (s.contains(':')) return hms(s)
@@ -321,6 +321,67 @@ object CursoApi {
         }
         "vídeos na aula: ${arr.length()}\n" + linhas.joinToString("\n")
     }.getOrElse { "não é JSON: ${json.take(80)}" }
+
+    // Duração: o Concursos não informa nos dados da aula; é lida do cabeçalho do
+    // próprio arquivo (poucos KB) e guardada, para não ler de novo.
+
+    private fun u32(b: ByteArray, i: Int): Long =
+        ((b[i].toLong() and 0xff) shl 24) or ((b[i + 1].toLong() and 0xff) shl 16) or ((b[i + 2].toLong() and 0xff) shl 8) or (b[i + 3].toLong() and 0xff)
+
+    private fun duracaoMvhd(b: ByteArray): Int {
+        val alvo = "mvhd".toByteArray()
+        var i = 0
+        while (i + 4 <= b.size) {
+            if (b[i] == alvo[0] && b[i + 1] == alvo[1] && b[i + 2] == alvo[2] && b[i + 3] == alvo[3]) {
+                val p = i + 4
+                if (p + 32 > b.size) return 0
+                val v1 = b[p].toInt() == 1
+                val escala = if (v1) u32(b, p + 20) else u32(b, p + 12)
+                val dur = if (v1) (u32(b, p + 24) shl 32) or u32(b, p + 28) else u32(b, p + 16)
+                return if (escala > 0) (dur / escala).toInt() else 0
+            }
+            i++
+        }
+        return 0
+    }
+
+    private fun faixa(url: String, de: Long, ate: Long): Pair<ByteArray, Long> {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 10_000; c.readTimeout = 15_000
+            c.setRequestProperty("Range", "bytes=$de-$ate")
+            val total = c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: -1L
+            val b = c.inputStream.use { it.readBytes() }
+            return b to total
+        } finally { c.disconnect() }
+    }
+
+    /** Duração (s) lida do cabeçalho do .mp4: começo do arquivo e, se preciso, o fim. */
+    private fun duracaoDoArquivo(url: String): Int = runCatching {
+        val (ini, total) = faixa(url, 0, 256 * 1024 - 1)
+        duracaoMvhd(ini).takeIf { it > 0 }
+            ?: if (total > 256 * 1024) duracaoMvhd(faixa(url, (total - 2 * 1024 * 1024).coerceAtLeast(0), total - 1).first) else 0
+    }.getOrDefault(0)
+
+    /** Completa as durações que faltam (lendo os arquivos em paralelo) e guarda. */
+    private fun completarDuracoes(ctx: Context, slug: String, videos: List<VideoAula>): List<VideoAula> {
+        val f = File(pasta(ctx, slug), "duracoes.json")
+        val salvas = synchronized(this) { runCatching { JSONObject(ler(f) ?: "{}") }.getOrElse { JSONObject() } }
+        val faltam = videos.filter { it.duracao == 0 && salvas.optInt(it.id) == 0 }
+        if (faltam.isNotEmpty()) {
+            val pool = Executors.newFixedThreadPool(6)
+            try {
+                val lidas = pool.invokeAll(faltam.map { v -> Callable { v.id to duracaoDoArquivo(v.url) } }, 60, TimeUnit.SECONDS)
+                    .mapNotNull { runCatching { it.get() }.getOrNull() }
+                synchronized(this) {
+                    val atual = runCatching { JSONObject(ler(f) ?: "{}") }.getOrElse { JSONObject() }
+                    lidas.forEach { (id, d) -> if (d > 0) { atual.put(id, d); salvas.put(id, d) } }
+                    gravar(f, atual.toString())
+                }
+            } finally { pool.shutdownNow() }
+        }
+        return videos.map { v -> if (v.duracao == 0 && salvas.optInt(v.id) > 0) v.copy(duracao = salvas.optInt(v.id)) else v }
+    }
 
     /** Links já renovados (o link assinado do Concursos vence depois de um tempo). */
     private val renovados = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -634,7 +695,10 @@ object CursoApi {
                     val sec = txt?.let { t -> runCatching { if (ec) videosEc(t) else videosDe(t) }.onFailure { e -> origem += " · leitura falhou: ${e.message}" }.getOrNull() }
                     linhas[itemId] = "• ${tituloIndice.take(50)} [$itemId] tipos=${cap.tiposPorItem[itemId]}\n   $origem · " +
                         (if (txt == null) "sem resposta" else "${txt.length / 1024} KB · ${sec?.second?.size ?: 0} vídeos · ${if (ec) descreverEc(txt) else descrever(txt)}")
-                    sec?.let { (t, v) -> Secao(itemId, if (ec) "Vídeos" else tituloIndice.ifBlank { t }, v) }
+                    sec?.let { (t, v) ->
+                        if (ec) Secao(itemId, "Vídeos", completarDuracoes(ctx, slug, v))
+                        else Secao(itemId, tituloIndice.ifBlank { t }, v)
+                    }
                 }
             }, 120, TimeUnit.SECONDS).map { runCatching { it.get() }.getOrNull() }
         } finally {

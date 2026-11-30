@@ -167,7 +167,7 @@ class AjustesActivity : AppCompatActivity() {
                 if (t != App.tema(this)) {
                     App.definirTema(this, t)
                     // o Vidro (e a volta dele) usa o mesmo modo escuro: refaz a tela na hora
-                    grupo.post { if (!isFinishing) recreate() }
+                    grupo.post { if (!isFinishing && !isDestroyed && !isChangingConfigurations) recreate() }
                 }
             }
         }

@@ -336,6 +336,93 @@ object CursoApi {
         return primeira
     }
 
+    // ------------------------------------------------------------ investigação dos nomes
+
+    private fun textos(x: Any?, saida: MutableList<String>, limite: Int = 40) {
+        if (saida.size >= limite) return
+        when (x) {
+            is JSONObject -> {
+                x.optString("text").takeIf { it.isNotBlank() }?.let { saida += it }
+                x.keys().forEach { k -> if (k != "text") textos(x.opt(k), saida, limite) }
+            }
+            is JSONArray -> for (i in 0 until x.length()) textos(x.opt(i), saida, limite)
+            is String -> if (x.contains('<') && x.contains('>')) {
+                Regex("<[^>]+>").replace(x, " ").replace(Regex("\\s+"), " ").trim().takeIf { it.isNotBlank() }?.let { saida += it }
+            }
+        }
+    }
+
+    /** Títulos (heading) dentro de um bloco de texto: tiptap (JSON) ou HTML. */
+    private fun titulosDe(x: Any?, saida: MutableList<String>) {
+        when (x) {
+            is JSONObject -> {
+                if (x.optString("type").contains("heading", true)) {
+                    val t = mutableListOf<String>(); textos(x.optJSONArray("content"), t)
+                    if (t.isNotEmpty()) saida += "H${x.optJSONObject("attrs")?.optInt("level") ?: "?"}: " + t.joinToString(" ")
+                }
+                x.keys().forEach { k -> titulosDe(x.opt(k), saida) }
+            }
+            is JSONArray -> for (i in 0 until x.length()) titulosDe(x.opt(i), saida)
+            is String -> Regex("<h([1-6])[^>]*>(.*?)</h\\1>", RegexOption.DOT_MATCHES_ALL).findAll(x).forEach { m ->
+                saida += "H${m.groupValues[1]}: " + Regex("<[^>]+>").replace(m.groupValues[2], "").trim()
+            }
+        }
+    }
+
+    /**
+     * Relatório para descobrir como o site chama cada vídeo: campos do bloco,
+     * títulos e texto que aparecem antes dele, e a navegação do site.
+     */
+    fun investigarNomes(ctx: Context, cap: CapituloCurso, progresso: (String) -> Unit): String {
+        val r = StringBuilder("INVESTIGAÇÃO DOS NOMES DOS VÍDEOS\nCapítulo: ${cap.nome} (${cap.chapterId})\n")
+        val alvo = cap.itens.filter { it.first in cap.itensComVideo }.take(3)
+        var navegacaoFeita = false
+        var estruturaFeita = false
+        alvo.forEachIndexed { n, (itemId, titulo) ->
+            progresso("Seção ${n + 1} de ${alvo.size}…")
+            r.append("\n═══ ${titulo.trim()} [$itemId] ═══\n")
+            val o = runCatching { baixarPaginas(ctx, itemId, false) }.getOrElse { e -> r.append("ERRO: ${e.message}\n"); return@forEachIndexed }
+            val d = o.optJSONObject("data")
+            r.append("item: title=\"${d?.optString("title")}\" name=\"${d?.optString("name")}\" · meta=${o.optJSONObject("meta")}\n")
+            val subs = d?.optJSONArray("sub_blocks") ?: JSONArray()
+            var ultTitulos = listOf<String>()
+            var ultTexto = ""
+            for (i in 0 until subs.length()) {
+                val sb = subs.optJSONObject(i) ?: continue
+                val tipo = sb.optString("type")
+                if (!estruturaFeita && tipo == "tiptap") {
+                    estruturaFeita = true
+                    r.append("── estrutura de um bloco de texto (#$i) ──\n")
+                    r.append("chaves: ${sb.keys().asSequence().joinToString(",")}\n")
+                    r.append("data: ${sb.optJSONObject("data")?.toString()?.take(700)}\n")
+                    r.append("sub_block_content: ${sb.optString("sub_block_content").take(300)}\n")
+                }
+                if (!tipo.contains("video", true)) {
+                    val tt = mutableListOf<String>(); titulosDe(sb, tt)
+                    if (tt.isNotEmpty()) ultTitulos = tt.takeLast(3)
+                    val tx = mutableListOf<String>(); textos(sb.optJSONObject("data") ?: sb.optJSONObject("simple_data"), tx, 6)
+                    tx.joinToString(" ").trim().takeIf { it.isNotBlank() }?.let { ultTexto = it }
+                    continue
+                }
+                val res = sb.optJSONObject("data")?.optJSONObject("resolved")
+                r.append("\n▶ #$i bloco=${sb.optString("id")}\n")
+                r.append("   name=\"${res?.optString("name")}\" · original=\"${res?.optString("original_name")}\" · ${res?.optString("video_duration")}\n")
+                r.append("   data.title=\"${sb.optJSONObject("data")?.optString("title")}\" · simple.title=\"${sb.optJSONObject("simple_data")?.optString("title")}\" · sub_block_content=\"${sb.optString("sub_block_content").take(120)}\"\n")
+                r.append("   títulos antes: ${ultTitulos.joinToString("  |  ").ifBlank { "nenhum" }}\n")
+                r.append("   texto antes: \"${ultTexto.takeLast(160)}\"\n")
+                val outros = sb.keys().asSequence().filter { k -> k.contains("title", true) || k.contains("name", true) || k.contains("label", true) }
+                    .map { k -> "$k=${sb.opt(k)}" }.toList()
+                if (outros.isNotEmpty()) r.append("   outros campos: ${outros.joinToString(" · ").take(300)}\n")
+                if (!navegacaoFeita) {
+                    navegacaoFeita = true
+                    val nav = runCatching { get(ctx, "$API/v3/mci/blocks/${sb.optString("id")}/navigation") }.getOrElse { e -> "ERRO: ${e.message}" }
+                    r.append("   navegação do site: ${nav.take(2500)}\n")
+                }
+            }
+        }
+        return r.toString()
+    }
+
     /** Diagnóstico da última carga de capítulo (para copiar e enviar). */
     @Volatile var diagnostico: String = ""
 

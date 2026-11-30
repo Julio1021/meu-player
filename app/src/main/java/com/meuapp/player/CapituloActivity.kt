@@ -203,6 +203,37 @@ class CapituloActivity : AppCompatActivity() {
                 Ui.aviso(this@CapituloActivity, "Diagnóstico copiado")
             }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+        corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = "Investigar os nomes dos vídeos"; isAllCaps = false; textSize = 13f
+            setOnClickListener { investigarNomes() }
+        }, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    /** Lê o conteúdo completo de algumas seções e monta o relatório dos nomes. */
+    private fun investigarNomes() {
+        val c = cap ?: return
+        val janela = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Investigando os nomes")
+            .setMessage("Lendo o conteúdo das seções…")
+            .setCancelable(false)
+            .show()
+        Thread {
+            val rel = runCatching {
+                CursoApi.investigarNomes(this, c) { msg -> runOnUiThread { janela.setMessage(msg) } }
+            }.getOrElse { e -> "ERRO: ${e.javaClass.simpleName}: ${e.message}" }
+            val texto = "Meu Player ${versaoApp(this)}\n$rel"
+            runOnUiThread {
+                janela.dismiss()
+                if (isFinishing) return@runOnUiThread
+                getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("Investigação", texto))
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle("Relatório copiado")
+                    .setMessage("Cole aqui na conversa para eu ajustar os nomes.")
+                    .setPositiveButton("Ok", null)
+                    .show()
+            }
+        }.start()
     }
 
     private fun linhaVideo(sec: Secao, v: VideoAula, ultimo: Boolean): View {

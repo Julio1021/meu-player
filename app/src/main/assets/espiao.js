@@ -12,7 +12,8 @@
   // Respostas da API do curso (índice, itens, capítulos) e cabeçalhos de acesso
   // usados pelo site — para o app montar a lista de vídeos do capítulo.
   var API = window.__mpApi = [];
-  var CAB = window.__mpCab = {};
+  var CAB = window.__mpCab = {};          // login do Carreiras Jurídicas (estrategia.com)
+  var CABEC = window.__mpCabEc = {};      // login do Estratégia Concursos (outro sistema)
   // Todas as respostas JSON do site (qualquer plataforma) — para a investigação de cursos
   // de outras áreas (ex.: Estratégia Concursos, que usa outra API).
   var TODAS = window.__mpTodas = [];
@@ -38,9 +39,12 @@
 
   function guardarCabecalho(url, nome, valor) {
     try {
-      if (!/estrategia/i.test(String(url || ''))) return;
+      var u = String(url || '');
+      try { u = new URL(u, location.href).href; } catch (e) {}
+      var alvo = /estrategiaconcursos/i.test(u) ? CABEC : (/estrategia/i.test(u) ? CAB : null);
+      if (!alvo) return;
       var n = String(nome).toLowerCase();
-      if (/authorization|token|^x-|session|client|tenant|vertical/.test(n) && n !== 'x-requested-with') CAB[nome] = String(valor);
+      if (/authorization|token|^x-|session|client|tenant|vertical/.test(n) && n !== 'x-requested-with') alvo[nome] = String(valor);
     } catch (e) {}
   }
   var vistos = {};

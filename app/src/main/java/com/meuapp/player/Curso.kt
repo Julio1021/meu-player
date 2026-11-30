@@ -27,7 +27,8 @@ data class CapituloCurso(
     val itens: List<Pair<String, String>>, // (item_id, título) das seções
     val itensComVideo: Set<String>,          // seções que têm vídeo (pelo índice)
     val tiposPorItem: Map<String, String> = emptyMap(), // contagem por tipo (diagnóstico)
-    val estimativa: Int                      // segundos de vídeo informados pelo site (0 = desconhecido)
+    val estimativa: Int,                     // segundos de vídeo informados pelo site (0 = desconhecido)
+    val descricao: String = ""               // assunto da aula (Estratégia Concursos)
 )
 
 data class IndiceCurso(val slug: String, val id: String, val nome: String, val capitulos: List<CapituloCurso>)
@@ -41,6 +42,11 @@ class SemLogin(msg: String) : IOException(msg)
  */
 object CursoApi {
     private const val API = "https://api.estrategia.com"
+    private const val EC_API = "https://api.estrategiaconcursos.com.br"
+
+    /** Curso do Estratégia Concursos (slug "ec-<id>"); os demais são do Carreiras Jurídicas (LDI). */
+    fun ehConcursos(slug: String) = slug.startsWith("ec-")
+    private fun idEc(slug: String) = slug.removePrefix("ec-")
     private val ignorar = setOf("range", "host", "connection", "accept-encoding", "content-length", "cookie",
         "if-none-match", "if-modified-since", "accept")
 
@@ -70,16 +76,16 @@ object CursoApi {
     fun selecionar(ctx: Context, slug: String) = prefs(ctx).edit().putString("selecionado", slug).apply()
 
     /** Cabeçalhos de acesso que o site usa na API (salvos quando o site é aberto). */
-    fun salvarCabecalhos(ctx: Context, novos: Map<String, String>, ua: String?) {
+    fun salvarCabecalhos(ctx: Context, novos: Map<String, String>, ua: String?, chave: String = "cab") {
         if (novos.isEmpty() && ua == null) return
-        val o = runCatching { JSONObject(prefs(ctx).getString("cab", "{}")) }.getOrElse { JSONObject() }
+        val o = runCatching { JSONObject(prefs(ctx).getString(chave, "{}")) }.getOrElse { JSONObject() }
         var mudou = false
         novos.forEach { (k, v) ->
             if (k.lowercase() in ignorar || v.isBlank()) return@forEach
             if (o.optString(k) != v) { o.put(k, v); mudou = true }
         }
         val e = prefs(ctx).edit()
-        if (mudou) e.putString("cab", o.toString())
+        if (mudou) e.putString(chave, o.toString())
         if (ua != null) e.putString("ua", ua)
         e.apply()
     }
@@ -120,6 +126,12 @@ object CursoApi {
             }
             m["Origin"] = "https://cj.estrategia.com"
             m["Referer"] = "https://cj.estrategia.com/"
+        } else if (host == "api.estrategiaconcursos.com.br") {
+            runCatching { JSONObject(prefs(ctx).getString("cab_ec", "{}")) }.getOrNull()?.let { o ->
+                o.keys().forEach { k -> m[k] = o.optString(k) }
+            }
+            m["Origin"] = "https://www.estrategiaconcursos.com.br"
+            m["Referer"] = "https://www.estrategiaconcursos.com.br/"
         }
         prefs(ctx).getString("ua", null)?.let { m["User-Agent"] = it }
         CookieManager.getInstance().getCookie(url)?.let { m["Cookie"] = it }
@@ -155,6 +167,7 @@ object CursoApi {
 
     /** Índice do curso: do cache (rápido) ou da internet ([atualizar]). */
     fun indice(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
+        if (ehConcursos(slug)) return indiceEc(ctx, slug, atualizar)
         val fToc = File(pasta(ctx, slug), "indice.json")
         val fEst = File(pasta(ctx, slug), "estimativas.json")
         var toc = if (atualizar) null else ler(fToc)
@@ -194,6 +207,145 @@ object CursoApi {
         val nome = raiz.optString("name").trim()
         registrarCurso(ctx, slug, nome)
         return IndiceCurso(slug, id, nome, lista)
+    }
+
+    // ------------------------------------------------------------ Estratégia Concursos
+    // Curso → aulas (viram os "capítulos") → vídeos. Os links dos vídeos vêm assinados
+    // e vencem: por isso os dados de uma aula são renovados depois de um tempo.
+
+    private fun indiceEc(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
+        val f = File(pasta(ctx, slug), "indice.json")
+        var txt = if (atualizar) null else ler(f)
+        if (txt == null) {
+            txt = get(ctx, "$EC_API/api/aluno/curso/${idEc(slug)}")
+            gravar(f, txt)
+        }
+        val d = JSONObject(txt).optJSONObject("data") ?: throw IOException("Curso em formato inesperado.")
+        val aulas = d.optJSONArray("aulas") ?: JSONArray()
+        val caps = (0 until aulas.length()).mapNotNull { i ->
+            val a = aulas.optJSONObject(i) ?: return@mapNotNull null
+            val id = a.opt("id")?.toString()?.takeIf { it.isNotBlank() && it != "null" } ?: return@mapNotNull null
+            val nomeOriginal = a.optString("nome").trim()
+            val nomeAula = nomeOriginal.replace(Regex("\\s*\\(Prof[^)]*\\)\\s*", RegexOption.IGNORE_CASE), " ").trim()
+            val assunto = a.optString("conteudo").trim().removeSuffix(".").let { if (it == "null") "" else it }
+            val desc = (if (!a.optBoolean("is_disponivel", true)) "Ainda não liberada · " else "") + assunto
+            CapituloCurso(id, nomeAula.ifBlank { "Aula ${i + 1}" }, i, listOf(id to nomeOriginal.ifBlank { "Vídeos" }),
+                setOf(id), emptyMap(), 0, desc)
+        }
+        val nome = d.optString("nome").trim()
+        registrarCurso(ctx, slug, nome)
+        return IndiceCurso(slug, idEc(slug), nome, caps)
+    }
+
+    private fun baixarAulaEc(ctx: Context, aulaId: String) = get(ctx, "$EC_API/api/aluno/aula/$aulaId")
+
+    private fun coletarMp4(x: Any?, saida: MutableList<String>) {
+        when (x) {
+            is JSONObject -> x.keys().forEach { k -> coletarMp4(x.opt(k), saida) }
+            is JSONArray -> for (i in 0 until x.length()) coletarMp4(x.opt(i), saida)
+            is String -> if (ehMp4(x)) saida += x
+        }
+    }
+
+    private fun qualidadeUrl(u: String) = Regex("[_/-](\\d{3,4})p[._/]").find(u.substringBefore('?'))?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
+    /** Primeira lista de objetos que citam .mp4 (se "videos" não estiver onde se espera). */
+    private fun acharListaDeVideos(x: Any?): JSONArray? {
+        when (x) {
+            is JSONArray -> {
+                val temMp4 = (0 until x.length()).any { i -> x.optJSONObject(i)?.let { o -> mutableListOf<String>().also { coletarMp4(o, it) }.isNotEmpty() } == true }
+                if (temMp4) return x
+                for (i in 0 until x.length()) acharListaDeVideos(x.opt(i))?.let { return it }
+            }
+            is JSONObject -> x.keys().forEach { k -> acharListaDeVideos(x.opt(k))?.let { return it } }
+        }
+        return null
+    }
+
+    private fun duracaoEc(v: JSONObject): Int {
+        for (k in v.keys()) {
+            val kl = k.lowercase()
+            if (!(kl.contains("dura") || kl.contains("tempo") || kl == "length")) continue
+            val x = v.opt(k)
+            val s = x?.toString().orEmpty()
+            if (s.contains(':')) return hms(s)
+            val n = s.toDoubleOrNull()?.toInt() ?: continue
+            if (n > 0) return if (kl.contains("min")) n * 60 else n
+        }
+        return 0
+    }
+
+    private fun nomeEc(v: JSONObject, ordem: Int) = listOf("titulo", "nome", "title", "name", "assunto", "descricao")
+        .firstNotNullOfOrNull { k -> v.optString(k).trim().takeIf { it.isNotBlank() && it != "null" && !it.startsWith("http") } }
+        ?: "Vídeo ${ordem + 1}"
+
+    private fun listaEc(json: String): JSONArray {
+        val o = JSONObject(json)
+        val d = o.optJSONObject("data") ?: o
+        return d.optJSONArray("videos")?.takeIf { it.length() > 0 } ?: acharListaDeVideos(d) ?: JSONArray()
+    }
+
+    private fun videosEc(json: String): Pair<String, List<VideoAula>> {
+        val d = JSONObject(json).let { it.optJSONObject("data") ?: it }
+        val arr = listaEc(json)
+        val r = mutableListOf<VideoAula>()
+        val vistos = HashSet<String>()
+        for (i in 0 until arr.length()) {
+            val v = arr.optJSONObject(i) ?: continue
+            val urls = mutableListOf<String>(); coletarMp4(v, urls)
+            val melhor = urls.maxByOrNull { qualidadeUrl(it) } ?: continue
+            val bruto = v.opt("id")?.toString()?.takeIf { it.isNotBlank() && it != "null" }
+                ?: Regex("/video/(\\d+)/").find(melhor)?.groupValues?.get(1) ?: melhor.substringBefore('?')
+            val id = "ec-$bruto"
+            if (!vistos.add(id)) continue
+            val legenda = mutableListOf<String>().also { l ->
+                fun busca(x: Any?) { when (x) {
+                    is JSONObject -> x.keys().forEach { k -> busca(x.opt(k)) }
+                    is JSONArray -> for (j in 0 until x.length()) busca(x.opt(j))
+                    is String -> if (x.startsWith("http") && Regex("\\.(vtt|srt)$", RegexOption.IGNORE_CASE).containsMatchIn(x.substringBefore('?'))) l += x
+                } }
+                busca(v)
+            }.firstOrNull()
+            r += VideoAula(id, nomeEc(v, r.size), melhor, duracaoEc(v), 0L, legenda)
+        }
+        return d.optString("nome").trim() to r
+    }
+
+    private fun descreverEc(json: String): String = runCatching {
+        val arr = listaEc(json)
+        val linhas = (0 until arr.length()).map { i ->
+            val v = arr.optJSONObject(i) ?: return@map "     #$i ?"
+            val urls = mutableListOf<String>(); coletarMp4(v, urls)
+            "     #$i id=${v.opt("id")} \"${nomeEc(v, i).take(50)}\" ${duracaoEc(v)}s · ${urls.size} mp4 (${urls.map { qualidadeUrl(it) }.distinct().joinToString("/")}p)" +
+                if (i == 0) "\n       chaves: ${v.keys().asSequence().joinToString(",")}" else ""
+        }
+        "vídeos na aula: ${arr.length()}\n" + linhas.joinToString("\n")
+    }.getOrElse { "não é JSON: ${json.take(80)}" }
+
+    /** Links já renovados (o link assinado do Concursos vence depois de um tempo). */
+    private val renovados = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun venceu(u: String): Boolean {
+        val exp = Regex("[?&]Expires=(\\d+)").find(u)?.groupValues?.get(1)?.toLongOrNull() ?: return false
+        return exp * 1000 < System.currentTimeMillis() + 120_000
+    }
+
+    /**
+     * Endereço válido de um vídeo do Concursos: se o link venceu, busca a aula de novo
+     * e usa o link novo do mesmo vídeo, na mesma qualidade.
+     */
+    fun urlFresca(ctx: Context, url: String): String {
+        if (!url.contains("cdn.estrategiaconcursos.com.br") || !venceu(url)) return url
+        val chave = url.substringBefore('?')
+        renovados[chave]?.takeIf { !venceu(it) }?.let { return it }
+        val slug = PlaylistAtual.slug
+        val aula = PlaylistAtual.chapterId
+        if (!ehConcursos(slug) || aula.isBlank()) return url
+        val txt = baixarAulaEc(ctx, aula)
+        gravar(File(File(pasta(ctx, slug), "itens2"), "$aula.json"), txt)
+        val todos = mutableListOf<String>(); coletarMp4(JSONObject(txt), todos)
+        todos.forEach { u -> renovados[u.substringBefore('?')] = u }
+        return renovados[chave] ?: url
     }
 
     // ------------------------------------------------------------ vídeos
@@ -434,7 +586,8 @@ object CursoApi {
         val log = StringBuilder()
         log.append("Capítulo: ${cap.nome} (${cap.chapterId}) · seções: ${cap.itens.size} · com vídeo pelo índice: ${cap.itensComVideo.size}\n")
         log.append("Tempo de vídeo pelo site: ${cap.estimativa / 60} min\n")
-        log.append("Pedido: ${urlItem(ctx, "{id}", 1)} · cabeçalhos salvos: ${cabecalhosPara(ctx, API).keys.joinToString()}\n")
+        if (ehConcursos(slug)) log.append("Estratégia Concursos · aula ${cap.chapterId} · cabeçalhos salvos: ${cabecalhosPara(ctx, "$EC_API/").keys.joinToString()}\n")
+        else log.append("Pedido: ${urlItem(ctx, "{id}", 1)} · cabeçalhos salvos: ${cabecalhosPara(ctx, API).keys.joinToString()}\n")
         var r = carregarSecoes(ctx, slug, cap, cap.itens.filter { it.first in cap.itensComVideo }, atualizar, progresso, log)
         if (r.isEmpty() && cap.itensComVideo.size < cap.itens.size) {
             log.append("Nenhum vídeo nas seções marcadas; tentando todas as seções…\n")
@@ -457,6 +610,7 @@ object CursoApi {
         progresso: (Int, Int) -> Unit, log: StringBuilder
     ): List<Secao> {
         val dir = File(pasta(ctx, slug), "itens2")
+        val ec = ehConcursos(slug)
         val feitos = java.util.concurrent.atomic.AtomicInteger(0)
         var semLogin: SemLogin? = null
         val linhas = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -466,19 +620,21 @@ object CursoApi {
                 Callable {
                     val f = File(dir, "$itemId.json")
                     var origem = "cache"
-                    val txt = (if (atualizar) null else ler(f)) ?: try {
+                    // Concursos: os links vencem; dados com mais de 50 min são buscados de novo
+                    val velho = ec && f.exists() && System.currentTimeMillis() - f.lastModified() > 50 * 60_000
+                    val txt = (if (atualizar || velho) null else ler(f)) ?: try {
                         origem = "internet"
-                        baixarItem(ctx, itemId).also { gravar(f, it) }
+                        (if (ec) baixarAulaEc(ctx, itemId) else baixarItem(ctx, itemId)).also { gravar(f, it) }
                     } catch (e: SemLogin) {
                         semLogin = e; origem = "SEM LOGIN (${e.message})"; ler(f)
                     } catch (e: Exception) {
                         origem = "ERRO ${e.javaClass.simpleName}: ${e.message}"; ler(f)
                     }
                     progresso(feitos.incrementAndGet(), alvo.size)
-                    val sec = txt?.let { t -> runCatching { videosDe(t) }.onFailure { e -> origem += " · leitura falhou: ${e.message}" }.getOrNull() }
+                    val sec = txt?.let { t -> runCatching { if (ec) videosEc(t) else videosDe(t) }.onFailure { e -> origem += " · leitura falhou: ${e.message}" }.getOrNull() }
                     linhas[itemId] = "• ${tituloIndice.take(50)} [$itemId] tipos=${cap.tiposPorItem[itemId]}\n   $origem · " +
-                        (if (txt == null) "sem resposta" else "${txt.length / 1024} KB · ${sec?.second?.size ?: 0} vídeos · ${descrever(txt)}")
-                    sec?.let { (t, v) -> Secao(itemId, tituloIndice.ifBlank { t }, v) }
+                        (if (txt == null) "sem resposta" else "${txt.length / 1024} KB · ${sec?.second?.size ?: 0} vídeos · ${if (ec) descreverEc(txt) else descrever(txt)}")
+                    sec?.let { (t, v) -> Secao(itemId, if (ec) "Vídeos" else tituloIndice.ifBlank { t }, v) }
                 }
             }, 120, TimeUnit.SECONDS).map { runCatching { it.get() }.getOrNull() }
         } finally {

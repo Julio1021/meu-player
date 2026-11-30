@@ -255,10 +255,13 @@ class PlaylistsActivity : AppCompatActivity() {
 
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
         t.addView(Ui.texto(this, cap.nome, 16f, R.color.mp_texto, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+        if (cap.descricao.isNotBlank()) t.addView(Ui.texto(this, cap.descricao, 13.5f, R.color.mp_texto).apply {
+            maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(2), 0, 0)
+        })
         val secoesComVideo = cap.itensComVideo.size
         val dur = resumo?.second?.takeIf { it > 0 } ?: cap.estimativa
         val meta = listOfNotNull(
-            resumo?.first?.let { "$it vídeos" } ?: "$secoesComVideo seções",
+            resumo?.first?.let { "$it vídeos" } ?: if (CursoApi.ehConcursos(ind.slug)) "Toque para ver os vídeos" else "$secoesComVideo seções",
             dur.takeIf { it > 0 }?.let { Nomes.duracaoCurta(it) },
             if (ids.isNotEmpty() && feitos > 0) "$feitos concluídas" else null
         ).joinToString("  ·  ")

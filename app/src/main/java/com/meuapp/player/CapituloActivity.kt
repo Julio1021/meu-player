@@ -97,6 +97,9 @@ class CapituloActivity : AppCompatActivity() {
 
         val c = cap
         corpo.addView(Ui.texto(this, c?.nome ?: "Capítulo", 26f, R.color.mp_texto, true).apply { setPadding(dp(2), dp(4), 0, dp(4)) })
+        c?.descricao?.takeIf { it.isNotBlank() }?.let { d ->
+            corpo.addView(Ui.texto(this, d, 15f, R.color.mp_texto2).apply { setPadding(dp(2), 0, 0, dp(8)) })
+        }
 
         val s = secoes
         if (s == null) {
@@ -203,7 +206,7 @@ class CapituloActivity : AppCompatActivity() {
                 Ui.aviso(this@CapituloActivity, "Diagnóstico copiado")
             }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
-        corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        if (!CursoApi.ehConcursos(slug)) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
             text = "Investigar os nomes dos vídeos"; isAllCaps = false; textSize = 13f
             setOnClickListener { investigarNomes() }
         }, LinearLayout.LayoutParams(-1, -2))

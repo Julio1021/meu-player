@@ -196,12 +196,20 @@ class MainActivity : AppCompatActivity() {
             CursoApi.registrarCurso(this, slug)
             CursoApi.selecionar(this, slug)
         }
-        webView.evaluateJavascript("JSON.stringify(window.__mpCab||{})") { bruto ->
+        // Estratégia Concursos: .../app/dashboard/cursos/{id}/...
+        Regex("estrategiaconcursos\\.com\\.br/app/dashboard/cursos/(\\d+)").find(url ?: "")?.groupValues?.get(1)?.let { id ->
+            CursoApi.registrarCurso(this, "ec-$id")
+            CursoApi.selecionar(this, "ec-$id")
+        }
+        webView.evaluateJavascript("JSON.stringify({cj:window.__mpCab||{},ec:window.__mpCabEc||{}})") { bruto ->
             runCatching {
                 val o = JSONObject(JSONTokener(bruto).nextValue() as String)
-                val m = HashMap<String, String>()
-                o.keys().forEach { k -> m[k] = o.optString(k) }
-                CursoApi.salvarCabecalhos(this, m, webView.settings.userAgentString)
+                listOf("cj" to "cab", "ec" to "cab_ec").forEach { (k, chave) ->
+                    val x = o.optJSONObject(k) ?: return@forEach
+                    val m = HashMap<String, String>()
+                    x.keys().forEach { n -> m[n] = x.optString(n) }
+                    CursoApi.salvarCabecalhos(this, m, webView.settings.userAgentString, chave)
+                }
             }
         }
     }
@@ -253,6 +261,10 @@ class MainActivity : AppCompatActivity() {
                 ultimoCab = agora
                 runCatching { CursoApi.salvarCabecalhos(this, HashMap(request.requestHeaders), null) }
             }
+        }
+        // login do Estratégia Concursos (guardado à parte: é outro sistema)
+        if (request.url.host == "api.estrategiaconcursos.com.br" && request.requestHeaders.keys.any { it.equals("authorization", true) }) {
+            runCatching { CursoApi.salvarCabecalhos(this, HashMap(request.requestHeaders), null, "cab_ec") }
         }
         if (investigando) {
             synchronized(requisicoesInv) { if (requisicoesInv.size < 6000) requisicoesInv += u }

@@ -60,6 +60,11 @@ class PlaylistService : MediaSessionService() {
             val u = spec.uri.toString()
             when {
                 !u.startsWith("http") -> spec
+                // Concursos: link assinado que vence; renova se preciso (sem login no arquivo)
+                u.contains("cdn.estrategiaconcursos.com.br") -> {
+                    val f = runCatching { CursoApi.urlFresca(this, u) }.getOrDefault(u)
+                    if (f == u) spec else spec.withUri(android.net.Uri.parse(f))
+                }
                 u.contains("/materiais/sign/") -> {
                     val f = CursoApi.enderecoFinal(this, u)
                     if (f == u) spec.withAdditionalHeaders(CursoApi.cabecalhosPara(this, u))

@@ -38,6 +38,7 @@ class PlaylistsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        mostrarUltimoErro()
         val raiz = FrameLayout(this).apply { setBackgroundColor(cor(R.color.mp_fundo)) }
         corpo = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -286,6 +287,25 @@ class PlaylistsActivity : AppCompatActivity() {
                 indice = null; erro = null
                 carregar(atualizar = false)
             }
+            .show()
+    }
+
+    /** Se o app fechou sozinho da última vez, mostra o motivo para copiar e enviar. */
+    private fun mostrarUltimoErro() {
+        val f = java.io.File(filesDir, "ultimo_erro.txt")
+        if (!f.exists()) return
+        val txt = runCatching { f.readText() }.getOrDefault("")
+        f.delete()
+        if (txt.isBlank()) return
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("O app fechou sozinho da última vez")
+            .setMessage("Copie os detalhes e me envie para eu corrigir.\n\n" + txt.lineSequence().take(4).joinToString("\n"))
+            .setPositiveButton("Copiar detalhes") { _, _ ->
+                getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("Erro", txt))
+                Ui.aviso(this, "Detalhes copiados")
+            }
+            .setNegativeButton("Fechar", null)
             .show()
     }
 }

@@ -1285,6 +1285,10 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configurarWebView() {
+        // mantém a página viva quando você vai para outra aba do app
+        if (android.os.Build.VERSION.SDK_INT >= 26) runCatching {
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        }
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -1339,6 +1343,14 @@ class MainActivity : AppCompatActivity() {
                 if (request == null) return null
                 runCatching { registrarRequisicao(request) }
                 return runCatching { aplicarQualidade(request) }.getOrNull()
+            }
+
+            // O Android encerrou o motor da página (falta de memória): recria a tela em vez de fechar o app.
+            override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                runCatching { getSharedPreferences("ui", MODE_PRIVATE).edit().putInt("motorReiniciado",
+                    getSharedPreferences("ui", MODE_PRIVATE).getInt("motorReiniciado", 0) + 1).apply() }
+                recreate()
+                return true
             }
 
             // Chamado também na navegação interna do site (sem recarregar a página).

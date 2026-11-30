@@ -9,6 +9,15 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         aplicarTema(this)
+        // guarda o motivo se o app fechar sozinho (mostrado na próxima abertura)
+        val padrao = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                java.io.File(filesDir, "ultimo_erro.txt").writeText(
+                    "Meu Player ${versaoApp(this)} · ${java.util.Date()}\nThread: ${t.name}\n" + android.util.Log.getStackTraceString(e).take(6000))
+            }
+            padrao?.uncaughtException(t, e)
+        }
     }
 
     companion object {

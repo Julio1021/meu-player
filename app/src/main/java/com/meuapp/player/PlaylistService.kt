@@ -55,9 +55,19 @@ class PlaylistService : MediaSessionService() {
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(20_000)
             .setReadTimeoutMs(30_000)
+        // o link "materiais/sign" leva o login e devolve o arquivo; o arquivo vai sem o login
         val comLogin = ResolvingDataSource.Factory(http) { spec ->
             val u = spec.uri.toString()
-            if (u.startsWith("http")) spec.withAdditionalHeaders(CursoApi.cabecalhosPara(this, u)) else spec
+            when {
+                !u.startsWith("http") -> spec
+                u.contains("/materiais/sign/") -> {
+                    val f = CursoApi.enderecoFinal(this, u)
+                    if (f == u) spec.withAdditionalHeaders(CursoApi.cabecalhosPara(this, u))
+                    else spec.withUri(android.net.Uri.parse(f))
+                }
+                (spec.uri.host ?: "").endsWith("estrategia.com") -> spec.withAdditionalHeaders(CursoApi.cabecalhosPara(this, u))
+                else -> spec
+            }
         }
         val fonte = DefaultDataSource.Factory(this, comLogin)
 

@@ -194,21 +194,53 @@ object CursoApi {
 
     private fun ehMp4(u: String?) = u != null && u.startsWith("http") && u.substringBefore('?').lowercase().endsWith(".mp4")
 
-    /** Vídeos de uma resposta /items/{id}, na ordem. */
-    /** Resumo do conteúdo de uma resposta (para o diagnóstico). */
+    private fun ehHls(u: String?) = u != null && u.startsWith("http") && u.substringBefore('?').lowercase().endsWith(".m3u8")
+
+    /** Avalia um bloco: o vídeo (se houver) e o motivo, para o diagnóstico. */
+    private fun avaliar(sb: JSONObject, ordem: Int): Pair<VideoAula?, String> {
+        val res = sb.optJSONObject("data")?.optJSONObject("resolved")
+            ?: sb.optJSONObject("simple_data")?.optJSONObject("resolved")
+        val tipo = sb.optString("type") + "/" + (res?.optString("type")?.ifBlank { "-" } ?: "sem resolved")
+        if (sb.has("is_active") && !sb.optBoolean("is_active", true)) return null to "$tipo inativo"
+        if (res == null) return null to tipo
+        if (res.optString("type") != "video" && !sb.optString("type").contains("video", true)) return null to tipo
+        val rs = res.optJSONObject("resolutions")
+        val chaves = rs?.keys()?.asSequence()?.toList().orEmpty()
+        val mp4 = res.optString("data").takeIf(::ehMp4)
+            ?: rs?.let { r ->
+                chaves.mapNotNull { k -> r.optString(k).takeIf(::ehMp4)?.let { (Regex("\\d{3,4}").find(k)?.value?.toIntOrNull() ?: 0) to it } }
+                    .maxByOrNull { it.first }?.second
+            }
+        val url = mp4 ?: res.optString("data").takeIf(::ehHls) ?: chaves.firstNotNullOfOrNull { k -> rs?.optString(k)?.takeIf(::ehHls) }
+        val nome = res.optString("name").trim()
+        if (url == null) {
+            val d = res.optString("data")
+            return null to "$tipo \"${nome.take(40)}\" sem endereço (data=${d.substringBefore('?').takeLast(12).ifBlank { "vazio" }} res=$chaves)"
+        }
+        return VideoAula(
+            id = res.optString("id").ifBlank { url.substringBefore('?') },
+            nome = nome.ifBlank { "Vídeo ${ordem + 1}" },
+            url = url,
+            duracao = hms(res.optString("video_duration")),
+            tamanho = res.optLong("file_size"),
+            legenda = res.optString("captions").takeIf { it.startsWith("http") }
+        ) to "$tipo \"${nome.take(40)}\" ${res.optString("video_duration")} ${if (mp4 != null) "mp4" else "hls"}"
+    }
+
+    /** Resumo do conteúdo de uma resposta (para o diagnóstico): um bloco por linha. */
     private fun descrever(json: String): String = runCatching {
         val o = JSONObject(json)
         val d = o.optJSONObject("data")
-        val subs = d?.optJSONArray("sub_blocks")
-        val tipos = (0 until (subs?.length() ?: 0)).mapNotNull { i ->
-            subs!!.optJSONObject(i)?.let { b ->
-                b.optString("type") + "/" + (b.optJSONObject("data")?.optJSONObject("resolved")?.optString("type") ?: "-")
-            }
-        }.groupingBy { it }.eachCount()
-        "chaves=${o.keys().asSequence().joinToString(",")} · data=${d?.keys()?.asSequence()?.take(8)?.joinToString(",")} · " +
-            "blocos=${subs?.length() ?: "nenhum"} · tipos=$tipos · meta=${o.optJSONObject("meta")}"
+        val subs = d?.optJSONArray("sub_blocks") ?: return@runCatching "sem sub_blocks · chaves=${o.keys().asSequence().joinToString(",")}"
+        val linhas = (0 until subs.length()).map { i ->
+            val sb = subs.optJSONObject(i) ?: return@map "     #$i ?"
+            val (v, motivo) = avaliar(sb, i)
+            "     #$i ${if (v != null) "✔" else "·"} $motivo"
+        }
+        "meta=${o.optJSONObject("meta")}\n" + linhas.joinToString("\n")
     }.getOrElse { "não é JSON: ${json.take(80)}" }
 
+    /** Vídeos de uma resposta /items/{id}, na ordem (sem repetidos). */
     private fun videosDe(json: String): Pair<String, List<VideoAula>> {
         val o = JSONObject(json)
         val d = o.optJSONObject("data") ?: o
@@ -220,27 +252,41 @@ object CursoApi {
             val sb = subs.optJSONObject(i) ?: continue
             val idBloco = sb.optString("id")
             if (idBloco.isNotBlank() && !vistos.add("b:$idBloco")) continue
-            if (sb.has("is_active") && !sb.optBoolean("is_active", true)) continue
-            val res = sb.optJSONObject("data")?.optJSONObject("resolved")
-                ?: sb.optJSONObject("simple_data")?.optJSONObject("resolved") ?: continue
-            if (res.optString("type") != "video" && !sb.optString("type").contains("video", true)) continue
-            val url = res.optString("data").takeIf(::ehMp4)
-                ?: res.optJSONObject("resolutions")?.let { rs ->
-                    rs.keys().asSequence().mapNotNull { k -> rs.optString(k).takeIf(::ehMp4)?.let { (Regex("\\d{3,4}").find(k)?.value?.toIntOrNull() ?: 0) to it } }
-                        .maxByOrNull { it.first }?.second
-                } ?: continue
-            val idVideo = res.optString("id").ifBlank { url.substringBefore('?') }
-            if (!vistos.add("v:$idVideo") || !vistos.add("u:" + url.substringBefore('?'))) continue
-            r += VideoAula(
-                id = idVideo,
-                nome = res.optString("name").ifBlank { "Vídeo ${r.size + 1}" }.trim(),
-                url = url,
-                duracao = hms(res.optString("video_duration")),
-                tamanho = res.optLong("file_size"),
-                legenda = res.optString("captions").takeIf { it.startsWith("http") }
-            )
+            val v = avaliar(sb, r.size).first ?: continue
+            if (!vistos.add("v:${v.id}") || !vistos.add("u:" + v.url.substringBefore('?'))) continue
+            r += v
         }
         return titulo to r
+    }
+
+    /** Endereços já liberados pelo site (o link assinado vale por pouco tempo). */
+    private val liberados = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+
+    /**
+     * Endereço final de um vídeo do site: o link "materiais/sign" pede o login e
+     * redireciona para o arquivo; o arquivo em si não aceita o login junto.
+     */
+    fun enderecoFinal(ctx: Context, url: String): String {
+        if (!url.contains("/materiais/sign/")) return url
+        liberados[url]?.let { (u, t) -> if (System.currentTimeMillis() - t < 10 * 60_000) return u }
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15_000; c.readTimeout = 20_000
+            c.instanceFollowRedirects = true
+            cabecalhosPara(ctx, url).forEach { (k, v) -> c.setRequestProperty(k, v) }
+            c.setRequestProperty("Range", "bytes=0-0")
+            val code = c.responseCode
+            if (code == 401 || code == 403) throw SemLogin("O site recusou o vídeo (HTTP $code). Abra o site para renovar o login.")
+            var final = c.url.toString()
+            if ((c.contentType ?: "").contains("json")) {
+                val txt = c.inputStream.use { String(it.readBytes()) }
+                Regex("\"(https?://[^\"]+)\"").find(txt)?.groupValues?.get(1)?.replace("\\/", "/")?.let { final = it }
+            }
+            liberados[url] = final to System.currentTimeMillis()
+            return final
+        } finally {
+            c.disconnect()
+        }
     }
 
     /** Respostas de um item (com páginas, se houver mais de 30 blocos). */
@@ -281,12 +327,15 @@ object CursoApi {
     fun secoes(ctx: Context, slug: String, cap: CapituloCurso, atualizar: Boolean, progresso: (Int, Int) -> Unit): List<Secao> {
         val log = StringBuilder()
         log.append("Capítulo: ${cap.nome} (${cap.chapterId}) · seções: ${cap.itens.size} · com vídeo pelo índice: ${cap.itensComVideo.size}\n")
+        log.append("Tempo de vídeo pelo site: ${cap.estimativa / 60} min\n")
         log.append("Formato do pedido: ${urlItem(ctx, "{id}", null)} · cabeçalhos salvos: ${cabecalhosPara(ctx, API).keys.joinToString()}\n")
         var r = carregarSecoes(ctx, slug, cap, cap.itens.filter { it.first in cap.itensComVideo }, atualizar, progresso, log)
         if (r.isEmpty() && cap.itensComVideo.size < cap.itens.size) {
             log.append("Nenhum vídeo nas seções marcadas; tentando todas as seções…\n")
             r = carregarSecoes(ctx, slug, cap, cap.itens, atualizar, progresso, log)
         }
+        val achados = r.flatMap { it.videos }
+        log.append("Resultado: ${achados.size} vídeos · ${achados.sumOf { it.duracao } / 60} min\n")
         diagnostico = log.toString()
         if (r.isNotEmpty()) runCatching {
             val todos = r.flatMap { it.videos }
@@ -340,7 +389,7 @@ object CursoApi {
         val o = JSONObject(ler(File(pasta(ctx, slug), "resumo_$chapterId.json")) ?: return null)
         val a = o.optJSONArray("ids") ?: JSONArray()
         Triple(o.optInt("videos"), o.optInt("duracao"), (0 until a.length()).map { a.getString(it) })
-    }.getOrNull()
+    }.getOrNull()?.takeIf { it.first > 0 }
 
     /** Legenda guardada no aparelho (baixada em segundo plano), ou null. */
     fun legendaLocal(ctx: Context, video: VideoAula): File? {

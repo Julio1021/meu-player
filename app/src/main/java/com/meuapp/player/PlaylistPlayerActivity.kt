@@ -56,9 +56,12 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             secoes.forEach { s ->
                 s.videos.forEach { v ->
                     val (num, curto) = Nomes.partes(v.nome, s.titulo)
+                    val local = CursoApi.arquivoLocal(ctx, v)
                     val b = MediaItem.Builder()
                         .setMediaId(v.id)
-                        .setUri(CursoApi.arquivoLocal(ctx, v) ?: v.url)
+                        .setUri(local ?: v.url)
+                    if (local == null && v.url.substringBefore('?').endsWith(".m3u8", true)) b.setMimeType(MimeTypes.APPLICATION_M3U8)
+                    b
                         .setMediaMetadata(
                             MediaMetadata.Builder()
                                 .setTitle(curto)
@@ -95,6 +98,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private lateinit var titulo: TextView
     private lateinit var sub: TextView
     private lateinit var concluida: TextView
+    private lateinit var erroPainel: LinearLayout
+    private lateinit var erroTxt: TextView
 
     private fun dp(v: Int) = Ui.dp(this, v.toFloat())
 
@@ -113,7 +118,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 3)
 
         val raiz = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        topo = LinearLayout(this)
         vista = PlayerView(this).apply {
+            setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
             setShowSubtitleButton(true)
             setShowNextButton(true)
             setShowPreviousButton(true)
@@ -127,7 +134,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         raiz.addView(vista, FrameLayout.LayoutParams(-1, -1))
 
         // barra de cima: voltar, título, concluída e lista
-        topo = LinearLayout(this).apply {
+        topo.apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(6), dp(8), dp(10), dp(24))
@@ -169,6 +176,46 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         topo.addView(concluida)
         topo.addView(botao(R.drawable.ms_playlist, "Lista de vídeos") { mostrarLista() }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(6) })
         raiz.addView(topo, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+
+        // aviso de erro (em vez de tela preta)
+        erroPainel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(18), dp(20), dp(14))
+            background = Ui.fundo(Color.parseColor("#E6202833"), dp(18).toFloat())
+            visibility = View.GONE
+        }
+        erroPainel.addView(TextView(this).apply {
+            text = "Não consegui tocar este vídeo"
+            setTextColor(Color.WHITE); textSize = 16f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
+        })
+        erroTxt = TextView(this).apply {
+            setTextColor(Color.parseColor("#CCFFFFFF")); textSize = 12.5f; gravity = Gravity.CENTER
+            setPadding(0, dp(6), 0, dp(12)); maxLines = 6; ellipsize = TextUtils.TruncateAt.END
+        }
+        erroPainel.addView(erroTxt)
+        val acoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        fun acao(txt: String, f: () -> Unit) = TextView(this).apply {
+            text = txt; setTextColor(Color.WHITE); textSize = 14f; setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(18).toFloat())
+            setOnClickListener { f() }
+        }
+        acoes.addView(acao("Tentar de novo") {
+            erroPainel.visibility = View.GONE
+            controle?.run { prepare(); play() }
+        })
+        acoes.addView(acao("Copiar detalhes") {
+            getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
+                android.content.ClipData.newPlainText("Erro", "Meu Player ${versaoApp(this)}\n${erroTxt.text}\n${controle?.currentMediaItem?.localConfiguration?.uri}"))
+            Ui.aviso(this, "Detalhes copiados")
+        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+        acoes.addView(acao("Pular") {
+            erroPainel.visibility = View.GONE
+            controle?.run { if (hasNextMediaItem()) { seekToNextMediaItem(); prepare(); play() } }
+        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+        erroPainel.addView(acoes)
+        raiz.addView(erroPainel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(dp(24), 0, dp(24), 0) })
         setContentView(raiz)
     }
 
@@ -182,8 +229,22 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             controle = c
             vista.player = c
             c.addListener(object : Player.Listener {
-                override fun onMediaItemTransition(item: MediaItem?, reason: Int) = atualizarTopo()
-                override fun onPlaybackStateChanged(state: Int) = atualizarTopo()
+                override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                    erroPainel.visibility = View.GONE
+                    atualizarTopo()
+                }
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (state == Player.STATE_READY) erroPainel.visibility = View.GONE
+                    atualizarTopo()
+                }
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    var causa: Throwable? = error.cause
+                    val partes = mutableListOf(error.errorCodeName)
+                    while (causa != null && partes.size < 4) { causa.message?.let { partes += it.take(160) }; causa = causa.cause }
+                    erroTxt.text = partes.joinToString("\n")
+                    erroPainel.visibility = View.VISIBLE
+                    vista.showController()
+                }
             })
             if (intent.getBooleanExtra("iniciar", false) && PlaylistAtual.itens.isNotEmpty()) {
                 intent.removeExtra("iniciar")

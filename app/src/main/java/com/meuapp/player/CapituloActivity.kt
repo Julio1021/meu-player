@@ -193,6 +193,16 @@ class CapituloActivity : AppCompatActivity() {
             }
             corpo.addView(cartao)
         }
+
+        // conferência: vídeos achados x tempo informado pelo site
+        corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = "Algo errado na lista? Copiar diagnóstico"; isAllCaps = false; textSize = 13f
+            setOnClickListener {
+                getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
+                    android.content.ClipData.newPlainText("Diagnóstico", "Meu Player ${versaoApp(context)}\n" + CursoApi.diagnostico))
+                Ui.aviso(this@CapituloActivity, "Diagnóstico copiado")
+            }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
     }
 
     private fun linhaVideo(sec: Secao, v: VideoAula, ultimo: Boolean): View {

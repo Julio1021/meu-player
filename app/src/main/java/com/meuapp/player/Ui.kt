@@ -27,11 +27,15 @@ object Nomes {
     fun partes(nome: String, secao: String): Pair<String, String> {
         val m = Regex("^\\s*(\\d+)\\s*[-–.]\\s*(.*)$").find(nome)
         val num = m?.groupValues?.get(1) ?: ""
-        var resto = m?.groupValues?.get(2) ?: nome
+        var resto = (m?.groupValues?.get(2) ?: nome).trim()
+        // marcas de formato no fim do nome ("- LDI", "- Regular")
+        val marca = Regex("\\s*[-–]\\s*(LDI|Regular)\\s*$", RegexOption.IGNORE_CASE)
+        while (marca.containsMatchIn(resto)) resto = resto.replace(marca, "").trim()
+        // o nome da seção já aparece no cabeçalho
         val s = secao.trim()
-        if (s.isNotBlank() && resto.startsWith(s, ignoreCase = true)) resto = resto.substring(s.length).trimStart(' ', '-', '–', ':')
-        resto = resto.replace(Regex("\\s*-\\s*LDI\\s*$", RegexOption.IGNORE_CASE), "").trim()
-        if (resto.isBlank()) resto = nome.trim()
+        if (s.isNotBlank() && resto.startsWith(s, ignoreCase = true)) resto = resto.substring(s.length).trimStart(' ', '-', '–', ':').trim()
+        // só sobrou o nome da seção: é o vídeo de abertura do tema
+        if (resto.isBlank()) resto = "Introdução"
         return num to resto
     }
 

@@ -54,8 +54,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             PlaylistAtual.itens.clear()
             PlaylistAtual.secaoDe.clear()
             secoes.forEach { s ->
-                s.videos.forEach { v ->
-                    val (num, curto) = Nomes.partes(v.nome, s.titulo)
+                s.videos.forEachIndexed { i, v ->
+                    val curto = Nomes.curto(v.nome, s.titulo)
+                    val num = (i + 1).toString()
                     val local = CursoApi.arquivoLocal(ctx, v)
                     val b = MediaItem.Builder()
                         .setMediaId(v.id)

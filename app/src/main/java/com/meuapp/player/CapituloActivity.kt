@@ -238,7 +238,8 @@ class CapituloActivity : AppCompatActivity() {
 
     private fun linhaVideo(sec: Secao, v: VideoAula, ultimo: Boolean): View {
         val e = Progresso.de(this, v.id)
-        val (num, curto) = Nomes.partes(v.nome, sec.titulo)
+        val curto = Nomes.curto(v.nome, sec.titulo)
+        val num = (sec.videos.indexOf(v) + 1).toString()  // posição na seção (o número do nome é o da aula do curso)
         val l = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL

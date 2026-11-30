@@ -62,6 +62,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             PlaylistAtual.nomeCapitulo = nomeCapitulo
             PlaylistAtual.itens.clear()
             PlaylistAtual.secaoDe.clear()
+            PlaylistAtual.economica.clear()
             secoes.forEach { s ->
                 s.videos.forEachIndexed { i, v ->
                     val curto = Nomes.curto(v.nome, s.titulo)
@@ -88,6 +89,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                         ))
                     }
                     PlaylistAtual.itens[v.id] = b.build()
+                    if (local == null) v.economica?.let { PlaylistAtual.economica[v.id] = it }
                     PlaylistAtual.secaoDe[v.id] = s.titulo
                 }
             }
@@ -116,6 +118,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private lateinit var pTitulo: TextView
     private lateinit var pSub: TextView
     private lateinit var pConcluir: MaterialButton
+    private lateinit var pQualidade: MaterialButton
+    private lateinit var chipQualidade: TextView
     private lateinit var avisoNotif: LinearLayout
     private lateinit var listaInline: LinearLayout
     private lateinit var erroPainel: LinearLayout
@@ -194,6 +198,13 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             setPadding(dp(12), dp(8), dp(14), dp(8))
             setOnClickListener { alternarConcluida() }
         }
+        chipQualidade = TextView(this).apply {
+            textSize = 12.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(16).toFloat())
+            setOnClickListener { escolherQualidade() }
+        }
+        topo.addView(chipQualidade, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
         topo.addView(concluida)
         botaoListaTopo = botao(R.drawable.ms_playlist, "Lista de vídeos") { mostrarLista() }
         topo.addView(botaoListaTopo, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(6) })
@@ -215,7 +226,14 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             setOnClickListener { alternarConcluida() }
         }
         acoes.addView(pConcluir, LinearLayout.LayoutParams(-2, dp(46)))
-        conteudo.addView(acoes)
+        pQualidade = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            isAllCaps = false; textSize = 14f; cornerRadius = dp(22)
+            setOnClickListener { escolherQualidade() }
+        }
+        acoes.addView(pQualidade, LinearLayout.LayoutParams(-2, dp(46)).apply { leftMargin = dp(8) })
+        conteudo.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; addView(acoes)
+        })
         avisoNotif = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -282,6 +300,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         // em retrato o título fica no painel; no vídeo, só voltar
         textosTopo.visibility = if (cheia) View.VISIBLE else View.INVISIBLE
         concluida.visibility = if (cheia) View.VISIBLE else View.GONE
+        chipQualidade.visibility = if (cheia) View.VISIBLE else View.GONE
         botaoListaTopo.visibility = if (cheia) View.VISIBLE else View.GONE
         topo.visibility = if (emPip) View.GONE else View.VISIBLE
         vista.useController = !emPip
@@ -325,6 +344,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         // serviço iniciado (não só ligado): a aula continua ao sair da tela, com controles na notificação
         runCatching { startService(Intent(this, PlaylistService::class.java)) }
         avisoNotif.visibility = if (NotificationManagerCompat.from(this).areNotificationsEnabled()) View.GONE else View.VISIBLE
+        atualizarQualidade()
         val token = SessionToken(this, ComponentName(this, PlaylistService::class.java))
         val f = MediaController.Builder(this, token).buildAsync()
         futuro = f
@@ -443,7 +463,36 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         pConcluir.setIconResource(if (ok) R.drawable.ms_check_circulo else R.drawable.ms_check)
         pConcluir.iconTint = ColorStateList.valueOf(cor(if (ok) R.color.mp_ok else R.color.mp_destaque))
         pConcluir.setTextColor(cor(if (ok) R.color.mp_ok else R.color.mp_destaque))
+        atualizarQualidade()
         if (listaMontadaPara != c.currentMediaItemIndex) montarListaInline()
+    }
+
+    private fun atualizarQualidade() {
+        val eco = Qualidade.efetiva(this) == Qualidade.ECO
+        pQualidade.text = "Qualidade: ${Qualidade.rotulo(this)}"
+        chipQualidade.text = (if (Qualidade.modo(this) == Qualidade.AUTO) "Auto · " else "") + if (eco) "SD" else "HD"
+    }
+
+    /** Escolha da qualidade: automática (Wi-Fi/dados móveis), sempre máxima ou sempre econômica. */
+    private fun escolherQualidade() {
+        val modos = arrayOf(Qualidade.AUTO, Qualidade.MAX, Qualidade.ECO)
+        val nomes = arrayOf(
+            "Automática — máxima no Wi-Fi, econômica nos dados móveis",
+            "Sempre a melhor qualidade (mesmo nos dados móveis)",
+            "Sempre econômica (gasta menos dados)"
+        )
+        val rede = if (Qualidade.redeMedida(this)) "dados móveis" else "Wi-Fi"
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Qualidade  ·  agora: ${if (Qualidade.efetiva(this) == Qualidade.ECO) "econômica" else "máxima"} ($rede)")
+            .setSingleChoiceItems(nomes, modos.indexOf(Qualidade.modo(this))) { d, i ->
+                Qualidade.definir(this, modos[i])
+                PlaylistService.instancia?.aplicarQualidade()
+                atualizarQualidade()
+                d.dismiss()
+                Ui.aviso(this, "Qualidade: ${Qualidade.rotulo(this)}")
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
     }
 
     private fun alternarConcluida() {

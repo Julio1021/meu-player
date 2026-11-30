@@ -1,7 +1,12 @@
 package com.meuapp.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import androidx.media3.common.MimeTypes
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -25,8 +30,50 @@ object PlaylistAtual {
     var slug = ""
     var chapterId = ""
     var nomeCapitulo = ""
-    val itens = LinkedHashMap<String, MediaItem>()      // mediaId -> item completo (com endereço e legenda)
+    val itens = LinkedHashMap<String, MediaItem>()      // mediaId -> item completo, na melhor qualidade
     val secaoDe = HashMap<String, String>()             // mediaId -> título da seção
+    val economica = HashMap<String, String>()           // mediaId -> endereço que gasta menos dados
+
+    /** O item na qualidade pedida (baixados tocam sempre do aparelho). */
+    fun item(id: String, modo: String): MediaItem? {
+        val base = itens[id] ?: return null
+        if (modo != Qualidade.ECO) return base
+        val eco = economica[id] ?: return base
+        return base.buildUpon().setUri(eco)
+            .setMimeType(if (eco.substringBefore('?').endsWith(".m3u8", true)) MimeTypes.APPLICATION_M3U8 else null)
+            .build()
+    }
+}
+
+/**
+ * Qualidade dos vídeos: automática (máxima no Wi-Fi, econômica nos dados móveis),
+ * sempre máxima ou sempre econômica. A escolha fica salva.
+ */
+object Qualidade {
+    const val AUTO = "auto"
+    const val MAX = "max"
+    const val ECO = "eco"
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("player", Context.MODE_PRIVATE)
+    fun modo(ctx: Context) = prefs(ctx).getString("qualidade_playlist", AUTO) ?: AUTO
+    fun definir(ctx: Context, m: String) = prefs(ctx).edit().putString("qualidade_playlist", m).apply()
+
+    /** Dados móveis (ou Wi-Fi limitado, como o roteador do celular). */
+    fun redeMedida(ctx: Context): Boolean = runCatching {
+        ctx.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+    }.getOrDefault(false)
+
+    fun efetiva(ctx: Context) = when (modo(ctx)) {
+        MAX -> MAX
+        ECO -> ECO
+        else -> if (redeMedida(ctx)) ECO else MAX
+    }
+
+    /** Texto curto para o botão: "Auto · Máxima", "Econômica"… */
+    fun rotulo(ctx: Context): String {
+        val ef = if (efetiva(ctx) == ECO) "Econômica" else "Máxima"
+        return if (modo(ctx) == AUTO) "Auto · $ef" else ef
+    }
 }
 
 /**
@@ -37,7 +84,14 @@ object PlaylistAtual {
 @OptIn(UnstableApi::class)
 class PlaylistService : MediaSessionService() {
 
+    companion object {
+        /** Serviço rodando (mesmo processo): a tela do player pede a troca de qualidade por aqui. */
+        @Volatile var instancia: PlaylistService? = null
+    }
+
     private var sessao: MediaSession? = null
+    private var modoAplicado: String? = null
+    private var redeCallback: ConnectivityManager.NetworkCallback? = null
     private val handler = Handler(Looper.getMainLooper())
     private var anterior: String? = null
 
@@ -115,11 +169,51 @@ class PlaylistService : MediaSessionService() {
                 // os itens chegam sem o endereço: completa com a playlist montada na tela
                 override fun onAddMediaItems(
                     s: MediaSession, c: MediaSession.ControllerInfo, itens: MutableList<MediaItem>
-                ): ListenableFuture<MutableList<MediaItem>> =
-                    Futures.immediateFuture(itens.map { PlaylistAtual.itens[it.mediaId] ?: it }.toMutableList())
+                ): ListenableFuture<MutableList<MediaItem>> {
+                    val modo = Qualidade.efetiva(this@PlaylistService)
+                    modoAplicado = modo
+                    limitarResolucao(player, modo)
+                    return Futures.immediateFuture(itens.map { PlaylistAtual.item(it.mediaId, modo) ?: it }.toMutableList())
+                }
             })
             .build()
         handler.postDelayed(salvarPeriodico, 5000)
+        instancia = this
+        // trocou de Wi-Fi para dados móveis (ou o contrário): ajusta a qualidade no modo automático
+        runCatching {
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) { handler.post { aplicarQualidade() } }
+                override fun onLost(n: Network) { handler.post { aplicarQualidade() } }
+            }
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(cb)
+            redeCallback = cb
+        }
+    }
+
+    /** No HLS (vídeo adaptativo), "econômica" limita a resolução a SD. */
+    private fun limitarResolucao(p: Player, modo: String) {
+        val b = p.trackSelectionParameters.buildUpon()
+        if (modo == Qualidade.ECO) b.setMaxVideoSizeSd() else b.clearVideoSizeConstraints()
+        p.trackSelectionParameters = b.build()
+    }
+
+    /** Aplica a qualidade atual (escolha salva + rede) à playlist, sem perder a posição. */
+    fun aplicarQualidade() {
+        val p = sessao?.player ?: return
+        val modo = Qualidade.efetiva(this)
+        if (modo == modoAplicado) return
+        modoAplicado = modo
+        limitarResolucao(p, modo)
+        if (p.mediaItemCount == 0) return
+        val novos = (0 until p.mediaItemCount).map { i -> p.getMediaItemAt(i).let { PlaylistAtual.item(it.mediaId, modo) ?: it } }
+        val mudou = novos.indices.any { novos[it].localConfiguration?.uri != p.getMediaItemAt(it).localConfiguration?.uri }
+        if (!mudou) return
+        val idx = p.currentMediaItemIndex
+        val pos = p.currentPosition
+        val tocar = p.playWhenReady
+        p.setMediaItems(novos, idx, pos)
+        p.prepare()
+        p.playWhenReady = tocar
     }
 
     private fun salvar() {
@@ -141,6 +235,8 @@ class PlaylistService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        instancia = null
+        redeCallback?.let { cb -> runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(cb) } }
         handler.removeCallbacksAndMessages(null)
         salvar()
         sessao?.run {

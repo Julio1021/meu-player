@@ -15,7 +15,8 @@ import java.util.concurrent.TimeUnit
 
 /** Vídeo de uma seção do curso. */
 data class VideoAula(
-    val id: String, val nome: String, val url: String, val duracao: Int, val tamanho: Long, val legenda: String?
+    val id: String, val nome: String, val url: String, val duracao: Int, val tamanho: Long, val legenda: String?,
+    val economica: String? = null   // versão que gasta menos dados (menor resolução ou HLS adaptativo)
 )
 
 /** Seção (item) de um capítulo, com seus vídeos. */
@@ -306,7 +307,8 @@ object CursoApi {
                 } }
                 busca(v)
             }.firstOrNull()
-            r += VideoAula(id, nomeEc(v, r.size), melhor, duracaoEc(v), 0L, legenda)
+            val menor = urls.filter { qualidadeUrl(it) > 0 }.minByOrNull { qualidadeUrl(it) }?.takeIf { it != melhor }
+            r += VideoAula(id, nomeEc(v, r.size), melhor, duracaoEc(v), 0L, legenda, menor)
         }
         return d.optString("nome").trim() to r
     }
@@ -441,13 +443,19 @@ object CursoApi {
             val d = res.optString("data")
             return null to "$tipo \"${nome.take(40)}\" sem endereço (data=${d.substringBefore('?').takeLast(12).ifBlank { "vazio" }} res=$chaves)"
         }
+        val hls = res.optString("data").takeIf(::ehHls) ?: chaves.firstNotNullOfOrNull { k -> rs?.optString(k)?.takeIf(::ehHls) }
+        val menorMp4 = rs?.let { r ->
+            chaves.mapNotNull { k -> r.optString(k).takeIf(::ehMp4)?.let { (Regex("\\d{3,4}").find(k)?.value?.toIntOrNull() ?: 0) to it } }
+                .filter { it.first in 1..480 }.minByOrNull { it.first }?.second
+        }
         return VideoAula(
             id = res.optString("id").ifBlank { url.substringBefore('?') },
             nome = nome.ifBlank { "Vídeo ${ordem + 1}" },
             url = url,
             duracao = hms(res.optString("video_duration")),
             tamanho = res.optLong("file_size"),
-            legenda = res.optString("captions").takeIf { it.startsWith("http") }
+            legenda = res.optString("captions").takeIf { it.startsWith("http") },
+            economica = (menorMp4 ?: hls)?.takeIf { it != url }
         ) to "$tipo \"${nome.take(40)}\" ${res.optString("video_duration")} ${if (mp4 != null) "mp4" else "hls"}"
     }
 

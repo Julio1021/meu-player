@@ -1,6 +1,15 @@
 package com.meuapp.player
 
 import android.content.ComponentName
+import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.provider.Settings
+import android.util.Rational
+import androidx.core.app.NotificationManagerCompat
+import com.google.android.material.button.MaterialButton
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -94,31 +103,46 @@ class PlaylistPlayerActivity : AppCompatActivity() {
 
     private var futuro: ListenableFuture<MediaController>? = null
     private var controle: MediaController? = null
+    private lateinit var raiz: LinearLayout
+    private lateinit var areaVideo: FrameLayout
     private lateinit var vista: PlayerView
     private lateinit var topo: LinearLayout
+    private lateinit var textosTopo: LinearLayout
     private lateinit var titulo: TextView
     private lateinit var sub: TextView
     private lateinit var concluida: TextView
+    private lateinit var botaoListaTopo: ImageButton
+    private lateinit var painel: ScrollView
+    private lateinit var pTitulo: TextView
+    private lateinit var pSub: TextView
+    private lateinit var pConcluir: MaterialButton
+    private lateinit var avisoNotif: LinearLayout
+    private lateinit var listaInline: LinearLayout
     private lateinit var erroPainel: LinearLayout
     private lateinit var erroTxt: TextView
+    private var insetTopo = 0
+    private var insetBase = 0
+    private var listaMontadaPara = -1
 
     private fun dp(v: Int) = Ui.dp(this, v.toFloat())
+    private fun cor(id: Int) = Ui.cor(this, id)
+    private val emPip get() = Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode
+    private val paisagem get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        window.statusBarColor = Color.BLACK
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-        // controles na notificação e na tela de bloqueio
-        if (android.os.Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 3)
 
-        val raiz = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        raiz = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(cor(R.color.mp_fundo)) }
+
+        // ---- vídeo
+        areaVideo = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         topo = LinearLayout(this)
         vista = PlayerView(this).apply {
             setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
@@ -127,36 +151,32 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             setShowPreviousButton(true)
             controllerShowTimeoutMs = 3500
             keepScreenOn = true
+            setFullscreenButtonClickListener { cheia ->
+                requestedOrientation = if (cheia) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            }
             setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
                 topo.animate().alpha(if (v == View.VISIBLE) 1f else 0f).setDuration(200).start()
                 topo.isClickable = v == View.VISIBLE
             })
         }
-        raiz.addView(vista, FrameLayout.LayoutParams(-1, -1))
+        areaVideo.addView(vista, FrameLayout.LayoutParams(-1, -1))
 
-        // barra de cima: voltar, título, concluída e lista
         topo.apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(8), dp(10), dp(24))
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#B3000000"), Color.TRANSPARENT)
-            )
-        }
-        ViewCompat.setOnApplyWindowInsetsListener(topo) { v, ins ->
-            val b = ins.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(dp(6) + b.left, dp(8) + b.top, dp(10) + b.right, dp(24)); ins
+            setPadding(dp(4), dp(4), dp(8), dp(20))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#99000000"), Color.TRANSPARENT))
         }
         fun botao(icone: Int, desc: String, acao: () -> Unit) = ImageButton(this).apply {
             setImageResource(icone)
             imageTintList = ColorStateList.valueOf(Color.WHITE)
-            background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
+            background = fundoToque(true)
             contentDescription = desc
             setOnClickListener { acao() }
         }
-        topo.addView(botao(R.drawable.ms_voltar, "Voltar") { finish() }, LinearLayout.LayoutParams(dp(44), dp(44)))
-        val textos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, dp(6), 0) }
+        topo.addView(botao(R.drawable.ms_voltar, "Voltar") { voltar() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        textosTopo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, dp(6), 0) }
         titulo = TextView(this).apply {
             setTextColor(Color.WHITE); textSize = 16f; setTypeface(typeface, Typeface.BOLD)
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END
@@ -165,8 +185,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#CCFFFFFF")); textSize = 12.5f
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         }
-        textos.addView(titulo); textos.addView(sub)
-        topo.addView(textos, LinearLayout.LayoutParams(0, -2, 1f))
+        textosTopo.addView(titulo); textosTopo.addView(sub)
+        topo.addView(textosTopo, LinearLayout.LayoutParams(0, -2, 1f))
         concluida = TextView(this).apply {
             textSize = 13f; setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER_VERTICAL
@@ -175,53 +195,136 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             setOnClickListener { alternarConcluida() }
         }
         topo.addView(concluida)
-        topo.addView(botao(R.drawable.ms_playlist, "Lista de vídeos") { mostrarLista() }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(6) })
-        raiz.addView(topo, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        botaoListaTopo = botao(R.drawable.ms_playlist, "Lista de vídeos") { mostrarLista() }
+        topo.addView(botaoListaTopo, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(6) })
+        areaVideo.addView(topo, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        montarErro()
+        raiz.addView(areaVideo, LinearLayout.LayoutParams(-1, 0))
 
-        // aviso de erro (em vez de tela preta)
-        erroPainel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(20), dp(18), dp(20), dp(14))
-            background = Ui.fundo(Color.parseColor("#E6202833"), dp(18).toFloat())
+        // ---- painel de baixo (retrato): título, concluir e a lista
+        val conteudo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(14), 0, dp(24)) }
+        pTitulo = TextView(this).apply {
+            setTextColor(cor(R.color.mp_texto)); textSize = 19f; setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(18), 0, dp(18), dp(4))
+        }
+        pSub = TextView(this).apply { setTextColor(cor(R.color.mp_texto2)); textSize = 13.5f; setPadding(dp(18), 0, dp(18), 0) }
+        conteudo.addView(pTitulo); conteudo.addView(pSub)
+        val acoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(14), dp(12), dp(14), dp(4)) }
+        pConcluir = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            isAllCaps = false; textSize = 14f; cornerRadius = dp(22)
+            setOnClickListener { alternarConcluida() }
+        }
+        acoes.addView(pConcluir, LinearLayout.LayoutParams(-2, dp(46)))
+        conteudo.addView(acoes)
+        avisoNotif = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.fundo(cor(R.color.mp_alerta_suave), dp(14).toFloat())
+            setPadding(dp(14), dp(10), dp(8), dp(10))
             visibility = View.GONE
         }
-        erroPainel.addView(TextView(this).apply {
-            text = "Não consegui tocar este vídeo"
-            setTextColor(Color.WHITE); textSize = 16f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
+        avisoNotif.addView(Ui.texto(this, "As notificações do app estão desligadas: os controles não aparecem na barra.", 13f, R.color.mp_texto),
+            LinearLayout.LayoutParams(0, -2, 1f))
+        avisoNotif.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = "Ativar"; isAllCaps = false
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            }
         })
-        erroTxt = TextView(this).apply {
-            setTextColor(Color.parseColor("#CCFFFFFF")); textSize = 12.5f; gravity = Gravity.CENTER
-            setPadding(0, dp(6), 0, dp(12)); maxLines = 6; ellipsize = TextUtils.TruncateAt.END
+        conteudo.addView(avisoNotif, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(10), dp(14), 0) })
+        listaInline = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, 0) }
+        conteudo.addView(listaInline)
+        painel = ScrollView(this).apply { addView(conteudo); isFillViewport = true }
+        raiz.addView(painel, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        ViewCompat.setOnApplyWindowInsetsListener(raiz) { _, ins ->
+            val b = ins.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            insetTopo = b.top; insetBase = b.bottom
+            aplicarLayout(); ins
         }
-        erroPainel.addView(erroTxt)
-        val acoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        fun acao(txt: String, f: () -> Unit) = TextView(this).apply {
-            text = txt; setTextColor(Color.WHITE); textSize = 14f; setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(16), dp(10), dp(16), dp(10))
-            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(18).toFloat())
-            setOnClickListener { f() }
-        }
-        acoes.addView(acao("Tentar de novo") {
-            erroPainel.visibility = View.GONE
-            controle?.run { prepare(); play() }
-        })
-        acoes.addView(acao("Copiar detalhes") {
-            getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
-                android.content.ClipData.newPlainText("Erro", "Meu Player ${versaoApp(this)}\n${erroTxt.text}\n${controle?.currentMediaItem?.localConfiguration?.uri}"))
-            Ui.aviso(this, "Detalhes copiados")
-        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
-        acoes.addView(acao("Pular") {
-            erroPainel.visibility = View.GONE
-            controle?.run { if (hasNextMediaItem()) { seekToNextMediaItem(); prepare(); play() } }
-        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
-        erroPainel.addView(acoes)
-        raiz.addView(erroPainel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(dp(24), 0, dp(24), 0) })
         setContentView(raiz)
+        aplicarLayout()
+        // voltar em tela cheia: sai da tela cheia; em retrato: fecha
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = voltar()
+        })
+    }
+
+    private fun fundoToque(redondo: Boolean) = TypedValue().let { tv ->
+        theme.resolveAttribute(if (redondo) android.R.attr.selectableItemBackgroundBorderless else android.R.attr.selectableItemBackground, tv, true)
+        getDrawable(tv.resourceId)
+    }
+
+    private fun voltar() {
+        if (paisagem && !emPip) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else finish()
+    }
+
+
+    /** Retrato: vídeo em cima e lista embaixo. Paisagem ou janela flutuante: só o vídeo. */
+    private fun aplicarLayout() {
+        if (!::raiz.isInitialized) return
+        val cheia = paisagem || emPip
+        val ctl = WindowInsetsControllerCompat(window, window.decorView)
+        if (cheia) {
+            ctl.hide(WindowInsetsCompat.Type.systemBars())
+            ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else {
+            ctl.show(WindowInsetsCompat.Type.systemBars())
+            ctl.isAppearanceLightStatusBars = false
+        }
+        raiz.setPadding(0, if (cheia) 0 else insetTopo, 0, 0)
+        val largura = resources.displayMetrics.widthPixels
+        areaVideo.layoutParams = (areaVideo.layoutParams as LinearLayout.LayoutParams).apply {
+            if (cheia) { height = 0; weight = 1f } else { height = largura * 9 / 16; weight = 0f }
+        }
+        painel.visibility = if (cheia) View.GONE else View.VISIBLE
+        painel.setPadding(0, 0, 0, insetBase)
+        // em retrato o título fica no painel; no vídeo, só voltar
+        textosTopo.visibility = if (cheia) View.VISIBLE else View.INVISIBLE
+        concluida.visibility = if (cheia) View.VISIBLE else View.GONE
+        botaoListaTopo.visibility = if (cheia) View.VISIBLE else View.GONE
+        topo.visibility = if (emPip) View.GONE else View.VISIBLE
+        vista.useController = !emPip
+        vista.setFullscreenButtonState(paisagem)
+        if (emPip) erroPainel.visibility = View.GONE
+        raiz.requestLayout()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        aplicarLayout()
+    }
+
+    override fun onPictureInPictureModeChanged(pip: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(pip, newConfig)
+        // fechou a janela flutuante (no X): pausa; os controles seguem na notificação
+        if (!pip && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) controle?.pause()
+        aplicarLayout()
+    }
+
+    // ---- janela flutuante (minimizar)
+    private fun parametrosPip(): PictureInPictureParams? {
+        if (Build.VERSION.SDK_INT < 26) return null
+        val b = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(controle?.isPlaying == true).setSeamlessResizeEnabled(true)
+        return b.build()
+    }
+
+    private fun atualizarPip() {
+        if (Build.VERSION.SDK_INT >= 26) runCatching { parametrosPip()?.let { setPictureInPictureParams(it) } }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Android 12+ entra sozinho (auto-enter); antes disso, entra aqui
+        if (Build.VERSION.SDK_INT in 26..30 && controle?.isPlaying == true) runCatching { parametrosPip()?.let { enterPictureInPictureMode(it) } }
     }
 
     override fun onStart() {
         super.onStart()
+        // serviço iniciado (não só ligado): a aula continua ao sair da tela, com controles na notificação
+        runCatching { startService(Intent(this, PlaylistService::class.java)) }
+        avisoNotif.visibility = if (NotificationManagerCompat.from(this).areNotificationsEnabled()) View.GONE else View.VISIBLE
         val token = SessionToken(this, ComponentName(this, PlaylistService::class.java))
         val f = MediaController.Builder(this, token).buildAsync()
         futuro = f
@@ -238,12 +341,13 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                     if (state == Player.STATE_READY) erroPainel.visibility = View.GONE
                     atualizarTopo()
                 }
+                override fun onIsPlayingChanged(isPlaying: Boolean) = atualizarPip()
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                     var causa: Throwable? = error.cause
                     val partes = mutableListOf(error.errorCodeName)
                     while (causa != null && partes.size < 4) { causa.message?.let { partes += it.take(160) }; causa = causa.cause }
                     erroTxt.text = partes.joinToString("\n")
-                    erroPainel.visibility = View.VISIBLE
+                    if (!emPip) erroPainel.visibility = View.VISIBLE
                     vista.showController()
                 }
             })
@@ -253,7 +357,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 c.prepare()
                 c.play()
             }
+            listaMontadaPara = -1
             atualizarTopo()
+            atualizarPip()
         }, MoreExecutors.directExecutor())
     }
 
@@ -266,6 +372,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             c.setMediaItems(PlaylistAtual.itens.values.toList(), intent.getIntExtra("indice", 0), intent.getLongExtra("posicao", 0))
             c.prepare()
             c.play()
+            listaMontadaPara = -1
         }
     }
 
@@ -277,36 +384,152 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         controle = null
     }
 
+    private fun montarErro() {
+        erroPainel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(16), dp(20), dp(12))
+            background = Ui.fundo(Color.parseColor("#E6202833"), dp(18).toFloat())
+            visibility = View.GONE
+        }
+        erroPainel.addView(TextView(this).apply {
+            text = "Não consegui tocar este vídeo"
+            setTextColor(Color.WHITE); textSize = 15f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
+        })
+        erroTxt = TextView(this).apply {
+            setTextColor(Color.parseColor("#CCFFFFFF")); textSize = 12f; gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(10)); maxLines = 4; ellipsize = TextUtils.TruncateAt.END
+        }
+        erroPainel.addView(erroTxt)
+        val acoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        fun acao(txt: String, f: () -> Unit) = TextView(this).apply {
+            text = txt; setTextColor(Color.WHITE); textSize = 13.5f; setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(18).toFloat())
+            setOnClickListener { f() }
+        }
+        acoes.addView(acao("Tentar de novo") { erroPainel.visibility = View.GONE; controle?.run { prepare(); play() } })
+        acoes.addView(acao("Copiar detalhes") {
+            getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
+                android.content.ClipData.newPlainText("Erro", "Meu Player ${versaoApp(this)}\n${erroTxt.text}\n${controle?.currentMediaItem?.localConfiguration?.uri}"))
+            Ui.aviso(this, "Detalhes copiados")
+        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+        acoes.addView(acao("Pular") {
+            erroPainel.visibility = View.GONE
+            controle?.run { if (hasNextMediaItem()) { seekToNextMediaItem(); prepare(); play() } }
+        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+        erroPainel.addView(acoes)
+        areaVideo.addView(erroPainel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(dp(16), 0, dp(16), 0) })
+    }
+
     private fun atualizarTopo() {
         val c = controle ?: return
         val item = c.currentMediaItem ?: return
-        titulo.text = item.mediaMetadata.title ?: ""
         val n = c.mediaItemCount
-        sub.text = listOfNotNull(
-            item.mediaMetadata.artist?.toString(),
-            if (n > 0) "${c.currentMediaItemIndex + 1} de $n" else null
-        ).joinToString("  ·  ")
+        val secao = PlaylistAtual.secaoDe[item.mediaId] ?: item.mediaMetadata.artist?.toString().orEmpty()
+        titulo.text = item.mediaMetadata.title ?: ""
+        sub.text = listOfNotNull(secao.ifBlank { null }, if (n > 0) "${c.currentMediaItemIndex + 1} de $n" else null).joinToString("  ·  ")
+        pTitulo.text = item.mediaMetadata.title ?: ""
+        pSub.text = listOfNotNull(PlaylistAtual.nomeCapitulo.ifBlank { null }, secao.ifBlank { null },
+            if (n > 0) "${c.currentMediaItemIndex + 1} de $n" else null).joinToString("  ·  ")
         val ok = Progresso.de(this, item.mediaId).concluido
         concluida.text = if (ok) "Concluída" else "Concluir"
         concluida.setTextColor(if (ok) Color.parseColor("#04101F") else Color.WHITE)
-        concluida.background = Ui.fundo(
-            if (ok) Color.parseColor("#5BD08A") else Color.parseColor("#33FFFFFF"), dp(18).toFloat()
-        )
+        concluida.background = Ui.fundo(if (ok) Color.parseColor("#5BD08A") else Color.parseColor("#33FFFFFF"), dp(18).toFloat())
         concluida.setCompoundDrawablesRelativeWithIntrinsicBounds(getDrawable(R.drawable.ms_check)?.apply {
-            setTint(if (ok) Color.parseColor("#04101F") else Color.WHITE)
-            setBounds(0, 0, dp(18), dp(18))
+            setTint(if (ok) Color.parseColor("#04101F") else Color.WHITE); setBounds(0, 0, dp(18), dp(18))
         }, null, null, null)
+        pConcluir.text = if (ok) "Aula concluída" else "Marcar como concluída"
+        pConcluir.setIconResource(if (ok) R.drawable.ms_check_circulo else R.drawable.ms_check)
+        pConcluir.iconTint = ColorStateList.valueOf(cor(if (ok) R.color.mp_ok else R.color.mp_destaque))
+        pConcluir.setTextColor(cor(if (ok) R.color.mp_ok else R.color.mp_destaque))
+        if (listaMontadaPara != c.currentMediaItemIndex) montarListaInline()
     }
 
     private fun alternarConcluida() {
         val id = controle?.currentMediaItem?.mediaId ?: return
         val ok = !Progresso.de(this, id).concluido
         Progresso.marcar(this, id, ok)
+        listaMontadaPara = -1
         atualizarTopo()
         Ui.aviso(this, if (ok) "Aula marcada como concluída" else "Aula marcada como não concluída")
     }
 
-    /** Lista da playlist: seções, vídeos, concluídos e o que está tocando. */
+    /** Monta as linhas da playlist (seções, vídeos, concluídos, tocando agora). */
+    private fun montarLinhas(destino: LinearLayout, aoTocar: () -> Unit): View? {
+        val c = controle ?: return null
+        var secaoAnterior = ""
+        var linhaAtual: View? = null
+        for (i in 0 until c.mediaItemCount) {
+            val item = c.getMediaItemAt(i)
+            val secao = PlaylistAtual.secaoDe[item.mediaId] ?: item.mediaMetadata.artist?.toString().orEmpty()
+            if (secao != secaoAnterior) {
+                secaoAnterior = secao
+                destino.addView(Ui.rotulo(this, secao).apply { setPadding(dp(20), dp(16), dp(20), dp(6)) })
+            }
+            val atual = i == c.currentMediaItemIndex
+            val e = Progresso.de(this, item.mediaId)
+            val linha = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(6), dp(16), dp(6))
+                background = if (atual) Ui.fundo(cor(R.color.mp_destaque_suave), 0f) else fundoToque(false)
+            }
+            val marca = ImageButton(this).apply {
+                setImageResource(if (e.concluido) R.drawable.ms_check_circulo else R.drawable.ms_circulo)
+                imageTintList = ColorStateList.valueOf(cor(if (e.concluido) R.color.mp_ok else R.color.mp_texto2))
+                background = fundoToque(true)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                contentDescription = "Concluída"
+                setOnClickListener {
+                    val ok = !Progresso.de(context, item.mediaId).concluido
+                    Progresso.marcar(context, item.mediaId, ok)
+                    setImageResource(if (ok) R.drawable.ms_check_circulo else R.drawable.ms_circulo)
+                    imageTintList = ColorStateList.valueOf(cor(if (ok) R.color.mp_ok else R.color.mp_texto2))
+                    if (atual) { atualizarTopo() }
+                }
+            }
+            linha.addView(marca, LinearLayout.LayoutParams(dp(40), dp(40)))
+            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, 0, 0) }
+            t.addView(Ui.texto(this, item.mediaMetadata.title?.toString() ?: "", 14.5f,
+                if (atual) R.color.mp_destaque else if (e.concluido) R.color.mp_texto2 else R.color.mp_texto, atual).apply {
+                maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+            })
+            val restante = if (!e.concluido && e.posicao > 5000) "parou em ${Nomes.tempo((e.posicao / 1000).toInt())}" else null
+            val meta = listOfNotNull(if (atual) "Tocando agora" else null, restante).joinToString("  ·  ")
+            if (meta.isNotEmpty()) t.addView(Ui.texto(this, meta, 12f, R.color.mp_texto2))
+            linha.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+            if (atual) linha.addView(ImageView(this).apply {
+                setImageResource(R.drawable.ms_play)
+                imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
+            }, LinearLayout.LayoutParams(dp(20), dp(20)))
+            linha.setOnClickListener {
+                val p = Progresso.de(this, item.mediaId)
+                val pos = if (!p.concluido && (p.duracao == 0L || p.posicao < p.duracao * 95 / 100)) p.posicao else 0L
+                c.seekTo(i, pos)
+                c.play()
+                aoTocar()
+            }
+            if (atual) linhaAtual = linha
+            destino.addView(linha)
+        }
+        return linhaAtual
+    }
+
+    private fun montarListaInline() {
+        val c = controle ?: return
+        listaMontadaPara = c.currentMediaItemIndex
+        listaInline.removeAllViews()
+        val ids = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+        val feitos = ids.count { Progresso.de(this, it).concluido }
+        listaInline.addView(Ui.texto(this, "Playlist do capítulo  ·  $feitos de ${ids.size} concluídas", 13f, R.color.mp_texto2, true).apply {
+            setPadding(dp(20), dp(8), dp(20), 0)
+        })
+        val atual = montarLinhas(listaInline) { }
+        atual?.let { l -> painel.post { painel.smoothScrollTo(0, (l.top - dp(140)).coerceAtLeast(0)) } }
+    }
+
+    /** Lista em folha (tela cheia/paisagem). */
     private fun mostrarLista() {
         val c = controle ?: return
         val folha = BottomSheetDialog(this)
@@ -317,66 +540,13 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         val ids = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
         val feitos = ids.count { Progresso.de(this, it).concluido }
         lista.addView(Ui.texto(this, "$feitos de ${ids.size} concluídas", 13f, R.color.mp_texto2).apply {
-            setPadding(dp(20), 0, dp(20), dp(10))
+            setPadding(dp(20), 0, dp(20), dp(6))
         })
-        var secaoAnterior = ""
-        var linhaAtual: View? = null
-        for (i in 0 until c.mediaItemCount) {
-            val item = c.getMediaItemAt(i)
-            val secao = PlaylistAtual.secaoDe[item.mediaId] ?: item.mediaMetadata.artist?.toString().orEmpty()
-            if (secao != secaoAnterior) {
-                secaoAnterior = secao
-                lista.addView(Ui.rotulo(this, secao).apply { setPadding(dp(20), dp(14), dp(20), dp(6)) })
-            }
-            val atual = i == c.currentMediaItemIndex
-            val e = Progresso.de(this, item.mediaId)
-            val linha = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(8), dp(16), dp(8))
-                if (atual) background = Ui.fundo(Ui.cor(context, R.color.mp_destaque_suave), 0f)
-                else background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
-            }
-            val marca = ImageButton(this).apply {
-                setImageResource(if (e.concluido) R.drawable.ms_check_circulo else R.drawable.ms_circulo)
-                imageTintList = ColorStateList.valueOf(Ui.cor(context, if (e.concluido) R.color.mp_ok else R.color.mp_texto2))
-                background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
-                setPadding(dp(8), dp(8), dp(8), dp(8))
-                contentDescription = "Concluída"
-                setOnClickListener {
-                    val ok = !Progresso.de(context, item.mediaId).concluido
-                    Progresso.marcar(context, item.mediaId, ok)
-                    setImageResource(if (ok) R.drawable.ms_check_circulo else R.drawable.ms_circulo)
-                    imageTintList = ColorStateList.valueOf(Ui.cor(context, if (ok) R.color.mp_ok else R.color.mp_texto2))
-                    atualizarTopo()
-                }
-            }
-            linha.addView(marca, LinearLayout.LayoutParams(dp(40), dp(40)))
-            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, 0, 0) }
-            t.addView(Ui.texto(this, item.mediaMetadata.title ?: "", 14.5f, if (atual) R.color.mp_destaque else R.color.mp_texto, atual).apply {
-                maxLines = 2; ellipsize = TextUtils.TruncateAt.END
-            })
-            val restante = if (!e.concluido && e.posicao > 5000) "parou em ${Nomes.tempo((e.posicao / 1000).toInt())}" else null
-            val meta = listOfNotNull(if (atual) "Tocando agora" else null, restante).joinToString("  ·  ")
-            if (meta.isNotEmpty()) t.addView(Ui.texto(this, meta, 12f, R.color.mp_texto2))
-            linha.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
-            if (atual) linha.addView(ImageView(this).apply {
-                setImageResource(R.drawable.ms_play)
-                imageTintList = ColorStateList.valueOf(Ui.cor(context, R.color.mp_destaque))
-            }, LinearLayout.LayoutParams(dp(20), dp(20)))
-            linha.setOnClickListener {
-                val p = Progresso.de(this, item.mediaId)
-                val pos = if (!p.concluido && (p.duracao == 0L || p.posicao < p.duracao * 95 / 100)) p.posicao else 0L
-                c.seekTo(i, pos)
-                c.play()
-                folha.dismiss()
-            }
-            if (atual) linhaAtual = linha
-            lista.addView(linha)
-        }
+        val linhaAtual = montarLinhas(lista) { folha.dismiss() }
         val rolagem = ScrollView(this).apply { addView(lista) }
         folha.setContentView(rolagem)
         folha.behavior.peekHeight = (resources.displayMetrics.heightPixels * 0.6).toInt()
+        folha.setOnDismissListener { listaMontadaPara = -1; atualizarTopo() }
         folha.show()
         linhaAtual?.let { l -> rolagem.post { rolagem.scrollTo(0, (l.top - dp(120)).coerceAtLeast(0)) } }
     }

@@ -149,6 +149,20 @@ class MainActivity : AppCompatActivity() {
         fun abrirDownloads() = runOnUiThread { this@MainActivity.abrirDownloads() }
 
         @JavascriptInterface
+        fun voltarPagina() = runOnUiThread {
+            // a página de erro não conta: volta duas vezes se for preciso
+            if (webView.canGoBackOrForward(-2)) webView.goBackOrForward(-2) else if (webView.canGoBack()) webView.goBack() else irParaInicio()
+        }
+
+        @JavascriptInterface
+        fun paginaInicial() = runOnUiThread { irParaInicio() }
+
+        @JavascriptInterface
+        fun abrirFora(url: String) = runOnUiThread {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+        }
+
+        @JavascriptInterface
         fun aviso(msg: String) = runOnUiThread { this@MainActivity.aviso(msg) }
 
         @JavascriptInterface
@@ -1372,7 +1386,19 @@ class MainActivity : AppCompatActivity() {
                 view: WebView?, request: WebResourceRequest?
             ): Boolean {
                 val url = request?.url ?: return false
-                if (url.scheme == "http" || url.scheme == "https") return false
+                // link "http://" (o Android bloqueia): abre a versão segura "https://"
+                if (url.scheme == "http" && request.isForMainFrame) {
+                    view?.loadUrl(url.buildUpon().scheme("https").build().toString())
+                    return true
+                }
+                if (url.scheme == "https" || url.scheme == "http") return false
+                // "intent://": abre o app indicado ou, se não houver, a página alternativa do link
+                if (url.scheme == "intent") {
+                    val i = runCatching { Intent.parseUri(url.toString(), Intent.URI_INTENT_SCHEME) }.getOrNull()
+                    val aberto = i != null && runCatching { startActivity(i.addCategory(Intent.CATEGORY_BROWSABLE).setComponent(null)) }.isSuccess
+                    if (!aberto) i?.getStringExtra("browser_fallback_url")?.let { view?.loadUrl(it) }
+                    return true
+                }
                 try { startActivity(Intent(Intent.ACTION_VIEW, url)) } catch (_: Exception) {}
                 return true
             }
@@ -1381,17 +1407,35 @@ class MainActivity : AppCompatActivity() {
                 view: WebView?, request: WebResourceRequest?, error: WebResourceError?
             ) {
                 if (request?.isForMainFrame != true) return
+                val codigo = error?.errorCode ?: 0
+                if (codigo == android.webkit.WebViewClient.ERROR_UNKNOWN && error?.description?.contains("ERR_ABORTED") == true) return
+                val endereco = request.url.toString()
+                val (titulo, explicacao) = when (codigo) {
+                    android.webkit.WebViewClient.ERROR_HOST_LOOKUP, android.webkit.WebViewClient.ERROR_CONNECT, android.webkit.WebViewClient.ERROR_TIMEOUT ->
+                        "Sem conexão" to "Não consegui chegar ao site. Confira a internet e tente de novo."
+                    android.webkit.WebViewClient.ERROR_UNSUPPORTED_SCHEME ->
+                        "Link não suportado" to "Este link é para outro app ou formato."
+                    android.webkit.WebViewClient.ERROR_FAILED_SSL_HANDSHAKE ->
+                        "Conexão não segura" to "O site recusou a conexão segura."
+                    else -> "Não consegui abrir esta página" to "O site respondeu com um erro."
+                }
+                val esc = { t: String -> t.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;").replace("'", "&#39;") }
                 val html = """
-                    <html><body style="background:#111;color:#eee;font-family:sans-serif;
-                    text-align:center;padding-top:40%">
-                    <h3>Sem conexão</h3>
-                    <button onclick="location.href='${request.url}'"
-                      style="padding:12px 24px;font-size:16px;border:0;border-radius:8px">
-                      Tentar de novo</button>
-                    <br><br>
+                    <html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"></head>
+                    <body style="background:#111;color:#eee;font-family:sans-serif;text-align:center;padding:30% 24px 0">
+                    <h3 style="margin-bottom:8px">${esc(titulo)}</h3>
+                    <p style="color:#aaa;font-size:14px;margin:0 0 6px">${esc(explicacao)}</p>
+                    <p style="color:#777;font-size:12px;word-break:break-all;margin:0 0 22px">${esc(error?.description?.toString() ?: "")}<br>${esc(endereco)}</p>
+                    <button onclick="location.href='${esc(endereco)}'"
+                      style="padding:12px 24px;font-size:16px;border:0;border-radius:22px;margin:6px">Tentar de novo</button><br>
+                    <button onclick="MeuPlayerApp.voltarPagina()"
+                      style="padding:12px 24px;font-size:16px;border:0;border-radius:22px;margin:6px;background:#2a2f38;color:#eee">Voltar</button>
+                    <button onclick="MeuPlayerApp.paginaInicial()"
+                      style="padding:12px 24px;font-size:16px;border:0;border-radius:22px;margin:6px;background:#2a2f38;color:#eee">Página inicial</button><br>
+                    <button onclick="MeuPlayerApp.abrirFora('${esc(endereco)}')"
+                      style="padding:12px 24px;font-size:16px;border:0;border-radius:22px;margin:6px;background:#2a2f38;color:#eee">Abrir no navegador</button>
                     <button onclick="MeuPlayerApp.abrirDownloads()"
-                      style="padding:12px 24px;font-size:16px;border:0;border-radius:8px;background:#3ea6ff;color:#fff">
-                      Meus downloads</button>
+                      style="padding:12px 24px;font-size:16px;border:0;border-radius:22px;margin:6px;background:#3ea6ff;color:#fff">Meus downloads</button>
                     </body></html>
                 """
                 view?.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)

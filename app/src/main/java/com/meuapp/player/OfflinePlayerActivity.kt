@@ -62,6 +62,7 @@ class OfflinePlayerActivity : AppCompatActivity() {
             controllerShowTimeoutMs = 3000
             keepScreenOn = true
         }
+        barraVermelha(view)
         setContentView(view)
 
         p.playbackParameters = PlaybackParameters(prefs.getFloat("velocidade", 1f))

@@ -53,6 +53,16 @@ object Nomes {
     }
 }
 
+/** Barra de tempo do player em vermelho (como no YouTube). */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+fun barraVermelha(v: androidx.media3.ui.PlayerView) {
+    val b = v.findViewById<View>(androidx.media3.ui.R.id.exo_progress) as? androidx.media3.ui.DefaultTimeBar ?: return
+    b.setPlayedColor(0xFFFF1E2D.toInt())
+    b.setScrubberColor(0xFFFF1E2D.toInt())
+    b.setBufferedColor(0x66FFFFFF)
+    b.setUnplayedColor(0x33FFFFFF)
+}
+
 /** Cores e peças visuais comuns a todas as telas (seguem o tema claro/escuro). */
 object Ui {
     fun cor(ctx: Context, id: Int): Int {

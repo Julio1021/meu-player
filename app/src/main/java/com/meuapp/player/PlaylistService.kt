@@ -130,7 +130,13 @@ class PlaylistService : MediaSessionService() {
         }
         val fonte = DefaultDataSource.Factory(this, comLogin)
 
+        // buffer maior: o vídeo atual termina de carregar antes e o próximo já vem
+        // sendo carregado; começa a tocar com menos espera
+        val carga = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(30_000, 120_000, 1_500, 3_000)
+            .build()
         val player = ExoPlayer.Builder(this)
+            .setLoadControl(carga)
             .setMediaSourceFactory(DefaultMediaSourceFactory(fonte))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true
@@ -147,6 +153,7 @@ class PlaylistService : MediaSessionService() {
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) anterior?.let { Progresso.marcar(this@PlaylistService, it, true) }
                 anterior = item?.mediaId
                 item?.mediaId?.let { Progresso.ultimo(this@PlaylistService, PlaylistAtual.slug, PlaylistAtual.chapterId, it) }
+                adiantar(player)
             }
 
             override fun onPlaybackStateChanged(state: Int) {
@@ -187,6 +194,29 @@ class PlaylistService : MediaSessionService() {
             }
             getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(cb)
             redeCallback = cb
+        }
+    }
+
+    private val rede = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /**
+     * Libera já os links dos próximos vídeos (o link assinado faz uma ida ao
+     * servidor): na hora da troca, o próximo vídeo começa sem essa espera.
+     */
+    private fun adiantar(p: Player) {
+        val i = p.currentMediaItemIndex
+        val proximos = (i..(i + 2)).filter { it in 0 until p.mediaItemCount }
+            .mapNotNull { p.getMediaItemAt(it).localConfiguration?.uri?.toString() }
+        rede.execute {
+            proximos.forEach { u ->
+                runCatching {
+                    when {
+                        u.contains("/materiais/sign/") -> CursoApi.enderecoFinal(this, u)
+                        u.contains("cdn.estrategiaconcursos.com.br") -> CursoApi.urlFresca(this, u)
+                        else -> Unit
+                    }
+                }
+            }
         }
     }
 
@@ -236,6 +266,7 @@ class PlaylistService : MediaSessionService() {
 
     override fun onDestroy() {
         instancia = null
+        rede.shutdownNow()
         redeCallback?.let { cb -> runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(cb) } }
         handler.removeCallbacksAndMessages(null)
         salvar()

@@ -127,6 +127,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private var insetTopo = 0
     private var insetBase = 0
     private var listaMontadaPara = -1
+    private var adiarLista = false
+    private val refazerLista = Runnable { if (!isDestroyed) montarListaInline() }
 
     // Tela cheia pelo botão trava a orientação; ela destrava quando o celular
     // chega fisicamente na mesma posição (como no YouTube), para girar voltar a funcionar.
@@ -203,6 +205,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             })
         }
         areaVideo.addView(vista, FrameLayout.LayoutParams(-1, -1))
+        barraVermelha(vista)
 
         topo.apply {
             orientation = LinearLayout.HORIZONTAL
@@ -393,7 +396,12 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             c.addListener(object : Player.Listener {
                 override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                     erroPainel.visibility = View.GONE
+                    // a lista é refeita um pouco depois, para não pesar justo na troca de vídeo
+                    adiarLista = true
                     atualizarTopo()
+                    adiarLista = false
+                    vista.removeCallbacks(refazerLista)
+                    vista.postDelayed(refazerLista, 900)
                 }
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_READY) erroPainel.visibility = View.GONE
@@ -504,7 +512,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         pConcluir.iconTint = ColorStateList.valueOf(cor(if (ok) R.color.mp_ok else R.color.mp_destaque))
         pConcluir.setTextColor(cor(if (ok) R.color.mp_ok else R.color.mp_destaque))
         atualizarQualidade()
-        if (listaMontadaPara != c.currentMediaItemIndex) montarListaInline()
+        if (listaMontadaPara != c.currentMediaItemIndex && !adiarLista) montarListaInline()
     }
 
     private fun atualizarQualidade() {

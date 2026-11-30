@@ -128,6 +128,17 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private lateinit var avisoNotif: LinearLayout
     private lateinit var listaInline: LinearLayout
     private lateinit var erroPainel: LinearLayout
+    // "A seguir": cartão sobre o vídeo com contagem de 5 s ao fim de cada vídeo
+    private lateinit var aSeguir: FrameLayout
+    private lateinit var aSeguirRotulo: TextView
+    private lateinit var aSeguirTitulo: TextView
+    private lateinit var aSeguirSub: TextView
+    private lateinit var aSeguirAnel: com.google.android.material.progressindicator.CircularProgressIndicator
+    private lateinit var aSeguirIcone: ImageView
+    private lateinit var aSeguirAcao: TextView
+    private lateinit var aSeguirCancelar: TextView
+    private var contagem: android.animation.ValueAnimator? = null
+    private var fimDoCapitulo = false
     private lateinit var erroTxt: TextView
     private var insetTopo = 0
     private var insetBase = 0
@@ -263,6 +274,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         topo.addView(botaoListaTopo, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(6) })
         areaVideo.addView(topo, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         montarErro()
+        montarASeguir()
         raiz.addView(areaVideo, LinearLayout.LayoutParams(-1, 0))
 
         // ---- painel de baixo (retrato): título, concluir e a lista
@@ -376,6 +388,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
 
     override fun onPictureInPictureModeChanged(pip: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(pip, newConfig)
+        PlaylistService.telaAtiva = !pip && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        if (pip) esconderASeguir()
         // fechou a janela flutuante (no X): pausa; os controles seguem na notificação
         if (!pip && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) controle?.pause()
         aplicarLayout()
@@ -414,8 +428,19 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             val c = runCatching { f.get() }.getOrNull() ?: return@addListener
             controle = c
             vista.player = c
+            PlaylistService.telaAtiva = !emPip
             c.addListener(object : Player.Listener {
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (playWhenReady) { esconderASeguir(); return }
+                    if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) fimDoVideo()
+                    atualizarTopo()
+                }
+                override fun onPositionDiscontinuity(a: Player.PositionInfo, b: Player.PositionInfo, reason: Int) {
+                    // voltou o vídeo (ou pulou) durante a contagem: cancela o "A seguir"
+                    if (reason == Player.DISCONTINUITY_REASON_SEEK) esconderASeguir()
+                }
                 override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                    esconderASeguir()
                     erroPainel.visibility = View.GONE
                     // a lista é refeita um pouco depois, para não pesar justo na troca de vídeo
                     adiarLista = true
@@ -426,6 +451,11 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 }
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_READY) erroPainel.visibility = View.GONE
+                    // último vídeo terminado (o player pode ir direto para "fim")
+                    if (state == Player.STATE_ENDED && !emPip && aSeguir.visibility != View.VISIBLE) {
+                        listaMontadaPara = -1
+                        mostrarFimDoCapitulo()
+                    }
                     atualizarTopo()
                 }
                 override fun onIsPlayingChanged(isPlaying: Boolean) = atualizarPip()
@@ -466,12 +496,175 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         vista.removeCallbacks(relogio)
+        PlaylistService.telaAtiva = false
+        // saiu durante a contagem do "A seguir": em segundo plano segue para o próximo; fechando, só cancela
+        if (contagem != null) {
+            val c = controle
+            esconderASeguir()
+            if (!isFinishing && c != null && c.hasNextMediaItem()) { c.seekToNextMediaItem(); c.play() }
+        }
         // saiu do player com a aula pausada: encerra o serviço (a posição já está salva)
         if (isFinishing && controle?.isPlaying != true) runCatching { stopService(Intent(this, PlaylistService::class.java)) }
         vista.player = null
         futuro?.let { MediaController.releaseFuture(it) }
         futuro = null
         controle = null
+    }
+
+    // ------------------------------------------------------------ "A seguir"
+
+    private fun montarASeguir() {
+        aSeguir = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#C8000000"))
+            visibility = View.GONE
+            isClickable = true   // não deixa o toque passar para o player
+        }
+        val caixa = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(10))
+        }
+        aSeguirRotulo = TextView(this).apply {
+            textSize = 11.5f; letterSpacing = 0.12f; setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#B3FFFFFF"))
+        }
+        caixa.addView(aSeguirRotulo)
+        val linha = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(6))
+            background = fundoToque(false)
+            setOnClickListener { acaoASeguir() }
+        }
+        val anel = FrameLayout(this)
+        aSeguirAnel = com.google.android.material.progressindicator.CircularProgressIndicator(this).apply {
+            isIndeterminate = false; max = 1000; progress = 0
+            indicatorSize = dp(58); trackThickness = dp(4)
+            setIndicatorColor(Color.WHITE); trackColor = Color.parseColor("#40FFFFFF")
+        }
+        anel.addView(aSeguirAnel, FrameLayout.LayoutParams(dp(58), dp(58), Gravity.CENTER))
+        aSeguirIcone = ImageView(this).apply {
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
+        }
+        anel.addView(aSeguirIcone, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
+        linha.addView(anel, LinearLayout.LayoutParams(dp(58), dp(58)))
+        val textos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
+        aSeguirTitulo = TextView(this).apply {
+            setTextColor(Color.WHITE); textSize = 16f; setTypeface(typeface, Typeface.BOLD)
+            maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+        }
+        aSeguirSub = TextView(this).apply {
+            setTextColor(Color.parseColor("#B3FFFFFF")); textSize = 12.5f
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(2), 0, 0)
+        }
+        textos.addView(aSeguirTitulo); textos.addView(aSeguirSub)
+        linha.addView(textos, LinearLayout.LayoutParams(0, -2, 1f))
+        caixa.addView(linha)
+        val botoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
+        fun botao(acao: () -> Unit) = TextView(this).apply {
+            setTextColor(Color.WHITE); textSize = 14f; setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(18).toFloat())
+            setOnClickListener { acao() }
+        }
+        aSeguirCancelar = botao { cancelarASeguir() }
+        aSeguirAcao = botao { acaoASeguir() }
+        botoes.addView(aSeguirCancelar)
+        botoes.addView(aSeguirAcao, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+        caixa.addView(botoes)
+        aSeguir.addView(caixa, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { setMargins(dp(8), 0, dp(8), 0) })
+        areaVideo.addView(aSeguir, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    /** O vídeo terminou (o player pausou no fim): mostra o próximo ou o fim do capítulo. */
+    private fun fimDoVideo() {
+        val c = controle ?: return
+        // o timer "fim desta aula" pediu para parar aqui
+        if (PlaylistService.parouPeloTimer) {
+            PlaylistService.parouPeloTimer = false
+            Ui.aviso(this, "Timer: aula pausada no fim do vídeo")
+            return
+        }
+        if (emPip) {
+            if (c.hasNextMediaItem()) { c.seekToNextMediaItem(); c.play() }
+            return
+        }
+        listaMontadaPara = -1
+        atualizarTopo()
+        if (!c.hasNextMediaItem()) { mostrarFimDoCapitulo(); return }
+        val prox = c.getMediaItemAt(c.nextMediaItemIndex)
+        val secao = PlaylistAtual.secaoDe[prox.mediaId] ?: ""
+        fimDoCapitulo = false
+        aSeguirRotulo.text = "A SEGUIR"
+        aSeguirTitulo.text = prox.mediaMetadata.title ?: "Próximo vídeo"
+        aSeguirSub.text = listOfNotNull(secao.ifBlank { null }, "${c.nextMediaItemIndex + 1} de ${c.mediaItemCount}").joinToString("  ·  ")
+        aSeguirIcone.setImageResource(R.drawable.ms_play)
+        aSeguirAnel.visibility = View.VISIBLE
+        aSeguirAcao.text = "Assistir agora"
+        aSeguirCancelar.text = "Cancelar"
+        exibirASeguir()
+        contagem?.cancel()
+        contagem = android.animation.ValueAnimator.ofInt(0, 1000).apply {
+            duration = 5000
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener { aSeguirAnel.progress = it.animatedValue as Int }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelada = false
+                override fun onAnimationCancel(a: android.animation.Animator) { cancelada = true }
+                override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelada) acaoASeguir() }
+            })
+            start()
+        }
+    }
+
+    private fun mostrarFimDoCapitulo() {
+        val c = controle ?: return
+        val ids = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+        val feitos = ids.count { Progresso.de(this, it).concluido }
+        fimDoCapitulo = true
+        aSeguirRotulo.text = "FIM DO CAPÍTULO"
+        aSeguirTitulo.text = PlaylistAtual.nomeCapitulo.ifBlank { "Capítulo concluído" }
+        aSeguirSub.text = "$feitos de ${ids.size} vídeos concluídos"
+        aSeguirIcone.setImageResource(R.drawable.ms_check)
+        aSeguirAnel.progress = 1000
+        aSeguirAcao.text = "Voltar ao capítulo"
+        aSeguirCancelar.text = "Rever do início"
+        exibirASeguir()
+    }
+
+    private fun exibirASeguir() {
+        vista.hideController()
+        vista.useController = false
+        topo.animate().alpha(0f).setDuration(150).start()
+        aSeguir.alpha = 0f
+        aSeguir.visibility = View.VISIBLE
+        aSeguir.animate().alpha(1f).setDuration(220).start()
+    }
+
+    /** Toque principal: assistir o próximo agora, ou voltar ao capítulo no fim. */
+    private fun acaoASeguir() {
+        val c = controle
+        val fim = fimDoCapitulo
+        esconderASeguir()
+        if (fim) { finish(); return }
+        if (c != null && c.hasNextMediaItem()) { c.seekToNextMediaItem(); c.play() }
+    }
+
+    /** "Cancelar" (fica pausado no fim) ou, no fim do capítulo, "Rever do início". */
+    private fun cancelarASeguir() {
+        val fim = fimDoCapitulo
+        esconderASeguir()
+        val c = controle ?: return
+        if (fim) { c.seekTo(0, 0); c.play() } else vista.showController()
+    }
+
+    private fun esconderASeguir() {
+        contagem?.cancel()
+        contagem = null
+        fimDoCapitulo = false
+        if (!::aSeguir.isInitialized || aSeguir.visibility != View.VISIBLE) return
+        aSeguir.visibility = View.GONE
+        vista.useController = !emPip
+        if (!emPip) topo.animate().alpha(1f).setDuration(150).start()
     }
 
     private fun montarErro() {

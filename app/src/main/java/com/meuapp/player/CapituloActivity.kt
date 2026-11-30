@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -26,6 +27,10 @@ class CapituloActivity : AppCompatActivity() {
     private var progressoTxt: TextView? = null
     private var progressoBarra: LinearProgressIndicator? = null
     private var erro: String? = null
+    /** Seções abertas/fechadas pelo usuário (vale enquanto a tela estiver aberta). */
+    private val abertas = HashMap<String, Boolean>()
+    private var rolouParaAtual = false
+    private lateinit var rolagem: ScrollView
 
     private fun dp(v: Int) = Ui.dp(this, v.toFloat())
     private fun cor(id: Int) = Ui.cor(this, id)
@@ -39,7 +44,7 @@ class CapituloActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(40))
         }
-        val rolagem = ScrollView(this).apply { addView(corpo) }
+        rolagem = ScrollView(this).apply { addView(corpo) }
         Ui.margensDoSistema(rolagem, topo = true, baixo = true)
         raiz.addView(rolagem, FrameLayout.LayoutParams(-1, -1))
         setContentView(raiz)
@@ -101,12 +106,14 @@ class CapituloActivity : AppCompatActivity() {
         corpo.addView(topo, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = -dp(8) })
 
         val c = cap
-        corpo.addView(Ui.texto(this, c?.nome ?: "Capítulo", 26f, R.color.mp_texto, true).apply { setPadding(dp(2), dp(4), 0, dp(4)) })
-        c?.descricao?.takeIf { it.isNotBlank() }?.let { d ->
-            corpo.addView(Ui.texto(this, d, 15f, R.color.mp_texto2).apply { setPadding(dp(2), 0, 0, dp(8)) })
+        val s = secoes
+        if (s.isNullOrEmpty() || s.all { it.videos.isEmpty() }) {
+            corpo.addView(Ui.texto(this, c?.nome ?: "Capítulo", 26f, R.color.mp_texto, true).apply { setPadding(dp(2), dp(4), 0, dp(4)) })
+            c?.descricao?.takeIf { it.isNotBlank() }?.let { d ->
+                corpo.addView(Ui.texto(this, d, 15f, R.color.mp_texto2).apply { setPadding(dp(2), 0, 0, dp(8)) })
+            }
         }
 
-        val s = secoes
         if (s == null) {
             if (erro != null) {
                 corpo.addView(Ui.texto(this, erro!!, 14f, R.color.mp_erro).apply { setPadding(dp(2), dp(10), 0, dp(10)) })
@@ -158,49 +165,7 @@ class CapituloActivity : AppCompatActivity() {
             corpo.addView(c2, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
             return
         }
-        val feitos = videos.count { Progresso.de(this, it.id).concluido }
-        val total = videos.sumOf { it.duracao }
-        corpo.addView(Ui.texto(this, "${videos.size} vídeos  ·  ${Nomes.duracaoCurta(total)}  ·  $feitos concluídas", 14f, R.color.mp_texto2)
-            .apply { setPadding(dp(2), 0, 0, dp(10)) })
-        corpo.addView(LinearProgressIndicator(this).apply {
-            max = videos.size.coerceAtLeast(1); progress = feitos
-            trackThickness = dp(5); trackCornerRadius = dp(3)
-            setIndicatorColor(cor(if (feitos == videos.size && feitos > 0) R.color.mp_ok else R.color.mp_destaque))
-            trackColor = cor(R.color.mp_superficie2)
-        })
-
-        // botões principais
-        val botoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(16), 0, dp(6)) }
-        val alvo = proximo(videos)
-        botoes.addView(MaterialButton(this).apply {
-            text = if (alvo != null && alvo == videos.firstOrNull()?.id && Progresso.de(context, alvo).posicao < 5000) "Assistir" else "Continuar"
-            isAllCaps = false; textSize = 15f
-            setIconResource(R.drawable.ms_play)
-            cornerRadius = dp(24)
-            setOnClickListener { tocar(alvo) }
-        }, LinearLayout.LayoutParams(0, dp(52), 1.3f))
-        botoes.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Do início"; isAllCaps = false; textSize = 15f
-            cornerRadius = dp(24)
-            setOnClickListener { tocar(videos.firstOrNull()?.id, doZero = true) }
-        }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { leftMargin = dp(10) })
-        corpo.addView(botoes)
-
-        val ultimo = Progresso.ultimo(this, slug)?.takeIf { it.first == capId }?.second
-        s.forEach { sec ->
-            corpo.addView(Ui.rotulo(this, sec.titulo).apply { setPadding(dp(4), dp(18), dp(4), dp(8)) })
-            val cartao = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = Ui.cartao(this@CapituloActivity, 18f)
-                setPadding(0, dp(4), 0, dp(4))
-            }
-            sec.videos.forEachIndexed { i, v ->
-                if (i > 0) cartao.addView(View(this).apply { setBackgroundColor(cor(R.color.mp_linha)) },
-                    LinearLayout.LayoutParams(-1, 1).apply { setMargins(dp(60), 0, dp(14), 0) })
-                cartao.addView(linhaVideo(sec, v, v.id == ultimo))
-            }
-            corpo.addView(cartao)
-        }
+        montarLista(c, s, videos)
 
         // conferência: vídeos achados x tempo informado pelo site
         corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
@@ -215,6 +180,162 @@ class CapituloActivity : AppCompatActivity() {
             text = "Investigar os nomes dos vídeos"; isAllCaps = false; textSize = 13f
             setOnClickListener { investigarNomes() }
         }, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    /** Cabeçalho (anel, números, Continuar) e as seções recolhíveis. */
+    private fun montarLista(c: CapituloCurso?, s: List<Secao>, videos: List<VideoAula>) {
+        val estado = videos.associate { it.id to Progresso.de(this, it.id) }
+        val feitos = videos.count { estado[it.id]?.concluido == true }
+        val total = videos.sumOf { it.duracao }
+        val falta = videos.sumOf { v ->
+            val e = estado[v.id]
+            if (e?.concluido == true) 0 else (v.duracao - ((e?.posicao ?: 0) / 1000).toInt()).coerceAtLeast(0)
+        }
+        val terminou = feitos == videos.size
+        val comecou = videos.any { estado[it.id]?.let { e -> e.concluido || e.posicao > 5000 } == true }
+        val pct = if (videos.isEmpty()) 0 else feitos * 100 / videos.size
+        val alvo = proximo(videos)
+        val vAlvo = videos.firstOrNull { it.id == alvo }
+        val secAlvo = s.firstOrNull { sec -> sec.videos.any { it.id == alvo } }
+        val ultimo = Progresso.ultimo(this, slug)?.takeIf { it.first == capId }?.second
+
+        // anel de progresso + nome
+        val heroi = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(14)) }
+        val anel = FrameLayout(this)
+        anel.addView(com.google.android.material.progressindicator.CircularProgressIndicator(this).apply {
+            isIndeterminate = false; max = 100; progress = if (terminou) 100 else pct.coerceAtLeast(if (feitos > 0) 2 else 0)
+            indicatorSize = dp(66); trackThickness = dp(6); trackCornerRadius = dp(3)
+            setIndicatorColor(cor(if (terminou) R.color.mp_ok else R.color.mp_destaque))
+            trackColor = cor(R.color.mp_superficie2)
+        }, FrameLayout.LayoutParams(dp(66), dp(66), Gravity.CENTER))
+        if (terminou) anel.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ms_check); imageTintList = ColorStateList.valueOf(cor(R.color.mp_ok))
+        }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER))
+        else anel.addView(Ui.texto(this, "$pct%", 15f, R.color.mp_texto, true).apply { gravity = Gravity.CENTER },
+            FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        heroi.addView(anel, LinearLayout.LayoutParams(dp(66), dp(66)))
+        val nomes = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
+        nomes.addView(Ui.texto(this, c?.nome ?: "Capítulo", 22f, R.color.mp_texto, true).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END })
+        val sub = c?.descricao?.takeIf { it.isNotBlank() }
+            ?: if (s.size > 1) "${s.size} seções" else null
+        sub?.let { nomes.addView(Ui.texto(this, it, 13.5f, R.color.mp_texto2).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(2), 0, 0) }) }
+        heroi.addView(nomes, LinearLayout.LayoutParams(0, -2, 1f))
+        corpo.addView(heroi)
+
+        // números: vídeos, total e quanto falta
+        val numeros = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun numero(valor: String, rotulo: String, destaque: Boolean = false) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = Ui.cartao(this@CapituloActivity, 14f)
+            setPadding(dp(6), dp(10), dp(6), dp(10))
+            addView(Ui.texto(this@CapituloActivity, valor, 17f, if (destaque) R.color.mp_destaque else R.color.mp_texto, true).apply { gravity = Gravity.CENTER })
+            addView(Ui.texto(this@CapituloActivity, rotulo, 12f, R.color.mp_texto2).apply { gravity = Gravity.CENTER })
+        }
+        numeros.addView(numero("${videos.size}", if (videos.size == 1) "vídeo" else "vídeos"), LinearLayout.LayoutParams(0, -2, 1f))
+        numeros.addView(numero(if (total > 0) Nomes.duracaoCurta(total) else "—", "no total"),
+            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        numeros.addView(numero(if (terminou) "pronto" else if (total > 0) Nomes.duracaoCurta(falta) else "${videos.size - feitos}",
+            if (terminou) "tudo visto" else if (total > 0) "faltam" else "faltam vídeos", destaque = !terminou),
+            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        corpo.addView(numeros)
+
+        // Continuar: um botão só, dizendo de onde retoma
+        val botao = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.fundo(cor(R.color.mp_destaque), dp(26).toFloat())
+            foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            minimumHeight = dp(58)
+            isClickable = true
+            contentDescription = "Continuar"
+            setOnClickListener { if (terminou) tocar(videos.firstOrNull()?.id, doZero = true) else tocar(alvo) }
+        }
+        botao.addView(ImageView(this).apply {
+            setImageResource(if (terminou) R.drawable.ms_atualizar else R.drawable.ms_play)
+            imageTintList = ColorStateList.valueOf(cor(R.color.mp_sobre_destaque))
+        }, LinearLayout.LayoutParams(dp(26), dp(26)))
+        val bt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
+        val retomar = alvo?.let { estado[it] }?.let { !it.concluido && it.posicao > 5000 } == true
+        bt.addView(Ui.texto(this, when { terminou -> "Rever do início"; !comecou -> "Começar"; else -> "Continuar" }, 16f, R.color.mp_sobre_destaque, true))
+        if (!terminou && vAlvo != null && secAlvo != null) {
+            val n = secAlvo.videos.indexOf(vAlvo) + 1
+            val onde = (if (s.size > 1) secAlvo.titulo.trim() + "  ·  " else "") + "$n. " + Nomes.curto(vAlvo.nome, secAlvo.titulo) +
+                (if (retomar) "  ·  de ${Nomes.tempo(((estado[alvo]?.posicao ?: 0) / 1000).toInt())}" else "")
+            bt.addView(Ui.texto(this, onde, 13f, R.color.mp_sobre_destaque).apply { alpha = 0.85f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        }
+        botao.addView(bt, LinearLayout.LayoutParams(0, -2, 1f))
+        corpo.addView(botao, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+        if (comecou && !terminou) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = "Começar do início"; isAllCaps = false; textSize = 13.5f
+            setOnClickListener { tocar(videos.firstOrNull()?.id, doZero = true) }
+        }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        else corpo.addView(View(this), LinearLayout.LayoutParams(1, dp(8)))
+
+        // seções: recolhíveis, com contador; concluídas começam fechadas
+        var cabecalhoAlvo: View? = null
+        s.forEach { sec ->
+            val total2 = sec.videos.size
+            val ok = sec.videos.count { estado[it.id]?.concluido == true }
+            val completa = total2 > 0 && ok == total2
+            val aberta = if (s.size == 1) true else abertas[sec.itemId] ?: !completa
+            val bloco = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutTransition = android.animation.LayoutTransition().apply { enableTransitionType(android.animation.LayoutTransition.CHANGING) }
+            }
+            val cab = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(14), dp(2), dp(8))
+            }
+            if (completa) cab.addView(ImageView(this).apply {
+                setImageResource(R.drawable.ms_check_circulo); imageTintList = ColorStateList.valueOf(cor(R.color.mp_ok))
+            }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(8) })
+            cab.addView(Ui.texto(this, sec.titulo.trim(), 15f, if (completa) R.color.mp_texto2 else R.color.mp_texto, true).apply {
+                maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            val dur = sec.videos.sumOf { it.duracao }
+            cab.addView(Ui.texto(this, "$ok/$total2" + (if (dur > 0) "  ·  ${Nomes.duracaoCurta(dur)}" else ""), 12.5f,
+                if (completa) R.color.mp_ok else R.color.mp_texto2).apply { setPadding(dp(8), 0, dp(2), 0) })
+            val seta = ImageView(this).apply {
+                setImageResource(R.drawable.ms_expandir)
+                imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+                rotation = if (aberta) 180f else 0f
+            }
+            val cartao = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.cartao(this@CapituloActivity, 18f)
+                setPadding(0, dp(4), 0, dp(4))
+                visibility = if (aberta) View.VISIBLE else View.GONE
+            }
+            sec.videos.forEachIndexed { i, v ->
+                if (i > 0) cartao.addView(View(this).apply { setBackgroundColor(cor(R.color.mp_linha)) },
+                    LinearLayout.LayoutParams(-1, 1).apply { setMargins(dp(60), 0, dp(14), 0) })
+                cartao.addView(linhaVideo(sec, v, v.id == ultimo))
+            }
+            if (s.size > 1) {
+                cab.addView(seta, LinearLayout.LayoutParams(dp(22), dp(22)))
+                cab.background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+                cab.contentDescription = "${sec.titulo}: $ok de $total2 concluídos"
+                cab.setOnClickListener {
+                    val abrir = cartao.visibility != View.VISIBLE
+                    abertas[sec.itemId] = abrir
+                    cartao.visibility = if (abrir) View.VISIBLE else View.GONE
+                    seta.animate().rotation(if (abrir) 180f else 0f).setDuration(180).start()
+                }
+            }
+            bloco.addView(cab)
+            bloco.addView(cartao)
+            corpo.addView(bloco)
+            if (sec === secAlvo && comecou) cabecalhoAlvo = bloco
+        }
+
+        // primeira vez: rola até a seção atual, se ela estiver lá embaixo
+        if (!rolouParaAtual) {
+            rolouParaAtual = true
+            cabecalhoAlvo?.let { v -> rolagem.post { if (v.top > rolagem.height * 0.6) rolagem.smoothScrollTo(0, (v.top - dp(12)).coerceAtLeast(0)) } }
+        }
     }
 
     /** Lê o conteúdo completo de algumas seções e monta o relatório dos nomes. */

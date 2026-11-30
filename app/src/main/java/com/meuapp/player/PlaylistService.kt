@@ -87,6 +87,12 @@ class PlaylistService : MediaSessionService() {
     companion object {
         /** Serviço rodando (mesmo processo): a tela do player pede a troca de qualidade por aqui. */
         @Volatile var instancia: PlaylistService? = null
+
+        /** Tela do player aberta e visível (fora da janela flutuante): ela mostra o "A seguir". */
+        @Volatile var telaAtiva = false
+
+        /** O último fim de vídeo foi parada do timer "fim desta aula" (a tela não deve seguir). */
+        @Volatile var parouPeloTimer = false
     }
 
     private var sessao: MediaSession? = null
@@ -146,13 +152,20 @@ class PlaylistService : MediaSessionService() {
             .setSeekForwardIncrementMs(10_000)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        // pausa no fim de cada vídeo: com a tela aberta aparece o "A seguir" (5 s);
+        // em segundo plano, o serviço passa para o próximo na hora
+        player.pauseAtEndOfMediaItems = true
 
         player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                // timer "fim desta aula": pausou no fim do vídeo — desliga o timer
-                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && timerFimDaAula) {
-                    desligarTimer()
-                    salvar()
+                if (playWhenReady || reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) return
+                // terminou o vídeo: concluído
+                salvar()
+                player.currentMediaItem?.mediaId?.let { Progresso.marcar(this@PlaylistService, it, true) }
+                when {
+                    // timer "fim desta aula": fica pausado
+                    timerFimDaAula -> { desligarTimer(); parouPeloTimer = true }
+                    !telaAtiva -> if (player.hasNextMediaItem()) { player.seekToNextMediaItem(); player.play() }
                 }
             }
 
@@ -245,10 +258,9 @@ class PlaylistService : MediaSessionService() {
     /** Liga o timer: [minutos] > 0, ou fim da aula atual ([fimDaAula]). */
     fun definirTimer(minutos: Int, fimDaAula: Boolean = false) {
         desligarTimer()
-        val p = sessao?.player as? ExoPlayer ?: return
+        if (sessao?.player == null) return
         if (fimDaAula) {
             timerFimDaAula = true
-            p.pauseAtEndOfMediaItems = true
         } else if (minutos > 0) {
             timerFim = android.os.SystemClock.elapsedRealtime() + minutos * 60_000L
             handler.post(tique)
@@ -259,7 +271,7 @@ class PlaylistService : MediaSessionService() {
         handler.removeCallbacks(tique)
         timerFim = 0L
         timerFimDaAula = false
-        (sessao?.player as? ExoPlayer)?.let { it.pauseAtEndOfMediaItems = false; it.volume = 1f }
+        sessao?.player?.volume = 1f
     }
 
     /** Milissegundos até pausar (null = timer por tempo desligado). */

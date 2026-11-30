@@ -1550,15 +1550,22 @@ class MainActivity : AppCompatActivity() {
     /** Relatório do índice do curso (para montar as playlists). */
     private fun investigarCurso() {
         val carregando = janelaCarregando("Investigando o curso…", "Lendo o índice e os dados que o site carregou")
-        webView.evaluateJavascript("JSON.stringify((window.__mpApi||[]).map(function(a){return [a.url,a.texto];}))") { bruto ->
+        webView.evaluateJavascript("JSON.stringify({api:(window.__mpApi||[]).map(function(a){return [a.url,a.texto];})," +
+            "todas:(window.__mpTodas||[]).map(function(a){return [a.url,a.tamanho,a.texto];}),cab:Object.keys(window.__mpCab||{})})") { bruto ->
+            val o = runCatching { JSONObject(JSONTokener(bruto).nextValue() as String) }.getOrNull()
             val api = runCatching {
-                val a = JSONArray(JSONTokener(bruto).nextValue() as String)
+                val a = o!!.getJSONArray("api")
                 (0 until a.length()).map { a.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } }
             }.getOrElse { emptyList() }
+            val todas = runCatching {
+                val a = o!!.getJSONArray("todas")
+                (0 until a.length()).map { a.getJSONArray(it).let { p -> Triple(p.getString(0), p.getInt(1), p.getString(2)) } }
+            }.getOrElse { emptyList() }
+            val cab = runCatching { o!!.getJSONArray("cab").let { a -> (0 until a.length()).map { a.getString(it) } } }.getOrElse { emptyList() }
             val caminhos = synchronized(recentes) { recentes.toList() }
             val pagina = webView.url ?: ""
             Thread {
-                runCatching { Investigacao.executarCurso(api, caminhos, pagina) }
+                runCatching { Investigacao.executarCurso(api, caminhos, pagina, todas, cab) }
                     .onFailure { e -> Investigacao.relatorio = "Falha na investigação do curso: ${e.message}" }
                 runOnUiThread {
                     carregando.dismiss()

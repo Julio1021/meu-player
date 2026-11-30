@@ -13,6 +13,18 @@
   // usados pelo site — para o app montar a lista de vídeos do capítulo.
   var API = window.__mpApi = [];
   var CAB = window.__mpCab = {};
+  // Todas as respostas JSON do site (qualquer plataforma) — para a investigação de cursos
+  // de outras áreas (ex.: Estratégia Concursos, que usa outra API).
+  var TODAS = window.__mpTodas = [];
+  function guardarTodas(fonte, txt) {
+    try {
+      if (!txt || typeof txt !== 'string' || !/^\s*[\[{]/.test(txt)) return;
+      var u = String(fonte || '');
+      if (!u || /google|facebook|hotjar|clarity|sentry|analytics|doubleclick|tiktok|bing/i.test(u)) return;
+      TODAS.push({ url: u, tamanho: txt.length, texto: txt.length > 60000 ? txt.slice(0, 60000) : txt });
+      if (TODAS.length > 80) TODAS.shift();
+    } catch (e) {}
+  }
   var API_RX = /cached-toc|\/v3\/mci\/(items|chapters?|blocks|courses)\//i;
 
   function guardarApi(fonte, txt) {
@@ -37,6 +49,7 @@
 
   function analisar(fonte, txt) {
     guardarApi(fonte, txt);
+    guardarTodas(fonte, txt);
     try {
       if (!txt || typeof txt !== 'string' || txt.length > 3000000) return;
       var limpo = txt.replace(/\\\//g, '/').replace(/\\u002F/gi, '/');

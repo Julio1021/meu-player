@@ -110,7 +110,10 @@ object Investigacao {
     }
 
     /** Relatório do índice do curso (para montar as playlists). Rodar fora da thread principal. */
-    fun executarCurso(api: List<Pair<String, String>>, caminhos: List<String>, pagina: String): String {
+    fun executarCurso(
+        api: List<Pair<String, String>>, caminhos: List<String>, pagina: String,
+        todas: List<Triple<String, Int, String>> = emptyList(), cabecalhos: List<String> = emptyList()
+    ): String {
         encontrados = emptyList(); mp4s = emptyList(); pedido = null
         val sb = StringBuilder()
         fun l(s: String = "") { sb.append(s).append('\n') }
@@ -173,6 +176,26 @@ object Investigacao {
                 l("── ${curto(semQuery(u), 150)} · ${t.length / 1024} KB")
                 runCatching { JSONTokener(t).nextValue() }.getOrNull()?.let { esboco(it, sb, "  ", 0, intArrayOf(60)) }
             }
+        l()
+
+        // Outras plataformas (ex.: Estratégia Concursos): tudo o que o site carregou
+        l("═══ 5. TODAS AS RESPOSTAS DO SITE (${todas.size}) ═══")
+        l("Cabeçalhos de acesso vistos: ${cabecalhos.joinToString().ifBlank { "nenhum" }}")
+        val modelo = { u: String -> semQuery(u).replace(UUID_RX, "{id}").replace(Regex("/\\d{3,}"), "/{n}") }
+        val grupos = todas.groupBy { modelo(it.first) }
+        grupos.forEach { (m, lista) -> l("${lista.size}× ${curto(m, 150)}  (${lista.maxOf { it.second } / 1024} KB máx.)") }
+        l()
+        val interesse = Regex("curso|aula|video|vídeo|modulo|módulo|lesson|course|playlist|capitulo|topic|track|conteudo|material", RegexOption.IGNORE_CASE)
+        val escolhidos = grupos.values.map { it.last() }
+            .sortedWith(compareByDescending<Triple<String, Int, String>> { interesse.containsMatchIn(semQuery(it.first)) }.thenByDescending { it.second })
+            .take(10)
+        escolhidos.forEach { (u, tam, t) ->
+            l("── ${curto(u, 220)} · ${tam / 1024} KB${if (tam > t.length) " (cortado)" else ""}")
+            val raiz = runCatching { JSONTokener(t).nextValue() }.getOrNull()
+            if (raiz == null) l("  (JSON cortado; início: ${curto(t.replace(Regex("\\s+"), " "), 400)})")
+            else esboco(raiz, sb, "  ", 0, intArrayOf(90))
+            l()
+        }
 
         relatorio = sb.toString()
         return relatorio

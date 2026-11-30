@@ -584,10 +584,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             Ui.aviso(this, "Timer: aula pausada no fim do vídeo")
             return
         }
-        if (emPip) {
-            if (c.hasNextMediaItem()) { c.seekToNextMediaItem(); c.play() }
-            return
-        }
+        // na janela flutuante, quem segue para o próximo é o serviço
+        if (emPip) return
         listaMontadaPara = -1
         atualizarTopo()
         if (!c.hasNextMediaItem()) { mostrarFimDoCapitulo(); return }
@@ -652,6 +650,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     /** "Cancelar" (fica pausado no fim) ou, no fim do capítulo, "Rever do início". */
     private fun cancelarASeguir() {
         val fim = fimDoCapitulo
+        PlaylistService.aSeguirCancelado = true
         esconderASeguir()
         val c = controle ?: return
         if (fim) { c.seekTo(0, 0); c.play() } else vista.showController()

@@ -93,6 +93,9 @@ class PlaylistService : MediaSessionService() {
 
         /** O último fim de vídeo foi parada do timer "fim desta aula" (a tela não deve seguir). */
         @Volatile var parouPeloTimer = false
+
+        /** O usuário tocou em "Cancelar" no "A seguir": fica pausado no fim. */
+        @Volatile var aSeguirCancelado = false
     }
 
     private var sessao: MediaSession? = null
@@ -162,10 +165,14 @@ class PlaylistService : MediaSessionService() {
                 // terminou o vídeo: concluído
                 salvar()
                 player.currentMediaItem?.mediaId?.let { Progresso.marcar(this@PlaylistService, it, true) }
+                aSeguirCancelado = false
+                handler.removeCallbacks(seguranca)
                 when {
                     // timer "fim desta aula": fica pausado
                     timerFimDaAula -> { desligarTimer(); parouPeloTimer = true }
                     !telaAtiva -> if (player.hasNextMediaItem()) { player.seekToNextMediaItem(); player.play() }
+                    // a tela mostra o "A seguir"; se ela não responder (fechou no meio), segue sozinho
+                    player.hasNextMediaItem() -> { indiceNoFim = player.currentMediaItemIndex; handler.postDelayed(seguranca, 9000) }
                 }
             }
 
@@ -225,6 +232,15 @@ class PlaylistService : MediaSessionService() {
     }
 
     private val rede = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    private var indiceNoFim = -1
+    /** Rede de segurança do "A seguir": passa para o próximo se ninguém cancelou nem seguiu. */
+    private val seguranca = Runnable {
+        val p = sessao?.player ?: return@Runnable
+        if (!aSeguirCancelado && !p.playWhenReady && p.currentMediaItemIndex == indiceNoFim && p.hasNextMediaItem()) {
+            p.seekToNextMediaItem(); p.play()
+        }
+    }
 
     // ------------------------------------------------------------ timer de suspensão
 

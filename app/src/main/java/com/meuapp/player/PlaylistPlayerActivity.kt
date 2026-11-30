@@ -119,6 +119,11 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private lateinit var pSub: TextView
     private lateinit var pConcluir: MaterialButton
     private lateinit var pQualidade: MaterialButton
+    private lateinit var pTimer: MaterialButton
+    private lateinit var chipTimer: TextView
+    private val relogio = object : Runnable {
+        override fun run() { atualizarTimer(); vista.postDelayed(this, 1000) }
+    }
     private lateinit var chipQualidade: TextView
     private lateinit var avisoNotif: LinearLayout
     private lateinit var listaInline: LinearLayout
@@ -246,6 +251,13 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             setOnClickListener { escolherQualidade() }
         }
         topo.addView(chipQualidade, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
+        chipTimer = TextView(this).apply {
+            textSize = 12.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(16).toFloat())
+            setOnClickListener { escolherTimer() }
+        }
+        topo.addView(chipTimer, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
         topo.addView(concluida)
         botaoListaTopo = botao(R.drawable.ms_playlist, "Lista de vídeos") { mostrarLista() }
         topo.addView(botaoListaTopo, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(6) })
@@ -272,6 +284,12 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             setOnClickListener { escolherQualidade() }
         }
         acoes.addView(pQualidade, LinearLayout.LayoutParams(-2, dp(46)).apply { leftMargin = dp(8) })
+        pTimer = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            isAllCaps = false; textSize = 14f; cornerRadius = dp(22)
+            setIconResource(R.drawable.ms_timer)
+            setOnClickListener { escolherTimer() }
+        }
+        acoes.addView(pTimer, LinearLayout.LayoutParams(-2, dp(46)).apply { leftMargin = dp(8) })
         conteudo.addView(android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false; addView(acoes)
         })
@@ -342,6 +360,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         textosTopo.visibility = if (cheia) View.VISIBLE else View.INVISIBLE
         concluida.visibility = if (cheia) View.VISIBLE else View.GONE
         chipQualidade.visibility = if (cheia) View.VISIBLE else View.GONE
+        chipTimer.visibility = if (cheia) View.VISIBLE else View.GONE
         botaoListaTopo.visibility = if (cheia) View.VISIBLE else View.GONE
         topo.visibility = if (emPip) View.GONE else View.VISIBLE
         vista.useController = !emPip
@@ -386,6 +405,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         runCatching { startService(Intent(this, PlaylistService::class.java)) }
         avisoNotif.visibility = if (NotificationManagerCompat.from(this).areNotificationsEnabled()) View.GONE else View.VISIBLE
         atualizarQualidade()
+        vista.removeCallbacks(relogio)
+        vista.post(relogio)
         val token = SessionToken(this, ComponentName(this, PlaylistService::class.java))
         val f = MediaController.Builder(this, token).buildAsync()
         futuro = f
@@ -444,6 +465,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        vista.removeCallbacks(relogio)
         // saiu do player com a aula pausada: encerra o serviço (a posição já está salva)
         if (isFinishing && controle?.isPlaying != true) runCatching { stopService(Intent(this, PlaylistService::class.java)) }
         vista.player = null
@@ -513,6 +535,40 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         pConcluir.setTextColor(cor(if (ok) R.color.mp_ok else R.color.mp_destaque))
         atualizarQualidade()
         if (listaMontadaPara != c.currentMediaItemIndex && !adiarLista) montarListaInline()
+    }
+
+    private fun atualizarTimer() {
+        val s = PlaylistService.instancia
+        val falta = s?.timerRestante()
+        val txt = when {
+            s?.timerFimDaAula == true -> "Fim da aula"
+            falta != null -> { val seg = (falta / 1000).toInt(); "%d:%02d".format(seg / 60, seg % 60) }
+            else -> null
+        }
+        pTimer.text = if (txt == null) "Timer" else "Timer: $txt"
+        chipTimer.text = if (txt == null) "☾" else "☾ $txt"
+    }
+
+    /** Timer de suspensão: pausa depois de um tempo ou no fim da aula atual. */
+    private fun escolherTimer() {
+        val s = PlaylistService.instancia ?: run { Ui.aviso(this, "Comece a tocar uma aula primeiro"); return }
+        val ativo = s.timerFimDaAula || s.timerRestante() != null
+        val opcoes = (if (ativo) listOf("Desligar o timer" to -2) else emptyList()) + listOf(
+            "15 minutos" to 15, "30 minutos" to 30, "45 minutos" to 45, "1 hora" to 60, "1 hora e meia" to 90, "Fim desta aula" to -1
+        )
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Timer de suspensão")
+            .setItems(opcoes.map { it.first }.toTypedArray()) { _, i ->
+                val (nome, v) = opcoes[i]
+                when (v) {
+                    -2 -> { s.desligarTimer(); Ui.aviso(this, "Timer desligado") }
+                    -1 -> { s.definirTimer(0, fimDaAula = true); Ui.aviso(this, "A aula pausa quando este vídeo terminar") }
+                    else -> { s.definirTimer(v); Ui.aviso(this, "A aula pausa em ${nome.lowercase()}") }
+                }
+                atualizarTimer()
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
     }
 
     private fun atualizarQualidade() {

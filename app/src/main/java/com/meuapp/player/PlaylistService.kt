@@ -148,6 +148,14 @@ class PlaylistService : MediaSessionService() {
             .build()
 
         player.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // timer "fim desta aula": pausou no fim do vídeo — desliga o timer
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && timerFimDaAula) {
+                    desligarTimer()
+                    salvar()
+                }
+            }
+
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 // terminou sozinho e passou para o próximo: o anterior está concluído
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) anterior?.let { Progresso.marcar(this@PlaylistService, it, true) }
@@ -198,6 +206,58 @@ class PlaylistService : MediaSessionService() {
     }
 
     private val rede = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    // ------------------------------------------------------------ timer de suspensão
+
+    /** Hora (relógio do aparelho desde o boot) em que a aula pausa; 0 = desligado. */
+    private var timerFim = 0L
+    /** Pausa ao terminar o vídeo atual. */
+    var timerFimDaAula = false
+        private set
+
+    private val tique = object : Runnable {
+        override fun run() {
+            val p = sessao?.player ?: return
+            if (timerFim == 0L) return
+            val falta = timerFim - android.os.SystemClock.elapsedRealtime()
+            when {
+                falta <= 0 -> {
+                    p.pause()
+                    p.volume = 1f
+                    timerFim = 0L
+                    salvar()
+                    return
+                }
+                // últimos 10 s: o som vai abaixando aos poucos
+                falta < 10_000 -> p.volume = (falta / 10_000f).coerceIn(0.05f, 1f)
+                else -> if (p.volume != 1f) p.volume = 1f
+            }
+            handler.postDelayed(this, 500)
+        }
+    }
+
+    /** Liga o timer: [minutos] > 0, ou fim da aula atual ([fimDaAula]). */
+    fun definirTimer(minutos: Int, fimDaAula: Boolean = false) {
+        desligarTimer()
+        val p = sessao?.player as? ExoPlayer ?: return
+        if (fimDaAula) {
+            timerFimDaAula = true
+            p.pauseAtEndOfMediaItems = true
+        } else if (minutos > 0) {
+            timerFim = android.os.SystemClock.elapsedRealtime() + minutos * 60_000L
+            handler.post(tique)
+        }
+    }
+
+    fun desligarTimer() {
+        handler.removeCallbacks(tique)
+        timerFim = 0L
+        timerFimDaAula = false
+        (sessao?.player as? ExoPlayer)?.let { it.pauseAtEndOfMediaItems = false; it.volume = 1f }
+    }
+
+    /** Milissegundos até pausar (null = timer por tempo desligado). */
+    fun timerRestante(): Long? = if (timerFim == 0L) null else (timerFim - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0)
 
     /**
      * Libera já os links dos próximos vídeos (o link assinado faz uma ida ao

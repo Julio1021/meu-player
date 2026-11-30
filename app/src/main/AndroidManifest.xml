@@ -25,6 +25,15 @@
 
         <activity
             android:name=".PlaylistsActivity"
+            android:exported="true" />
+
+        <!-- Ícone do app: roxo ou dourado (Ajustes > Ícone do app); só um fica ativo -->
+        <activity-alias
+            android:name=".IconeRoxo"
+            android:targetActivity=".PlaylistsActivity"
+            android:icon="@mipmap/ic_coruja_roxa"
+            android:roundIcon="@mipmap/ic_coruja_roxa"
+            android:enabled="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -33,7 +42,22 @@
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".IconeDourado"
+            android:targetActivity=".PlaylistsActivity"
+            android:icon="@mipmap/ic_coruja_dourada"
+            android:roundIcon="@mipmap/ic_coruja_dourada"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
 
         <activity
             android:name=".CapituloActivity"

@@ -174,6 +174,30 @@ class AjustesActivity : AppCompatActivity() {
         linha(aparencia, R.drawable.ms_ajustes, "Tema", "As telas do app seguem o tema escolhido")
         aparencia.addView(grupo, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(14)) })
 
+        // ícone do app na tela inicial
+        divisor(aparencia)
+        linha(aparencia, R.drawable.ms_coruja, "Ícone do app", "A tela inicial do celular pode levar alguns segundos para mudar")
+        val icones = MaterialButtonToggleGroup(this).apply { isSingleSelection = true; isSelectionRequired = true }
+        val idIcone = HashMap<Int, String>()
+        listOf(IconeApp.ROXO to ("Roxa" to R.mipmap.ic_coruja_roxa), IconeApp.DOURADO to ("Dourada" to R.mipmap.ic_coruja_dourada)).forEach { (n, par) ->
+            val b = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                id = View.generateViewId(); text = par.first; isAllCaps = false
+                setIconResource(par.second); iconTint = null; iconSize = dp(28)
+            }
+            idIcone[b.id] = n
+            icones.addView(b, LinearLayout.LayoutParams(0, dp(56), 1f))
+            if (IconeApp.atual(this) == n) icones.check(b.id)
+        }
+        icones.addOnButtonCheckedListener { _, idB, marcado ->
+            if (marcado) idIcone[idB]?.let { n ->
+                if (n != IconeApp.atual(this)) {
+                    IconeApp.definir(this, n)
+                    Ui.aviso(this, "Ícone trocado para a coruja ${if (n == IconeApp.ROXO) "roxa" else "dourada"}")
+                }
+            }
+        }
+        aparencia.addView(icones, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(14)) })
+
         // Ferramentas
         val ferr = secao("Ferramentas")
         linha(ferr, R.drawable.ms_baixar, "Baixar vídeos da página aberta", "Capítulo inteiro ou só o que está carregado") {

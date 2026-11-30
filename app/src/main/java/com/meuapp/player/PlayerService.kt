@@ -162,7 +162,7 @@ class PlayerService : Service() {
         )
 
         val n = NotificationCompat.Builder(this, CANAL)
-            .setSmallIcon(R.drawable.ic_notif_play)
+            .setSmallIcon(R.drawable.ms_coruja)
             .setContentTitle(e.titulo)
             .setContentText(if (e.tocando) "Tocando" else "Pausado")
             .setContentIntent(abrirApp())

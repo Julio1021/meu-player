@@ -194,6 +194,12 @@ class PlaylistService : MediaSessionService() {
             .build()
         handler.postDelayed(salvarPeriodico, 5000)
         instancia = this
+        // coruja do app como ícone pequeno da notificação
+        runCatching {
+            setMediaNotificationProvider(
+                androidx.media3.session.DefaultMediaNotificationProvider.Builder(this).build().apply { setSmallIcon(R.drawable.ms_coruja) }
+            )
+        }
         // trocou de Wi-Fi para dados móveis (ou o contrário): ajusta a qualidade no modo automático
         runCatching {
             val cb = object : ConnectivityManager.NetworkCallback() {

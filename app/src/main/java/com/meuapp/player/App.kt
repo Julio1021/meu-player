@@ -1,13 +1,18 @@
 package com.meuapp.player
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.os.Build
+import android.os.Bundle
 import androidx.appcompat.app.AppCompatDelegate
+import java.util.WeakHashMap
 
-/** Aplica o tema escolhido em Ajustes (sistema, claro ou escuro) ao abrir o app. */
+/** Aplica o tema escolhido em Ajustes (sistema, Lavanda, escuro ou Vidro) em todas as telas. */
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        temaAtual = tema(this)
         aplicarTema(this)
         // guarda o motivo se o app fechar sozinho (mostrado na próxima abertura)
         val padrao = Thread.getDefaultUncaughtExceptionHandler()
@@ -18,17 +23,48 @@ class App : Application() {
             }
             padrao?.uncaughtException(t, e)
         }
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private val temaDe = WeakHashMap<Activity, Int>()
+
+            private fun vestir(a: Activity) {
+                if (temaDe.containsKey(a)) return
+                temaDe[a] = temaAtual
+                if (temaAtual != TEMA_VIDRO) return
+                val video = a is OfflinePlayerActivity
+                a.setTheme(if (video || a is PlaylistPlayerActivity) R.style.Theme_MeuPlayer_Vidro_Video else R.style.Theme_MeuPlayer_Vidro)
+                if (!video) a.window.setBackgroundDrawable(Vidro.fundo(a))
+            }
+
+            override fun onActivityPreCreated(a: Activity, b: Bundle?) = vestir(a)
+            override fun onActivityCreated(a: Activity, b: Bundle?) = vestir(a)
+            override fun onActivityResumed(a: Activity) {
+                // o tema mudou enquanto esta tela estava aberta por trás: refaz com o tema novo
+                if (temaDe[a] != null && temaDe[a] != temaAtual) a.recreate()
+            }
+            override fun onActivityDestroyed(a: Activity) { temaDe.remove(a) }
+            override fun onActivityStarted(a: Activity) {}
+            override fun onActivityPaused(a: Activity) {}
+            override fun onActivityStopped(a: Activity) {}
+            override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
+        })
     }
 
     companion object {
         const val TEMA_SISTEMA = 0
         const val TEMA_CLARO = 1
         const val TEMA_ESCURO = 2
+        const val TEMA_VIDRO = 3
+
+        @Volatile var temaAtual = TEMA_SISTEMA
+            private set
+
+        val vidro get() = temaAtual == TEMA_VIDRO
 
         fun tema(ctx: Context) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).getInt("tema", TEMA_SISTEMA)
 
         fun definirTema(ctx: Context, t: Int) {
             ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).edit().putInt("tema", t).apply()
+            temaAtual = t
             aplicarTema(ctx)
         }
 
@@ -36,7 +72,7 @@ class App : Application() {
             AppCompatDelegate.setDefaultNightMode(
                 when (tema(ctx)) {
                     TEMA_CLARO -> AppCompatDelegate.MODE_NIGHT_NO
-                    TEMA_ESCURO -> AppCompatDelegate.MODE_NIGHT_YES
+                    TEMA_ESCURO, TEMA_VIDRO -> AppCompatDelegate.MODE_NIGHT_YES
                     else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
                 }
             )

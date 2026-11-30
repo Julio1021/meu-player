@@ -28,4 +28,29 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>
+
+    <!-- Tema Vidro (estilo Apple): grafite, vidro fosco e laranja -->
+    <style name="Theme.MeuPlayer.Vidro" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#FF9F0A</item>
+        <item name="colorOnPrimary">#1C1C1E</item>
+        <item name="colorSecondary">#FF9F0A</item>
+        <item name="colorSecondaryContainer">#33FF9F0A</item>
+        <item name="colorOnSecondaryContainer">#FF9F0A</item>
+        <item name="colorSurface">#2C2C2E</item>
+        <item name="colorOnSurface">#F5F5F7</item>
+        <item name="colorOnSurfaceVariant">#A6A6AE</item>
+        <item name="colorSurfaceContainer">#2C2C2E</item>
+        <item name="colorSurfaceContainerHigh">#323236</item>
+        <item name="colorSurfaceContainerHighest">#3A3A3E</item>
+        <item name="colorOutline">#55FFFFFF</item>
+        <item name="colorOutlineVariant">#30FFFFFF</item>
+        <item name="android:colorBackground">#1C1C1E</item>
+        <item name="android:windowBackground">#1C1C1E</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.Vidro.Video" parent="Theme.MeuPlayer.Vidro">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
 </resources>

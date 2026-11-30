@@ -152,7 +152,7 @@ class AjustesActivity : AppCompatActivity() {
             isSingleSelection = true
             isSelectionRequired = true
         }
-        val opcoes = listOf(App.TEMA_SISTEMA to "Sistema", App.TEMA_CLARO to "Lavanda", App.TEMA_ESCURO to "Escuro")
+        val opcoes = listOf(App.TEMA_SISTEMA to "Sistema", App.TEMA_CLARO to "Lavanda", App.TEMA_ESCURO to "Escuro", App.TEMA_VIDRO to "Vidro")
         val ids = HashMap<Int, Int>()
         opcoes.forEach { (t, rot) ->
             val b = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
@@ -163,7 +163,13 @@ class AjustesActivity : AppCompatActivity() {
             if (App.tema(this) == t) grupo.check(b.id)
         }
         grupo.addOnButtonCheckedListener { _, idB, marcado ->
-            if (marcado) ids[idB]?.let { t -> if (t != App.tema(this)) App.definirTema(this, t) }
+            if (marcado) ids[idB]?.let { t ->
+                if (t != App.tema(this)) {
+                    App.definirTema(this, t)
+                    // o Vidro (e a volta dele) usa o mesmo modo escuro: refaz a tela na hora
+                    grupo.post { if (!isFinishing) recreate() }
+                }
+            }
         }
         linha(aparencia, R.drawable.ms_ajustes, "Tema", "As telas do app seguem o tema escolhido")
         aparencia.addView(grupo, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(14)) })

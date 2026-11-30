@@ -55,7 +55,10 @@ object Nomes {
 
 /** Cores e peças visuais comuns a todas as telas (seguem o tema claro/escuro). */
 object Ui {
-    fun cor(ctx: Context, id: Int) = ContextCompat.getColor(ctx, id)
+    fun cor(ctx: Context, id: Int): Int {
+        if (App.vidro) Vidro.cor(id)?.let { return it }
+        return ContextCompat.getColor(ctx, id)
+    }
     fun dp(ctx: Context, v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, ctx.resources.displayMetrics).toInt()
 
     fun fundo(cor: Int, raio: Float, borda: Int = 0, corBorda: Int = 0) = GradientDrawable().apply {
@@ -63,8 +66,9 @@ object Ui {
         if (borda > 0) setStroke(borda, corBorda)
     }
 
-    fun cartao(ctx: Context, raioDp: Float = 16f) =
-        fundo(cor(ctx, R.color.mp_superficie), dp(ctx, raioDp).toFloat(), dp(ctx, 1f), cor(ctx, R.color.mp_linha))
+    fun cartao(ctx: Context, raioDp: Float = 16f): GradientDrawable =
+        if (App.vidro) Vidro.cartao(dp(ctx, raioDp).toFloat(), dp(ctx, 1f))
+        else fundo(cor(ctx, R.color.mp_superficie), dp(ctx, raioDp).toFloat(), dp(ctx, 1f), cor(ctx, R.color.mp_linha))
 
     fun texto(ctx: Context, t: CharSequence, sp: Float, corId: Int, negrito: Boolean = false) = TextView(ctx).apply {
         text = t
@@ -141,7 +145,7 @@ class BarraNavegacao(
     init {
         view.inflateMenu(R.menu.navegacao)
         view.labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
-        view.background = act.getDrawable(R.drawable.fundo_nav)
+        view.background = Ui.fundo(Ui.cor(act, R.color.mp_nav), Ui.dp(act, 28f).toFloat(), Ui.dp(act, 1f), Ui.cor(act, R.color.mp_linha))
         view.elevation = Ui.dp(act, 6f).toFloat()
         view.itemActiveIndicatorColor = android.content.res.ColorStateList.valueOf(Ui.cor(act, R.color.mp_destaque_suave))
         // cores: ativo em destaque, inativos discretos

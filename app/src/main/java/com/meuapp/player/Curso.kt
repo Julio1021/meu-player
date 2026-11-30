@@ -718,6 +718,20 @@ object CursoApi {
         return secoes
     }
 
+    /** Seções já guardadas no aparelho (sem internet; para o cartão "Continuar assistindo"). */
+    fun secoesSalvas(ctx: Context, slug: String, cap: CapituloCurso): List<Secao>? {
+        val ec = ehConcursos(slug)
+        val dir = File(pasta(ctx, slug), "itens2")
+        val duracoes = runCatching { JSONObject(ler(File(pasta(ctx, slug), "duracoes.json")) ?: "{}") }.getOrElse { JSONObject() }
+        val r = cap.itens.mapNotNull { (id, titulo) ->
+            val t = ler(File(dir, "$id.json")) ?: return@mapNotNull null
+            val (tt, v) = runCatching { if (ec) videosEc(t) else videosDe(t) }.getOrNull() ?: return@mapNotNull null
+            val vs = v.map { x -> if (x.duracao == 0 && duracoes.optInt(x.id) > 0) x.copy(duracao = duracoes.optInt(x.id)) else x }
+            Secao(id, if (ec) "Vídeos" else titulo.ifBlank { tt }, vs).takeIf { vs.isNotEmpty() }
+        }
+        return r.takeIf { it.isNotEmpty() }
+    }
+
     /** Resumo salvo de um capítulo já aberto: (quantidade, duração, ids dos vídeos). */
     fun resumo(ctx: Context, slug: String, chapterId: String): Triple<Int, Int, List<String>>? = runCatching {
         val o = JSONObject(ler(File(pasta(ctx, slug), "resumo2_$chapterId.json")) ?: return null)

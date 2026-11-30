@@ -136,7 +136,7 @@ class DownloadsActivity : AppCompatActivity() {
             setPadding(0, dp(4), 0, dp(120))
             itemAnimator = null
             addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) { if (dy != 0) barra.mostrar() }
+                override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) { barra.rolou(dy) }
             })
         }
         val area = FrameLayout(this)

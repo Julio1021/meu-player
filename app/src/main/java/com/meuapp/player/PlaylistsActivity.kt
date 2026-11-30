@@ -46,7 +46,7 @@ class PlaylistsActivity : AppCompatActivity() {
         }
         rolagem = ScrollView(this).apply {
             addView(corpo)
-            setOnScrollChangeListener { _, _, y, _, oy -> if (y != oy) barra.mostrar() }
+            setOnScrollChangeListener { _, _, y, _, oy -> barra.rolou(y - oy) }
         }
         Ui.margensDoSistema(rolagem, topo = true, baixo = false)
         raiz.addView(rolagem, FrameLayout.LayoutParams(-1, -1))
@@ -182,6 +182,8 @@ class PlaylistsActivity : AppCompatActivity() {
             setPadding(dp(18), dp(16), dp(14), dp(16))
             isClickable = true
             foreground = ripple()
+            // enquanto os detalhes carregam, o toque já abre o capítulo
+            setOnClickListener { abrirCapitulo(ind, cap) }
         }
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         t.addView(TextView(this).apply {
@@ -211,11 +213,12 @@ class PlaylistsActivity : AppCompatActivity() {
 
         // detalhes do vídeo (do cache do capítulo)
         Thread {
-            val secoes = runCatching { CursoApi.secoes(this, ind.slug, cap, atualizar = false) { _, _ -> } }.getOrNull()
+            val secoes = runCatching { CursoApi.secoesSalvas(this, ind.slug, cap) }.getOrNull()
             val sec = secoes?.firstOrNull { s -> s.videos.any { it.id == videoId } }
             val v = sec?.videos?.firstOrNull { it.id == videoId }
             val e = Progresso.de(this, videoId)
             runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
                 if (v != null && sec != null) {
                     nomeVideo.text = Nomes.curto(v.nome, sec.titulo)
                     detalhe.text = "${cap.nome}  ·  " + (if (e.concluido) "concluída" else "parou em ${Nomes.tempo((e.posicao / 1000).toInt())}")

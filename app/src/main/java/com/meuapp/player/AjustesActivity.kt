@@ -47,7 +47,7 @@ class AjustesActivity : AppCompatActivity() {
         }
         rolagem = ScrollView(this).apply {
             addView(corpo)
-            setOnScrollChangeListener { _, _, y, _, oy -> if (y != oy) barra.mostrar() }
+            setOnScrollChangeListener { _, _, y, _, oy -> barra.rolou(y - oy) }
         }
         Ui.margensDoSistema(rolagem, topo = true, baixo = false)
         raiz.addView(rolagem, FrameLayout.LayoutParams(-1, -1))
@@ -171,7 +171,8 @@ class AjustesActivity : AppCompatActivity() {
         // Ferramentas
         val ferr = secao("Ferramentas")
         linha(ferr, R.drawable.ms_baixar, "Baixar vídeos da página aberta", "Capítulo inteiro ou só o que está carregado") {
-            BarraNavegacao.ir(this, R.id.nav_baixar)
+            startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "baixar")
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }
         divisor(ferr)
         linha(ferr, R.drawable.ms_aulas, "Investigar o curso", "Relatório do índice do curso (para as playlists)") {

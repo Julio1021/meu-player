@@ -106,22 +106,35 @@ object Ui {
 }
 
 /**
- * Barra de navegação flutuante e discreta: aparece quando a tela rola (ou ao
- * abrir a tela) e some sozinha depois de alguns segundos sem atividade.
+ * Barra de navegação flutuante.
+ * - Telas do app ([fixa] = true): fica sempre à vista; some ao rolar para baixo e
+ *   volta ao rolar para cima (ou ao chegar no fim da lista).
+ * - Site ([fixa] = false): discreta; aparece ao rolar para cima ou ao tocar no
+ *   puxador, e some sozinha depois de alguns segundos sem uso.
  */
 class BarraNavegacao(
     private val act: Activity, raiz: FrameLayout, private val atual: Int,
-    private val considerarBarrasDoSistema: Boolean = true
+    private val considerarBarrasDoSistema: Boolean = true,
+    private val fixa: Boolean = true
 ) {
 
     val view: BottomNavigationView = BottomNavigationView(act)
     private val handler = Handler(Looper.getMainLooper())
     private var visivel = false
     private var ignorar = false
+    private val puxador: View? = if (fixa) null else View(act)
+
+    /** Botão que aparece e some junto com a barra (ex.: "Baixar" no site). */
+    var extra: View? = null
+        set(v) { field = v; v?.let { if (!visivel) { it.alpha = 0f; it.translationY = Ui.dp(act, 24f).toFloat(); it.visibility = View.INVISIBLE } } }
 
     /** Quando true (ex.: player aberto), a barra não aparece. */
     var bloqueada = false
-        set(v) { field = v; if (v) ocultar(true) }
+        set(v) {
+            field = v
+            if (v) ocultar(true) else if (fixa) mostrar()
+            atualizarPuxador()
+        }
 
     private val esconder = Runnable { ocultar() }
 
@@ -129,33 +142,57 @@ class BarraNavegacao(
         view.inflateMenu(R.menu.navegacao)
         view.labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
         view.background = act.getDrawable(R.drawable.fundo_nav)
-        view.elevation = Ui.dp(act, 8f).toFloat()
+        view.elevation = Ui.dp(act, 6f).toFloat()
         view.itemActiveIndicatorColor = android.content.res.ColorStateList.valueOf(Ui.cor(act, R.color.mp_destaque_suave))
-        val m = Ui.dp(act, 14f)
-        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM).apply { setMargins(m, 0, m, m) }
+        // cores: ativo em destaque, inativos discretos
+        val estados = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        val cores = android.content.res.ColorStateList(estados, intArrayOf(Ui.cor(act, R.color.mp_destaque), Ui.cor(act, R.color.mp_texto2)))
+        view.itemIconTintList = cores
+        view.itemTextColor = cores
+        view.itemIconSize = Ui.dp(act, 22f)
+        // mais baixa que o padrão (80dp)
+        runCatching { view.itemPaddingTop = Ui.dp(act, 8f); view.itemPaddingBottom = Ui.dp(act, 10f) }
+        val m = Ui.dp(act, 12f)
+        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 66f), Gravity.BOTTOM)
+            .apply { setMargins(m, 0, m, m) }
         raiz.addView(view, lp)
+
+        // puxador (só no site): tracinho no rodapé que mostra a barra
+        puxador?.let { p ->
+            val alvo = FrameLayout(act).apply {
+                addView(p, FrameLayout.LayoutParams(Ui.dp(act, 40f), Ui.dp(act, 5f), Gravity.CENTER))
+                contentDescription = "Mostrar o menu"
+                setOnClickListener { mostrar() }
+                setOnTouchListener { v, e ->
+                    if (e.actionMasked == MotionEvent.ACTION_MOVE || e.actionMasked == MotionEvent.ACTION_UP) mostrar()
+                    false
+                }
+            }
+            p.background = Ui.fundo(Ui.cor(act, R.color.mp_texto2), Ui.dp(act, 3f).toFloat())
+            p.alpha = 0.55f
+            raiz.addView(alvo, FrameLayout.LayoutParams(Ui.dp(act, 96f), Ui.dp(act, 22f), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        }
+
         // a barra fica acima da barra de gestos do sistema
         ViewCompat.setOnApplyWindowInsetsListener(view) { v, ins ->
             val b = ins.getInsets(WindowInsetsCompat.Type.systemBars())
-            (v.layoutParams as FrameLayout.LayoutParams).bottomMargin = m + if (considerarBarrasDoSistema) b.bottom else 0
+            val base = if (considerarBarrasDoSistema) b.bottom else 0
+            (v.layoutParams as FrameLayout.LayoutParams).bottomMargin = m + base
             v.setPadding(0, 0, 0, 0)
             v.requestLayout()
+            (puxador?.parent as? View)?.let { a -> (a.layoutParams as FrameLayout.LayoutParams).bottomMargin = base + Ui.dp(act, 2f); a.requestLayout() }
             ins
         }
         selecionar(atual)
         view.setOnItemSelectedListener { item ->
             if (ignorar) return@setOnItemSelectedListener true
             mostrar()
-            if (item.itemId != atual || item.itemId == R.id.nav_baixar) ir(act, item.itemId)
-            item.itemId != R.id.nav_baixar
+            if (item.itemId != atual) ir(act, item.itemId)
+            true
         }
         view.setOnItemReselectedListener { item ->
-            when {
-                item.itemId == R.id.nav_baixar -> ir(act, item.itemId)
-                // tocar de novo em "Site": menu com a página inicial do Estratégia
-                item.itemId == R.id.nav_aulas && act is MainActivity -> act.menuSite()
-            }
+            // tocar de novo em "Site": menu com a página inicial do Estratégia
+            if (item.itemId == R.id.nav_aulas && act is MainActivity) act.menuSite()
         }
         // segurar "Site" (de qualquer tela): vai direto para a página inicial
         view.post {
@@ -176,10 +213,12 @@ class BarraNavegacao(
             view.translationY = view.height * 1.6f
             view.alpha = 0f
             view.visibility = View.VISIBLE
+            if (fixa) mostrar()
+            atualizarPuxador()
         }
     }
 
-    /** Ao voltar para a tela: marca a aba certa e mostra a barra por um instante. */
+    /** Ao voltar para a tela: marca a aba certa e mostra a barra. */
     fun aoVoltar() { selecionar(atual); mostrar(2200) }
 
     fun selecionar(id: Int) {
@@ -188,15 +227,22 @@ class BarraNavegacao(
         ignorar = false
     }
 
-    /** Mostra a barra e agenda para sumir após [ms] sem atividade. */
-    fun mostrar(ms: Long = 2800) {
+    /** A tela rolou [dy] (positivo = para baixo). */
+    fun rolou(dy: Int) {
+        if (dy < -6) mostrar() else if (dy > 12) ocultar()
+    }
+
+    /** Mostra a barra; no site, ela some sozinha após [ms] sem atividade. */
+    fun mostrar(ms: Long = 3000) {
         if (bloqueada) return
         if (!visivel) {
             visivel = true
-            view.animate().translationY(0f).alpha(1f).setDuration(240).setInterpolator(DecelerateInterpolator()).start()
+            view.animate().translationY(0f).alpha(1f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+            extra?.let { e -> e.visibility = View.VISIBLE; e.animate().translationY(0f).alpha(1f).setDuration(220).start() }
+            atualizarPuxador()
         }
         handler.removeCallbacks(esconder)
-        handler.postDelayed(esconder, ms)
+        if (!fixa) handler.postDelayed(esconder, ms)
     }
 
     fun ocultar(imediato: Boolean = false) {
@@ -205,7 +251,19 @@ class BarraNavegacao(
         visivel = false
         val alvo = (view.height + Ui.dp(act, 40f)).toFloat()
         if (imediato) { view.translationY = alvo; view.alpha = 0f }
-        else view.animate().translationY(alvo).alpha(0f).setDuration(220).start()
+        else view.animate().translationY(alvo).alpha(0f).setDuration(200).start()
+        extra?.let { e ->
+            if (imediato) { e.alpha = 0f; e.visibility = View.INVISIBLE }
+            else e.animate().alpha(0f).translationY(Ui.dp(act, 24f).toFloat()).setDuration(180).withEndAction { if (!visivel) e.visibility = View.INVISIBLE }.start()
+        }
+        atualizarPuxador()
+    }
+
+    private fun atualizarPuxador() {
+        val p = (puxador?.parent as? View) ?: return
+        val mostrar = !visivel && !bloqueada
+        p.animate().alpha(if (mostrar) 1f else 0f).setDuration(180).start()
+        p.isClickable = mostrar
     }
 
     companion object {

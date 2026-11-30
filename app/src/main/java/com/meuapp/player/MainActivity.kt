@@ -1283,8 +1283,19 @@ class MainActivity : AppCompatActivity() {
         configurarBarras()
         configurarWebView()
         configurarVoltar()
-        barra = BarraNavegacao(this, findViewById(R.id.root), R.id.nav_aulas, considerarBarrasDoSistema = false)
-        webView.setOnScrollChangeListener { _, _, _, _, _ -> if (!playerAberto && customView == null) barra.mostrar() }
+        barra = BarraNavegacao(this, findViewById(R.id.root), R.id.nav_aulas, considerarBarrasDoSistema = false, fixa = false)
+        webView.setOnScrollChangeListener { _, _, y, _, oy -> if (!playerAberto && customView == null) barra.rolou(y - oy) }
+        // "Baixar" aparece junto com o menu (só no site, onde há vídeo para baixar)
+        val fab = com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton(this).apply {
+            text = "Baixar"; isAllCaps = false
+            setIconResource(R.drawable.ms_baixar)
+            contentDescription = "Baixar vídeos desta página"
+            setOnClickListener { acaoBaixar() }
+        }
+        (findViewById<FrameLayout>(R.id.root)).addView(fab, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.BOTTOM or android.view.Gravity.END).apply {
+            setMargins(0, 0, Ui.dp(this@MainActivity, 16f), Ui.dp(this@MainActivity, 92f))
+        })
+        barra.extra = fab
         intent?.let { tratarAcao(it) }
 
         if (savedInstanceState != null) {

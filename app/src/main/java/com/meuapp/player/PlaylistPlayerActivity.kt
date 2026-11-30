@@ -128,6 +128,40 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private var insetBase = 0
     private var listaMontadaPara = -1
 
+    // Tela cheia pelo botão trava a orientação; ela destrava quando o celular
+    // chega fisicamente na mesma posição (como no YouTube), para girar voltar a funcionar.
+    private var travada = false
+    private val sensor by lazy {
+        object : android.view.OrientationEventListener(this) {
+            override fun onOrientationChanged(g: Int) {
+                if (!travada || g == ORIENTATION_UNKNOWN) return
+                val retrato = g <= 20 || g >= 340
+                val deitado = g in 65..115 || g in 245..295
+                val pedido = requestedOrientation
+                if ((pedido == ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT && retrato) ||
+                    (pedido == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE && deitado)) {
+                    travada = false
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+                }
+            }
+        }
+    }
+
+    private fun orientar(o: Int) {
+        travada = true
+        requestedOrientation = o
+    }
+
+    override fun onResume() {
+        super.onResume()
+        runCatching { if (sensor.canDetectOrientation()) sensor.enable() }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        runCatching { sensor.disable() }
+    }
+
     private fun dp(v: Int) = Ui.dp(this, v.toFloat())
     private fun cor(id: Int) = Ui.cor(this, id)
     private val emPip get() = Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode
@@ -156,8 +190,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             controllerShowTimeoutMs = 3500
             keepScreenOn = true
             setFullscreenButtonClickListener { cheia ->
-                requestedOrientation = if (cheia) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                orientar(if (cheia) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
             }
             setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
                 topo.animate().alpha(if (v == View.VISIBLE) 1f else 0f).setDuration(200).start()
@@ -274,7 +307,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     }
 
     private fun voltar() {
-        if (paisagem && !emPip) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else finish()
+        if (paisagem && !emPip) orientar(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT) else finish()
     }
 
 
@@ -398,6 +431,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        // saiu do player com a aula pausada: encerra o serviço (a posição já está salva)
+        if (isFinishing && controle?.isPlaying != true) runCatching { stopService(Intent(this, PlaylistService::class.java)) }
         vista.player = null
         futuro?.let { MediaController.releaseFuture(it) }
         futuro = null

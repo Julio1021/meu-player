@@ -255,6 +255,7 @@ class PlaylistsActivity : AppCompatActivity() {
             contentDescription = "Continuar assistindo"
             setOnClickListener { abrirCapitulo(ind, cap) }
         }
+        Ui.afundar(c)
         // imagem 16:9 (degradê até a cena do vídeo chegar)
         val quadro = FrameLayout(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(cor(R.color.mp_card_inicio), cor(R.color.mp_card_fim)))
@@ -352,6 +353,7 @@ class PlaylistsActivity : AppCompatActivity() {
             foreground = ripple()
             setOnClickListener { abrirCapitulo(ind, cap) }
         }
+        Ui.afundar(c)
         // anel: número (não começado), porcentagem ou ✓
         val anel = FrameLayout(this)
         anel.addView(CircularProgressIndicator(this).apply {

@@ -121,6 +121,12 @@ object Ui {
     }
 
     /** Rótulo pequeno em maiúsculas (cabeçalho de seção). */
+    /** Faz o cartão/botão "afundar" de leve ao toque. */
+    fun afundar(v: View): View {
+        runCatching { v.stateListAnimator = android.animation.AnimatorInflater.loadStateListAnimator(v.context, R.animator.afundar) }
+        return v
+    }
+
     fun rotulo(ctx: Context, t: String) = texto(ctx, t.uppercase(), 11.5f, R.color.mp_texto2, true).apply {
         letterSpacing = 0.08f
     }

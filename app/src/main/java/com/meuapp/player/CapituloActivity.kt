@@ -117,7 +117,7 @@ class CapituloActivity : AppCompatActivity() {
         val c = cap
         val s = secoes
         if (s.isNullOrEmpty() || s.all { it.videos.isEmpty() }) {
-            corpo.addView(Ui.texto(this, c?.nome ?: "Capítulo", 26f, R.color.mp_texto, true).apply { setPadding(dp(2), dp(4), 0, dp(4)) })
+            corpo.addView(Ui.texto(this, c?.nome ?: "Capítulo", 22f, R.color.mp_texto, true).apply { setPadding(dp(2), dp(4), 0, dp(4)) })
             c?.descricao?.takeIf { it.isNotBlank() }?.let { d ->
                 corpo.addView(Ui.texto(this, d, 15f, R.color.mp_texto2).apply { setPadding(dp(2), 0, 0, dp(8)) })
             }
@@ -269,6 +269,7 @@ class CapituloActivity : AppCompatActivity() {
             contentDescription = "Continuar"
             setOnClickListener { if (terminou) tocar(videos.firstOrNull()?.id, doZero = true) else tocar(alvo) }
         }
+        Ui.afundar(botao)
         botao.addView(ImageView(this).apply {
             setImageResource(if (terminou) R.drawable.ms_atualizar else R.drawable.ms_play)
             imageTintList = ColorStateList.valueOf(cor(R.color.mp_sobre_destaque))
@@ -407,6 +408,7 @@ class CapituloActivity : AppCompatActivity() {
                 setIndicatorColor(cor(R.color.mp_destaque)); trackColor = cor(R.color.mp_superficie2)
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         }
+        Ui.afundar(caixa)
         caixa.setOnClickListener {
             when {
                 fila > 0 -> opcoesFila(videos)

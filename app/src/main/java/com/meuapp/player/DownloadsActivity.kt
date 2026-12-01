@@ -335,6 +335,7 @@ class DownloadsActivity : AppCompatActivity() {
             caixa.setPadding(dp(14), dp(12), dp(6), dp(12))
             caixa.layoutParams = RecyclerView.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(4), dp(16), dp(6)) }
             caixa.isClickable = true
+            Ui.afundar(caixa)
             caixa.foreground = android.util.TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
             val icone = android.widget.FrameLayout(this@DownloadsActivity).apply { background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(20).toFloat()) }
             icone.addView(android.widget.ImageView(this@DownloadsActivity).apply {

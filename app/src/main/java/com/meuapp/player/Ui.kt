@@ -99,7 +99,7 @@ fun barraVermelha(v: androidx.media3.ui.PlayerView) {
 /** Cores e peças visuais comuns a todas as telas (seguem o tema claro/escuro). */
 object Ui {
     fun cor(ctx: Context, id: Int): Int {
-        if (App.vidro) Vidro.cor(id)?.let { return it }
+        App.corDoTema(id)?.let { return it }
         return ContextCompat.getColor(ctx, id)
     }
     fun dp(ctx: Context, v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, ctx.resources.displayMetrics).toInt()

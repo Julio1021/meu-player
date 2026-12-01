@@ -29,10 +29,15 @@ class App : Application() {
             private fun vestir(a: Activity) {
                 if (temaDe.containsKey(a)) return
                 temaDe[a] = temaAtual
-                if (temaAtual != TEMA_VIDRO) return
                 val video = a is OfflinePlayerActivity
-                a.setTheme(if (video || a is PlaylistPlayerActivity) R.style.Theme_MeuPlayer_Vidro_Video else R.style.Theme_MeuPlayer_Vidro)
-                if (!video) a.window.setBackgroundDrawable(Vidro.fundo(a))
+                val player = video || a is PlaylistPlayerActivity
+                when (temaAtual) {
+                    TEMA_VIDRO -> {
+                        a.setTheme(if (player) R.style.Theme_MeuPlayer_Vidro_Video else R.style.Theme_MeuPlayer_Vidro)
+                        if (!video) a.window.setBackgroundDrawable(Vidro.fundo(a))
+                    }
+                    TEMA_VERDE -> a.setTheme(if (player) R.style.Theme_MeuPlayer_Verde_Video else R.style.Theme_MeuPlayer_Verde)
+                }
             }
 
             override fun onActivityPreCreated(a: Activity, b: Bundle?) = vestir(a)
@@ -54,11 +59,19 @@ class App : Application() {
         const val TEMA_CLARO = 1
         const val TEMA_ESCURO = 2
         const val TEMA_VIDRO = 3
+        const val TEMA_VERDE = 4
 
         @Volatile var temaAtual = TEMA_SISTEMA
             private set
 
         val vidro get() = temaAtual == TEMA_VIDRO
+
+        /** Cor do tema atual quando ele tem paleta própria (Vidro, Verde). */
+        fun corDoTema(id: Int): Int? = when (temaAtual) {
+            TEMA_VIDRO -> Vidro.cor(id)
+            TEMA_VERDE -> Verde.cor(id)
+            else -> null
+        }
 
         fun tema(ctx: Context) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).getInt("tema", TEMA_SISTEMA)
 
@@ -72,7 +85,7 @@ class App : Application() {
             AppCompatDelegate.setDefaultNightMode(
                 when (tema(ctx)) {
                     TEMA_CLARO -> AppCompatDelegate.MODE_NIGHT_NO
-                    TEMA_ESCURO, TEMA_VIDRO -> AppCompatDelegate.MODE_NIGHT_YES
+                    TEMA_ESCURO, TEMA_VIDRO, TEMA_VERDE -> AppCompatDelegate.MODE_NIGHT_YES
                     else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
                 }
             )

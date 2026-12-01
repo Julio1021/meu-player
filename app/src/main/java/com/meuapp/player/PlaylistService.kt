@@ -34,6 +34,7 @@ object PlaylistAtual {
     val secaoDe = HashMap<String, String>()             // mediaId -> título da seção
     val economica = HashMap<String, String>()           // mediaId -> endereço que gasta menos dados
     val duracoes = HashMap<String, Int>()               // mediaId -> duração em segundos (0 = ainda não se sabe)
+    var secoes: List<Secao> = emptyList()               // seções da playlist (para baixar um vídeo pelo player)
 
     /** O item na qualidade pedida (baixados tocam sempre do aparelho). */
     fun item(id: String, modo: String): MediaItem? {
@@ -159,6 +160,8 @@ class PlaylistService : MediaSessionService() {
         // pausa no fim de cada vídeo: com a tela aberta aparece o "A seguir" (5 s);
         // em segundo plano, o serviço passa para o próximo na hora
         player.pauseAtEndOfMediaItems = true
+        // velocidade escolhida antes (fica salva entre as aulas)
+        getSharedPreferences("player", Context.MODE_PRIVATE).getFloat("velocidade", 1f).takeIf { it != 1f }?.let { player.setPlaybackSpeed(it) }
 
         player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {

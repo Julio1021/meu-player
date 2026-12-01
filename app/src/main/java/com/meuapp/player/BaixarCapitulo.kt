@@ -77,7 +77,7 @@ object BaixarCapitulo {
      * Coloca na fila os vídeos que ainda não estão no celular nem na fila
      * (e de novo os que falharam). Devolve quantos entraram.
      */
-    fun enfileirar(ctx: Context, slug: String, cap: CapituloCurso, secoes: List<Secao>, economica: Boolean): Int {
+    fun enfileirar(ctx: Context, slug: String, cap: CapituloCurso, secoes: List<Secao>, economica: Boolean, apenas: Set<String>? = null): Int {
         val todas = entradas(secoes)
         val est = estados(ctx, todas.map { it.video })
         val variasSecoes = secoes.size > 1
@@ -85,6 +85,7 @@ object BaixarCapitulo {
         val base = System.currentTimeMillis()
         var n = 0
         todas.forEach { e ->
+            if (apenas != null && e.video.id !in apenas) return@forEach
             val s = est[e.video.id]
             if (s?.situacao == Situacao.BAIXADO || s?.situacao == Situacao.NA_FILA || s?.situacao == Situacao.BAIXANDO) return@forEach
             val src = link(e.video, economica)

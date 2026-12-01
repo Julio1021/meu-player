@@ -64,6 +64,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             PlaylistAtual.secaoDe.clear()
             PlaylistAtual.economica.clear()
             PlaylistAtual.duracoes.clear()
+            PlaylistAtual.secoes = secoes
             // vídeos já baixados tocam do celular (lista de downloads lida uma vez só)
             val baixados = BaixarCapitulo.estados(ctx, secoes.flatMap { it.videos })
             secoes.forEach { s ->
@@ -121,9 +122,14 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private lateinit var painel: ScrollView
     private lateinit var pTitulo: TextView
     private lateinit var pSub: TextView
-    private lateinit var pConcluir: MaterialButton
-    private lateinit var pQualidade: MaterialButton
-    private lateinit var pTimer: MaterialButton
+    /** Botão da fileira de ações abaixo do vídeo: ícone + nome curto. */
+    private class Acao(val caixa: LinearLayout, val icone: ImageView, val rotulo: TextView)
+    private lateinit var pConcluir: Acao
+    private lateinit var pVelocidade: Acao
+    private lateinit var pQualidade: Acao
+    private lateinit var pTimer: Acao
+    private lateinit var pBaixar: Acao
+    private var tiques = 0
     private lateinit var chipTimer: TextView
     private val relogio = object : Runnable {
         override fun run() { atualizarTimer(); vista.postDelayed(this, 1000) }
@@ -292,26 +298,40 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         }
         pSub = TextView(this).apply { setTextColor(cor(R.color.mp_texto2)); textSize = 13.5f; setPadding(dp(18), 0, dp(18), 0) }
         conteudo.addView(pTitulo); conteudo.addView(pSub)
-        val acoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(14), dp(12), dp(14), dp(4)) }
-        pConcluir = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            isAllCaps = false; textSize = 14f; cornerRadius = dp(22)
-            setOnClickListener { alternarConcluida() }
+        // ações: todas à vista, ícone com nome curto (sem rolar para o lado)
+        val acoes = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(8), dp(10), dp(8), dp(2))
         }
-        acoes.addView(pConcluir, LinearLayout.LayoutParams(-2, dp(46)))
-        pQualidade = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            isAllCaps = false; textSize = 14f; cornerRadius = dp(22)
-            setOnClickListener { escolherQualidade() }
+        fun acao(icone: Int, nome: String, f: () -> Unit): Acao {
+            val i = ImageView(this).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto)) }
+            val r = TextView(this).apply {
+                text = nome; textSize = 11.5f; gravity = Gravity.CENTER
+                setTextColor(cor(R.color.mp_texto2)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            }
+            val cx = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(2), dp(8), dp(2), dp(8))
+                background = fundoToque(false)
+                isClickable = true
+                contentDescription = nome
+                setOnClickListener { f() }
+            }
+            // ícone dentro de um círculo suave
+            val circulo = FrameLayout(this).apply { background = Ui.fundo(cor(R.color.mp_superficie2), dp(21).toFloat()) }
+            circulo.addView(i, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+            cx.addView(circulo, LinearLayout.LayoutParams(dp(42), dp(42)))
+            cx.addView(r, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+            acoes.addView(cx, LinearLayout.LayoutParams(0, -2, 1f))
+            return Acao(cx, i, r)
         }
-        acoes.addView(pQualidade, LinearLayout.LayoutParams(-2, dp(46)).apply { leftMargin = dp(8) })
-        pTimer = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            isAllCaps = false; textSize = 14f; cornerRadius = dp(22)
-            setIconResource(R.drawable.ms_timer)
-            setOnClickListener { escolherTimer() }
-        }
-        acoes.addView(pTimer, LinearLayout.LayoutParams(-2, dp(46)).apply { leftMargin = dp(8) })
-        conteudo.addView(android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false; addView(acoes)
-        })
+        pConcluir = acao(R.drawable.ms_check, "Concluir") { alternarConcluida() }
+        pVelocidade = acao(R.drawable.ms_velocidade, "1x") { escolherVelocidade() }
+        pQualidade = acao(R.drawable.ms_qualidade, "Qualidade") { escolherQualidade() }
+        pTimer = acao(R.drawable.ms_timer, "Timer") { escolherTimer() }
+        pBaixar = acao(R.drawable.ms_baixar, "Baixar") { baixarEste() }
+        conteudo.addView(acoes)
         avisoNotif = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -436,11 +456,17 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             controle = c
             vista.player = c
             PlaylistService.telaAtiva = !emPip
+            atualizarVelocidade()
             c.addListener(object : Player.Listener {
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                     if (playWhenReady) { esconderASeguir(); return }
                     if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) fimDoVideo()
                     atualizarTopo()
+                }
+                override fun onPlaybackParametersChanged(p: androidx.media3.common.PlaybackParameters) {
+                    // mudou pela engrenagem do vídeo também: guarda para as próximas aulas
+                    getSharedPreferences("player", MODE_PRIVATE).edit().putFloat("velocidade", p.speed).apply()
+                    atualizarVelocidade()
                 }
                 override fun onRepeatModeChanged(modo: Int) {
                     Ui.aviso(this@PlaylistPlayerActivity, when (modo) {
@@ -735,12 +761,80 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         concluida.setCompoundDrawablesRelativeWithIntrinsicBounds(getDrawable(R.drawable.ms_check)?.apply {
             setTint(if (ok) Color.parseColor("#04101F") else Color.WHITE); setBounds(0, 0, dp(18), dp(18))
         }, null, null, null)
-        pConcluir.text = if (ok) "Aula concluída" else "Marcar como concluída"
-        pConcluir.setIconResource(if (ok) R.drawable.ms_check_circulo else R.drawable.ms_check)
-        pConcluir.iconTint = ColorStateList.valueOf(cor(if (ok) R.color.mp_ok else R.color.mp_destaque))
-        pConcluir.setTextColor(cor(if (ok) R.color.mp_ok else R.color.mp_destaque))
+        pinte(pConcluir, if (ok) "Concluída" else "Concluir", if (ok) R.drawable.ms_check_circulo else R.drawable.ms_check, ok, R.color.mp_ok)
+        atualizarVelocidade()
+        atualizarBaixar()
         atualizarQualidade()
         if (listaMontadaPara != c.currentMediaItemIndex && !adiarLista) montarListaInline()
+    }
+
+    /** Pinta uma ação: ativa fica na cor de destaque (ou na [corAtiva]). */
+    private fun pinte(a: Acao, texto: String, icone: Int, ativa: Boolean, corAtiva: Int = R.color.mp_destaque) {
+        a.rotulo.text = texto
+        a.icone.setImageResource(icone)
+        a.icone.imageTintList = ColorStateList.valueOf(cor(if (ativa) corAtiva else R.color.mp_texto))
+        a.rotulo.setTextColor(cor(if (ativa) corAtiva else R.color.mp_texto2))
+        (a.icone.parent as? View)?.background = Ui.fundo(
+            if (ativa) (cor(corAtiva) and 0x00FFFFFF) or 0x2E000000 else cor(R.color.mp_superficie2), dp(21).toFloat())
+    }
+
+    // ---- velocidade (fica salva para as próximas aulas)
+    private val velocidades = floatArrayOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+
+    private fun nomeVelocidade(v: Float) = (if (v % 1f == 0f) "${v.toInt()}" else "$v".replace('.', ',')) + "x"
+
+    private fun atualizarVelocidade() {
+        val v = controle?.playbackParameters?.speed ?: getSharedPreferences("player", MODE_PRIVATE).getFloat("velocidade", 1f)
+        pinte(pVelocidade, nomeVelocidade(v), R.drawable.ms_velocidade, v != 1f)
+    }
+
+    private fun escolherVelocidade() {
+        val c = controle ?: return
+        val atual = c.playbackParameters.speed
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Velocidade")
+            .setSingleChoiceItems(velocidades.map { nomeVelocidade(it) + if (it == 1f) "  (normal)" else "" }.toTypedArray(),
+                velocidades.indexOfFirst { it == atual }) { d, i ->
+                val v = velocidades[i]
+                c.setPlaybackSpeed(v)
+                getSharedPreferences("player", MODE_PRIVATE).edit().putFloat("velocidade", v).apply()
+                atualizarVelocidade()
+                d.dismiss()
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    // ---- baixar este vídeo
+    private fun estadoDownload(): BaixarCapitulo.Estado? {
+        val id = controle?.currentMediaItem?.mediaId ?: return null
+        val v = PlaylistAtual.secoes.flatMap { it.videos }.firstOrNull { it.id == id } ?: return null
+        return BaixarCapitulo.estados(this, listOf(v))[id]
+    }
+
+    private fun atualizarBaixar() {
+        val e = estadoDownload()
+        when (e?.situacao) {
+            BaixarCapitulo.Situacao.BAIXADO -> pinte(pBaixar, "Baixado", R.drawable.ms_check_circulo, true, R.color.mp_ok)
+            BaixarCapitulo.Situacao.BAIXANDO -> pinte(pBaixar, "${e.progresso}%", R.drawable.ms_baixar, true)
+            BaixarCapitulo.Situacao.NA_FILA -> pinte(pBaixar, "Na fila", R.drawable.ms_baixar, true)
+            BaixarCapitulo.Situacao.FALHOU -> pinte(pBaixar, "Falhou", R.drawable.ms_baixar, true, R.color.mp_erro)
+            else -> pinte(pBaixar, "Baixar", R.drawable.ms_baixar, false)
+        }
+    }
+
+    private fun baixarEste() {
+        val id = controle?.currentMediaItem?.mediaId ?: return
+        when (estadoDownload()?.situacao) {
+            BaixarCapitulo.Situacao.BAIXADO -> { Ui.aviso(this, "Este vídeo já está no celular"); return }
+            BaixarCapitulo.Situacao.NA_FILA, BaixarCapitulo.Situacao.BAIXANDO -> { Ui.aviso(this, "Este vídeo já está baixando"); return }
+            else -> {}
+        }
+        val cap = CapituloCurso(PlaylistAtual.chapterId, PlaylistAtual.nomeCapitulo, 0, emptyList(), emptySet(), emptyMap(), 0)
+        val eco = getSharedPreferences("player", MODE_PRIVATE).getBoolean("baixar_economica", false)
+        val n = BaixarCapitulo.enfileirar(this, PlaylistAtual.slug, cap, PlaylistAtual.secoes, eco, apenas = setOf(id))
+        Ui.aviso(this, if (n > 0) "Baixando este vídeo (${if (eco) "econômica" else "melhor qualidade"})" else "Não consegui baixar este vídeo")
+        atualizarBaixar()
     }
 
     private fun atualizarTimer() {
@@ -751,7 +845,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             falta != null -> { val seg = (falta / 1000).toInt(); "%d:%02d".format(seg / 60, seg % 60) }
             else -> null
         }
-        pTimer.text = if (txt == null) "Timer" else "Timer: $txt"
+        pinte(pTimer, txt ?: "Timer", R.drawable.ms_timer, txt != null)
+        // a cada 2 s, a situação do download deste vídeo
+        if (++tiques % 2 == 0) atualizarBaixar()
         chipTimer.text = if (txt == null) "☾" else "☾ $txt"
     }
 
@@ -779,7 +875,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
 
     private fun atualizarQualidade() {
         val eco = Qualidade.efetiva(this) == Qualidade.ECO
-        pQualidade.text = "Qualidade: ${Qualidade.rotulo(this)}"
+        pinte(pQualidade, (if (Qualidade.modo(this) == Qualidade.AUTO) "Auto " else "") + if (eco) "SD" else "HD",
+            R.drawable.ms_qualidade, Qualidade.modo(this) != Qualidade.AUTO)
         chipQualidade.text = (if (Qualidade.modo(this) == Qualidade.AUTO) "Auto · " else "") + if (eco) "SD" else "HD"
     }
 

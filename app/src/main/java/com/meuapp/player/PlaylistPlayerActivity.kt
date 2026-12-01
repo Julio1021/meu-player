@@ -914,21 +914,39 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     /** Monta as linhas da playlist (seções, vídeos, concluídos, tocando agora). */
     private fun montarLinhas(destino: LinearLayout, aoTocar: () -> Unit): View? {
         val c = controle ?: return null
-        var secaoAnterior = ""
+        var secaoAnterior: String? = null
         var linhaAtual: View? = null
+        var cartao: LinearLayout? = null
+        val contorno = (cor(R.color.mp_destaque) and 0x00FFFFFF) or 0x4D000000
         for (i in 0 until c.mediaItemCount) {
             val item = c.getMediaItemAt(i)
             val secao = PlaylistAtual.secaoDe[item.mediaId] ?: item.mediaMetadata.artist?.toString().orEmpty()
-            if (secao != secaoAnterior) {
+            // cada seção é um cartão arredondado com contorno; os vídeos ficam dentro, separados por linhas
+            if (secao != secaoAnterior || cartao == null) {
                 secaoAnterior = secao
-                destino.addView(Ui.rotulo(this, secao).apply { setPadding(dp(20), dp(16), dp(20), dp(6)) })
+                if (secao.isNotBlank()) destino.addView(Ui.rotulo(this, secao).apply { setPadding(dp(18), dp(14), dp(18), dp(7)) })
+                cartao = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = Ui.cartao(this@PlaylistPlayerActivity, 16f).apply { setStroke(dp(2), contorno) }
+                    clipToOutline = true
+                }
+                destino.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply {
+                    setMargins(dp(14), if (secao.isBlank()) dp(10) else 0, dp(14), 0)
+                })
+            } else {
+                cartao!!.addView(View(this).apply { setBackgroundColor(cor(R.color.mp_linha)) },
+                    LinearLayout.LayoutParams(-1, Ui.dp(this, 1.5f).coerceAtLeast(2)))
             }
             val atual = i == c.currentMediaItemIndex
+            // o cartão que tem o vídeo tocando ganha contorno de destaque, mais grosso
+            val caixa = cartao!!
+            if (atual) (caixa.background as? android.graphics.drawable.GradientDrawable)
+                ?.setStroke(Ui.dp(this, 2.5f), cor(R.color.mp_destaque))
             val e = Progresso.de(this, item.mediaId)
             val linha = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10), dp(6), dp(16), dp(6))
+                setPadding(dp(8), dp(7), dp(14), dp(7))
                 background = if (atual) Ui.fundo(cor(R.color.mp_destaque_suave), 0f) else fundoToque(false)
             }
             val marca = ImageButton(this).apply {
@@ -972,9 +990,17 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 aoTocar()
             }
             if (atual) linhaAtual = linha
-            destino.addView(linha)
+            caixa.addView(linha)
         }
+        destino.addView(View(this), LinearLayout.LayoutParams(-1, dp(16)))
         return linhaAtual
+    }
+
+    /** Posição de uma linha (que fica dentro do cartão da seção) em relação à lista. */
+    private fun topoNaLista(v: View, lista: View): Int {
+        var y = 0; var atual: View? = v
+        while (atual != null && atual !== lista) { y += atual.top; atual = atual.parent as? View }
+        return y
     }
 
     private fun montarListaInline() {
@@ -987,7 +1013,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             setPadding(dp(20), dp(8), dp(20), 0)
         })
         val atual = montarLinhas(listaInline) { }
-        atual?.let { l -> painel.post { painel.smoothScrollTo(0, (l.top - dp(140)).coerceAtLeast(0)) } }
+        atual?.let { l -> painel.post { painel.smoothScrollTo(0, (topoNaLista(l, listaInline) + listaInline.top - dp(140)).coerceAtLeast(0)) } }
     }
 
     /** Lista em folha (tela cheia/paisagem). */
@@ -1009,6 +1035,6 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         folha.behavior.peekHeight = (resources.displayMetrics.heightPixels * 0.6).toInt()
         folha.setOnDismissListener { listaMontadaPara = -1; atualizarTopo() }
         folha.show()
-        linhaAtual?.let { l -> rolagem.post { rolagem.scrollTo(0, (l.top - dp(120)).coerceAtLeast(0)) } }
+        linhaAtual?.let { l -> rolagem.post { rolagem.scrollTo(0, (topoNaLista(l, lista) - dp(120)).coerceAtLeast(0)) } }
     }
 }

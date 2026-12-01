@@ -879,6 +879,24 @@ object Progresso {
         salvar(ctx)
     }
 
+    /**
+     * Dias seguidos de estudo (com algum vídeo assistido ou concluído), contando
+     * até hoje — ou até ontem, se hoje ainda não teve aula.
+     */
+    @Synchronized
+    fun diasSeguidos(ctx: Context): Int {
+        val v = dados(ctx).optJSONObject("v") ?: return 0
+        val cal = java.util.Calendar.getInstance()
+        fun dia(t: Long): Int { cal.timeInMillis = t; return cal.get(java.util.Calendar.YEAR) * 1000 + cal.get(java.util.Calendar.DAY_OF_YEAR) }
+        val dias = HashSet<Int>()
+        v.keys().forEach { k -> v.optJSONObject(k)?.optLong("t")?.takeIf { it > 0 }?.let { dias += dia(it) } }
+        var t = System.currentTimeMillis()
+        if (dia(t) !in dias) t -= 86_400_000L
+        var n = 0
+        while (dia(t) in dias) { n++; t -= 86_400_000L }
+        return n
+    }
+
     /** Último vídeo assistido: (curso, capítulo, vídeo). */
     @Synchronized
     fun ultimo(ctx: Context, slug: String, chapterId: String, videoId: String) {

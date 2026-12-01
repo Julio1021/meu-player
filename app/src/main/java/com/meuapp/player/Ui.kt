@@ -127,7 +127,8 @@ object Ui {
         return v
     }
 
-    fun rotulo(ctx: Context, t: String) = texto(ctx, t.uppercase(), 11.5f, R.color.mp_texto2, true).apply {
+    /** Rótulo de seção: em maiúsculas, na cor do tema. */
+    fun rotulo(ctx: Context, t: String) = texto(ctx, t.uppercase(), 11.5f, R.color.mp_destaque, true).apply {
         letterSpacing = 0.08f
     }
 

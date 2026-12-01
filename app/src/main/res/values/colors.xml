@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Tema claro "Lavanda": tons suaves de lilás/índigo, sem branco puro -->
-    <color name="mp_fundo">#E9E6F4</color>
-    <color name="mp_superficie">#F4F1FB</color>
-    <color name="mp_superficie2">#DEDAEE</color>
-    <color name="mp_linha">#D0CBE4</color>
+    <!-- Tema claro "Lavanda": fundo branco, superfícies com um toque de lilás e destaque índigo -->
+    <color name="mp_fundo">#FFFFFF</color>
+    <color name="mp_superficie">#F8F7FD</color>
+    <color name="mp_superficie2">#EEEDFB</color>
+    <color name="mp_linha">#E3E0F8</color>
     <color name="mp_texto">#1D1933</color>
     <color name="mp_texto2">#5F5980</color>
     <color name="mp_destaque">#5A48D8</color>
@@ -16,8 +16,8 @@
     <color name="mp_ok_suave">#211D8752</color>
     <color name="mp_erro">#C73A2E</color>
     <color name="mp_erro_suave">#21C73A2E</color>
-    <color name="mp_nav">#F5EFEBF9</color>
-    <color name="mp_miniatura">#D8D3EA</color>
+    <color name="mp_nav">#F7FFFFFF</color>
+    <color name="mp_miniatura">#EBE9FA</color>
     <!-- Cartão "Continuar assistindo" -->
     <color name="mp_card_inicio">#4B3BC9</color>
     <color name="mp_card_fim">#9370F2</color>

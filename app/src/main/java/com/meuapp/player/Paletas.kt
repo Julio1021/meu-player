@@ -1,8 +1,8 @@
 package com.meuapp.player
 
 /**
- * Temas claros com paleta própria (sem branco puro): fundo levemente
- * colorido, cartões um tom mais claro e uma cor de destaque marcante.
+ * Temas claros com paleta própria: fundo branco, cartões e áreas com um
+ * toque da cor do tema e uma cor de destaque marcante.
  */
 object Claros {
     class Paleta(
@@ -39,26 +39,26 @@ object Claros {
 
     val paletas: Map<Int, Paleta> = mapOf(
         // Menta: verde-sálvia com destaque esmeralda
-        App.TEMA_MENTA to Paleta(c("E6F1EA"), c("F2F8F4"), c("D8E9DF"), c("C6DDCF"), c("12281C"), c("4D6A5A"), c("1C8457"), c("1C8457"), c("2BA39A"),
-            (0xF5000000.toInt()) or (c("EDF6F0") and 0x00FFFFFF), c("D2E4D9")),
+        App.TEMA_MENTA to Paleta(c("FFFFFF"), c("F5F9F7"), c("E8F3EE"), c("D8EAE2"), c("12281C"), c("4D6A5A"), c("1C8457"), c("1C8457"), c("2BA39A"),
+            0xF7FFFFFF.toInt(), c("E4F0EB")),
         // Rubi: areia quente com vermelho-rubi e coral
-        App.TEMA_RUBI to Paleta(c("F5ECE6"), c("FBF5F1"), c("EEDFD6"), c("E3CFC3"), c("2B1614"), c("7B5850"), c("C3283A"), c("C3283A"), c("E8743B"),
-            (0xF5000000.toInt()) or (c("F8F0EB") and 0x00FFFFFF), c("EBDCD2")),
+        App.TEMA_RUBI to Paleta(c("FFFFFF"), c("FCF5F6"), c("F9EAEB"), c("F5DADE"), c("2B1614"), c("7B5850"), c("C3283A"), c("C3283A"), c("E8743B"),
+            0xF7FFFFFF.toInt(), c("F8E5E7")),
         // Oceano: azul-água claro com destaque azul-petróleo
-        App.TEMA_OCEANO to Paleta(c("E4EFF4"), c("F0F7FA"), c("D3E5ED"), c("C0D6E1"), c("0F2330"), c("4A6676"), c("0B6E99"), c("0B6E99"), c("14A3B8"),
-            (0xF5000000.toInt()) or (c("ECF4F8") and 0x00FFFFFF), c("CFE2EA")),
+        App.TEMA_OCEANO to Paleta(c("FFFFFF"), c("F4F8FA"), c("E7F0F5"), c("D6E6EE"), c("0F2330"), c("4A6676"), c("0B6E99"), c("0B6E99"), c("14A3B8"),
+            0xF7FFFFFF.toInt(), c("E2EEF3")),
         // Pêssego: pêssego suave com destaque terracota
-        App.TEMA_PESSEGO to Paleta(c("FAEDE4"), c("FDF6F0"), c("F2DCCD"), c("E8CAB7"), c("2E1A12"), c("7E5A47"), c("C9572C"), c("C9572C"), c("EE9A45"),
-            (0xF5000000.toInt()) or (c("FBF2EB") and 0x00FFFFFF), c("EFD8C9")),
+        App.TEMA_PESSEGO to Paleta(c("FFFFFF"), c("FDF7F6"), c("FAEEEA"), c("F6E2DB"), c("2E1A12"), c("7E5A47"), c("C9572C"), c("C9572C"), c("EE9A45"),
+            0xF7FFFFFF.toInt(), c("F9EBE6")),
         // Ameixa: rosado suave com destaque ameixa
-        App.TEMA_AMEIXA to Paleta(c("F2E8EF"), c("F9F2F6"), c("E8D5E1"), c("DBC2D1"), c("2A1424"), c("6F5066"), c("8A3672"), c("8A3672"), c("C46A9B"),
-            (0xF5000000.toInt()) or (c("F6EEF3") and 0x00FFFFFF), c("E4D0DC")),
+        App.TEMA_AMEIXA to Paleta(c("FFFFFF"), c("FAF6F9"), c("F3EBF1"), c("EBDDE7"), c("2A1424"), c("6F5066"), c("8A3672"), c("8A3672"), c("C46A9B"),
+            0xF7FFFFFF.toInt(), c("F1E7EE")),
         // Café: creme com destaque café
-        App.TEMA_CAFE to Paleta(c("F1EBE2"), c("F8F4EE"), c("E6DBCB"), c("D8CBB7"), c("2A2016"), c("6E5D4B"), c("86562A"), c("86562A"), c("C08A4E"),
-            (0xF5000000.toInt()) or (c("F5F0E9") and 0x00FFFFFF), c("E2D6C5")),
+        App.TEMA_CAFE to Paleta(c("FFFFFF"), c("FAF7F5"), c("F3EEEA"), c("EAE2DB"), c("2A2016"), c("6E5D4B"), c("86562A"), c("86562A"), c("C08A4E"),
+            0xF7FFFFFF.toInt(), c("F0EBE5")),
         // Neblina: cinza-neblina com destaque azul
-        App.TEMA_NEBLINA to Paleta(c("EBEDF1"), c("F5F6F9"), c("DDE1E7"), c("CDD3DB"), c("1A1E24"), c("5A6270"), c("2F5BEA"), c("2F5BEA"), c("5B8CFF"),
-            (0xF5000000.toInt()) or (c("F1F3F6") and 0x00FFFFFF), c("D8DCE3"))
+        App.TEMA_NEBLINA to Paleta(c("FFFFFF"), c("F6F8FE"), c("EAEFFD"), c("DCE3FB"), c("1A1E24"), c("5A6270"), c("2F5BEA"), c("2F5BEA"), c("5B8CFF"),
+            0xF7FFFFFF.toInt(), c("E6EBFC"))
     )
 
     /** Estilo do tema (cores dos componentes Material). */
@@ -80,16 +80,16 @@ object Temas {
 
     val lista: List<Tema> by lazy {
         listOf(
-            Tema(App.TEMA_SISTEMA, "Sistema", "Lavanda ou Escuro, como o celular", 0xFFE9E6F4.toInt(), 0xFF5A48D8.toInt(), fundo2 = 0xFF0E1014.toInt()),
-            Tema(App.TEMA_CLARO, "Lavanda", "Lilás e índigo", 0xFFE9E6F4.toInt(), 0xFF5A48D8.toInt())
+            Tema(App.TEMA_SISTEMA, "Sistema", "Lavanda ou Escuro, como o celular", 0xFFEBE9FA.toInt(), 0xFF5A48D8.toInt(), fundo2 = 0xFF0E1014.toInt()),
+            Tema(App.TEMA_CLARO, "Lavanda", "Lilás e índigo", 0xFFEBE9FA.toInt(), 0xFF5A48D8.toInt())
         ) + listOf(
-            Tema(App.TEMA_MENTA, "Menta", "Verde-sálvia e esmeralda", 0xFFE6F1EA.toInt(), 0xFF1C8457.toInt()),
-            Tema(App.TEMA_RUBI, "Rubi", "Areia, vermelho e coral", 0xFFF5ECE6.toInt(), 0xFFC3283A.toInt()),
-            Tema(App.TEMA_OCEANO, "Oceano", "Azul-água e petróleo", 0xFFE4EFF4.toInt(), 0xFF0B6E99.toInt()),
-            Tema(App.TEMA_PESSEGO, "Pêssego", "Pêssego e terracota", 0xFFFAEDE4.toInt(), 0xFFC9572C.toInt()),
-            Tema(App.TEMA_AMEIXA, "Ameixa", "Rosado e ameixa", 0xFFF2E8EF.toInt(), 0xFF8A3672.toInt()),
-            Tema(App.TEMA_CAFE, "Café", "Creme e café", 0xFFF1EBE2.toInt(), 0xFF86562A.toInt()),
-            Tema(App.TEMA_NEBLINA, "Neblina", "Cinza-claro e azul", 0xFFEBEDF1.toInt(), 0xFF2F5BEA.toInt())
+            Tema(App.TEMA_MENTA, "Menta", "Verde-sálvia e esmeralda", 0xFFE4F0EB.toInt(), 0xFF1C8457.toInt()),
+            Tema(App.TEMA_RUBI, "Rubi", "Areia, vermelho e coral", 0xFFF8E5E7.toInt(), 0xFFC3283A.toInt()),
+            Tema(App.TEMA_OCEANO, "Oceano", "Azul-água e petróleo", 0xFFE2EEF3.toInt(), 0xFF0B6E99.toInt()),
+            Tema(App.TEMA_PESSEGO, "Pêssego", "Pêssego e terracota", 0xFFF9EBE6.toInt(), 0xFFC9572C.toInt()),
+            Tema(App.TEMA_AMEIXA, "Ameixa", "Rosado e ameixa", 0xFFF1E7EE.toInt(), 0xFF8A3672.toInt()),
+            Tema(App.TEMA_CAFE, "Café", "Creme e café", 0xFFF0EBE5.toInt(), 0xFF86562A.toInt()),
+            Tema(App.TEMA_NEBLINA, "Neblina", "Cinza-claro e azul", 0xFFE6EBFC.toInt(), 0xFF2F5BEA.toInt())
         ) + listOf(
             Tema(App.TEMA_ESCURO, "Escuro", "Preto e azul", 0xFF0E1014.toInt(), 0xFF5AA2FF.toInt(), claro = false),
             Tema(App.TEMA_VERDE, "Floresta", "Verde-escuro e âmbar", 0xFF0E2A1F.toInt(), 0xFFF5B841.toInt(), claro = false),

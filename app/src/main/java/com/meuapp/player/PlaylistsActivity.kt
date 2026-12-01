@@ -117,7 +117,7 @@ class PlaylistsActivity : AppCompatActivity() {
             val chip = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = Ui.fundo(cor(R.color.mp_superficie2), dp(16).toFloat())
+                background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(16).toFloat())
                 setPadding(dp(12), dp(6), dp(if (cursos.size > 1) 6 else 12), dp(6))
                 if (cursos.size > 1) {
                     isClickable = true; foreground = ripple()
@@ -125,11 +125,11 @@ class PlaylistsActivity : AppCompatActivity() {
                     setOnClickListener { escolherCurso() }
                 }
             }
-            chip.addView(Ui.texto(this, (if (CursoApi.ehConcursos(slug ?: "")) "Concursos · " else "") + nomeCurso.trim(), 13.5f, R.color.mp_texto, true).apply {
+            chip.addView(Ui.texto(this, (if (CursoApi.ehConcursos(slug ?: "")) "Concursos · " else "") + nomeCurso.trim(), 13.5f, R.color.mp_destaque, true).apply {
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(-2, -2).apply { weight = 1f })
             if (cursos.size > 1) chip.addView(ImageView(this).apply {
-                setImageResource(R.drawable.ms_expandir); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+                setImageResource(R.drawable.ms_expandir); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
             }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { leftMargin = dp(4) })
             corpo.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4); bottomMargin = dp(14) })
         } else corpo.addView(View(this), LinearLayout.LayoutParams(1, dp(10)))
@@ -204,9 +204,9 @@ class PlaylistsActivity : AppCompatActivity() {
         fun numero(valor: String, rotulo: String, destaque: Boolean = false) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = Ui.cartao(this@PlaylistsActivity, 14f)
+            background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(14).toFloat())
             setPadding(dp(6), dp(10), dp(6), dp(10))
-            addView(Ui.texto(this@PlaylistsActivity, valor, 17f, if (destaque) R.color.mp_destaque else R.color.mp_texto, true).apply { gravity = Gravity.CENTER })
+            addView(Ui.texto(this@PlaylistsActivity, valor, 17f, R.color.mp_destaque, true).apply { gravity = Gravity.CENTER })
             addView(Ui.texto(this@PlaylistsActivity, rotulo, 12f, R.color.mp_texto2).apply { gravity = Gravity.CENTER })
         }
         linha.addView(numero(if (total > 0) "$pct%" else "—", "do curso"), LinearLayout.LayoutParams(0, -2, 1f))

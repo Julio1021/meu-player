@@ -244,9 +244,9 @@ class CapituloActivity : AppCompatActivity() {
         fun numero(valor: String, rotulo: String, destaque: Boolean = false) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = Ui.cartao(this@CapituloActivity, 14f)
+            background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(14).toFloat())
             setPadding(dp(6), dp(10), dp(6), dp(10))
-            addView(Ui.texto(this@CapituloActivity, valor, 17f, if (destaque) R.color.mp_destaque else R.color.mp_texto, true).apply { gravity = Gravity.CENTER })
+            addView(Ui.texto(this@CapituloActivity, valor, 17f, R.color.mp_destaque, true).apply { gravity = Gravity.CENTER })
             addView(Ui.texto(this@CapituloActivity, rotulo, 12f, R.color.mp_texto2).apply { gravity = Gravity.CENTER })
         }
         numeros.addView(numero("${videos.size}", if (videos.size == 1) "vídeo" else "vídeos"), LinearLayout.LayoutParams(0, -2, 1f))

@@ -280,4 +280,29 @@
     <style name="Theme.MeuPlayer.Neblina.Video" parent="Theme.MeuPlayer.Neblina">
         <item name="android:windowBackground">@android:color/black</item>
     </style>
+
+    <!-- Tema Aurora: azul-noite com brilhos roxo e dourado, cartão azul-royal e ícones dourados -->
+    <style name="Theme.MeuPlayer.Aurora" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#5B7CFF</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#F2C14E</item>
+        <item name="colorSecondaryContainer">#335B7CFF</item>
+        <item name="colorOnSecondaryContainer">#C9D4FF</item>
+        <item name="colorSurface">#1A1D28</item>
+        <item name="colorOnSurface">#F4F6FB</item>
+        <item name="colorOnSurfaceVariant">#A4AABD</item>
+        <item name="colorSurfaceContainer">#1A1D28</item>
+        <item name="colorSurfaceContainerHigh">#1F2330</item>
+        <item name="colorSurfaceContainerHighest">#262A37</item>
+        <item name="colorOutline">#3A4054</item>
+        <item name="colorOutlineVariant">#2A2F3E</item>
+        <item name="android:colorBackground">#0E1220</item>
+        <item name="android:windowBackground">#0E1220</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.Aurora.Video" parent="Theme.MeuPlayer.Aurora">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
 </resources>

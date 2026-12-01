@@ -304,7 +304,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             setPadding(dp(8), dp(10), dp(8), dp(2))
         }
         fun acao(icone: Int, nome: String, f: () -> Unit): Acao {
-            val i = ImageView(this).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto)) }
+            val i = ImageView(this).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) }
             val r = TextView(this).apply {
                 text = nome; textSize = 11.5f; gravity = Gravity.CENTER
                 setTextColor(cor(R.color.mp_texto2)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
@@ -772,7 +772,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private fun pinte(a: Acao, texto: String, icone: Int, ativa: Boolean, corAtiva: Int = R.color.mp_destaque) {
         a.rotulo.text = texto
         a.icone.setImageResource(icone)
-        a.icone.imageTintList = ColorStateList.valueOf(cor(if (ativa) corAtiva else R.color.mp_texto))
+        a.icone.imageTintList = ColorStateList.valueOf(cor(if (ativa) corAtiva else R.color.mp_icone))
         a.rotulo.setTextColor(cor(if (ativa) corAtiva else R.color.mp_texto2))
         (a.icone.parent as? View)?.background = Ui.fundo(
             if (ativa) (cor(corAtiva) and 0x00FFFFFF) or 0x2E000000 else cor(R.color.mp_superficie2), dp(21).toFloat())

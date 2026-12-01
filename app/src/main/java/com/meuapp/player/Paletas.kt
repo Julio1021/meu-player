@@ -93,7 +93,8 @@ object Temas {
         ) + listOf(
             Tema(App.TEMA_ESCURO, "Escuro", "Preto e azul", 0xFF0E1014.toInt(), 0xFF5AA2FF.toInt(), claro = false),
             Tema(App.TEMA_VERDE, "Floresta", "Verde-escuro e âmbar", 0xFF0E2A1F.toInt(), 0xFFF5B841.toInt(), claro = false),
-            Tema(App.TEMA_VIDRO, "Vidro", "Grafite e laranja", 0xFF1F1F23.toInt(), 0xFFFF9F0A.toInt(), claro = false)
+            Tema(App.TEMA_VIDRO, "Vidro", "Grafite e laranja", 0xFF1F1F23.toInt(), 0xFFFF9F0A.toInt(), claro = false),
+            Tema(App.TEMA_AURORA, "Aurora", "Azul-noite, roxo e dourado", 0xFF0C1020.toInt(), 0xFF5B7CFF.toInt(), fundo2 = 0xFF3D5EF0.toInt(), claro = false)
         )
     }
 

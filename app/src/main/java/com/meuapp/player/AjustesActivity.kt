@@ -96,8 +96,8 @@ class AjustesActivity : AppCompatActivity() {
         }
         if (icone != null) l.addView(ImageView(this).apply {
             setImageResource(icone)
-            imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_destaque))
-            background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(12).toFloat())
+            imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_icone))
+            background = Ui.fundo(cor(R.color.mp_icone_fundo), dp(12).toFloat())
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(14) })
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

@@ -24,4 +24,7 @@
     <!-- Ícone do app -->
     <color name="ic_fundo_inicio">#0B3D91</color>
     <color name="ic_fundo_fim">#2F80ED</color>
+    <!-- Ícones de ação (padrão: a cor de destaque do tema) -->
+    <color name="mp_icone">@color/mp_destaque</color>
+    <color name="mp_icone_fundo">@color/mp_destaque_suave</color>
 </resources>

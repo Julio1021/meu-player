@@ -628,7 +628,7 @@ class MainActivity : AppCompatActivity() {
     private fun mostrarCapitulo(r: Capitulo.Resultado, siteCap: Int, pedidoBase: JSONObject) {
         val den = resources.displayMetrics.density
         fun dp(v: Int) = (v * den).toInt()
-        val corFundo = if (App.vidro) Vidro.SOLIDO else Ui.cor(this, R.color.mp_fundo)
+        val corFundo = App.fundoSolido() ?: Ui.cor(this, R.color.mp_fundo)
         val corCartao = Ui.cor(this, R.color.mp_superficie)
         val corLinha = Ui.cor(this, R.color.mp_linha)
         val corTexto = Ui.cor(this, R.color.mp_texto)

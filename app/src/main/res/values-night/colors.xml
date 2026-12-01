@@ -20,4 +20,7 @@
     <color name="mp_miniatura">#232832</color>
     <color name="mp_card_inicio">#0B3D91</color>
     <color name="mp_card_fim">#2F80ED</color>
+    <!-- Ícones de ação (padrão: a cor de destaque do tema) -->
+    <color name="mp_icone">@color/mp_destaque</color>
+    <color name="mp_icone_fundo">@color/mp_destaque_suave</color>
 </resources>

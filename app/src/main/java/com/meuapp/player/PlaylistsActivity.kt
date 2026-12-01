@@ -181,6 +181,56 @@ class PlaylistsActivity : AppCompatActivity() {
         if (caps.isEmpty()) corpo.addView(Ui.texto(this, "Este curso não tem vídeos.", 14f, R.color.mp_texto2))
     }
 
+    /**
+     * Tema Aurora: o resumo do curso vira o cartão principal azul — número
+     * grande, barra de progresso e dois quadros de vidro (faltam / dias seguidos).
+     */
+    private fun heroiAurora(pct: Int, total: Long, visto: Long, dias: Int) {
+        val branco = 0xFFFFFFFF.toInt()
+        val suave = 0xC8FFFFFF.toInt()
+        fun txt(t: String, tam: Float, cor: Int, negrito: Boolean = false) = TextView(this).apply {
+            text = t; textSize = tam; setTextColor(cor); if (negrito) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val h = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = Ui.cartaoDestaque(this@PlaylistsActivity, 26f)
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            clipToOutline = true
+        }
+        h.addView(txt("Progresso do curso", 14f, suave))
+        h.addView(txt(if (total > 0) "$pct%" else "—", 40f, branco, true).apply { setPadding(0, dp(2), 0, 0) })
+        h.addView(txt(if (total > 0) "${Nomes.duracaoCurta(visto.toInt())} de ${Nomes.duracaoCurta(total.toInt())} assistidas" else "Abra os capítulos para medir o progresso",
+            13.5f, suave).apply { setPadding(0, 0, 0, dp(12)) })
+        h.addView(LinearProgressIndicator(this).apply {
+            max = 100; progress = pct.coerceIn(0, 100)
+            trackThickness = dp(6); trackCornerRadius = dp(3)
+            setIndicatorColor(branco); trackColor = 0x33FFFFFF
+        }, LinearLayout.LayoutParams(-1, -2))
+        val quadros = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(14), 0, 0) }
+        fun quadro(icone: Int, rotulo: String, valor: String, corIcone: Int) = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.fundo(0x1FFFFFFF, dp(18).toFloat(), dp(1), 0x2EFFFFFF)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            addView(ImageView(this@PlaylistsActivity).apply {
+                setImageResource(icone); imageTintList = ColorStateList.valueOf(branco)
+                background = Ui.fundo(corIcone, dp(16).toFloat()); setPadding(dp(7), dp(7), dp(7), dp(7))
+            }, LinearLayout.LayoutParams(dp(32), dp(32)))
+            addView(LinearLayout(this@PlaylistsActivity).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0)
+                addView(txt(rotulo, 12.5f, suave))
+                addView(txt(valor, 16.5f, branco, true))
+            })
+        }
+        quadros.addView(quadro(R.drawable.ms_timer, "Faltam", if (total > 0) Nomes.duracaoCurta((total - visto).toInt()) else "—", 0xCC4FB3A9.toInt()),
+            LinearLayout.LayoutParams(0, -2, 1f))
+        quadros.addView(quadro(R.drawable.ms_check, "Seguidos", if (dias == 1) "1 dia" else "$dias dias", 0xCCB0739E.toInt()),
+            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) })
+        h.addView(quadros, LinearLayout.LayoutParams(-1, -2))
+        corpo.addView(h, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+    }
+
     /** Ids dos vídeos que estão no celular (para "baixado" nos capítulos). */
     private fun videosBaixados(): Set<String> = Downloads.lista(this).mapNotNull { d ->
         if (d.status != Downloads.CONCLUIDO || d.uri == null) null
@@ -200,6 +250,7 @@ class PlaylistsActivity : AppCompatActivity() {
         }
         val pct = if (total > 0) (visto * 100 / total).toInt() else 0
         val dias = Progresso.diasSeguidos(this)
+        if (App.aurora) { heroiAurora(pct, total, visto, dias); return }
         val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun numero(valor: String, rotulo: String, destaque: Boolean = false) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

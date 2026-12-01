@@ -100,6 +100,9 @@ fun barraVermelha(v: androidx.media3.ui.PlayerView) {
 object Ui {
     fun cor(ctx: Context, id: Int): Int {
         App.corDoTema(id)?.let { return it }
+        // ícones: no tema que não define cor própria para eles, seguem o destaque do tema
+        if (id == R.color.mp_icone) return cor(ctx, R.color.mp_destaque)
+        if (id == R.color.mp_icone_fundo) return cor(ctx, R.color.mp_destaque_suave)
         return ContextCompat.getColor(ctx, id)
     }
     fun dp(ctx: Context, v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, ctx.resources.displayMetrics).toInt()
@@ -109,9 +112,15 @@ object Ui {
         if (borda > 0) setStroke(borda, corBorda)
     }
 
-    fun cartao(ctx: Context, raioDp: Float = 16f): GradientDrawable =
-        if (App.vidro) Vidro.cartao(dp(ctx, raioDp).toFloat(), dp(ctx, 1f))
-        else fundo(cor(ctx, R.color.mp_superficie), dp(ctx, raioDp).toFloat(), dp(ctx, 1f), cor(ctx, R.color.mp_linha))
+    fun cartao(ctx: Context, raioDp: Float = 16f): GradientDrawable = when {
+        App.vidro -> Vidro.cartao(dp(ctx, raioDp).toFloat(), dp(ctx, 1f))
+        App.aurora -> Aurora.cartao(dp(ctx, raioDp).toFloat(), dp(ctx, 1f))
+        else -> fundo(cor(ctx, R.color.mp_superficie), dp(ctx, raioDp).toFloat(), dp(ctx, 1f), cor(ctx, R.color.mp_linha))
+    }
+
+    /** Cartão principal da tela (no Aurora, azul-royal; nos outros, o cartão comum). */
+    fun cartaoDestaque(ctx: Context, raioDp: Float = 20f): GradientDrawable =
+        if (App.aurora) Aurora.cartaoDestaque(dp(ctx, raioDp).toFloat(), dp(ctx, 1f)) else cartao(ctx, raioDp)
 
     fun texto(ctx: Context, t: CharSequence, sp: Float, corId: Int, negrito: Boolean = false) = TextView(ctx).apply {
         text = t

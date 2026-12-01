@@ -330,4 +330,29 @@
     <style name="Theme.MeuPlayer.Eclipse.Video" parent="Theme.MeuPlayer.Eclipse">
         <item name="android:windowBackground">@android:color/black</item>
     </style>
+
+    <!-- Tema Eclipse claro: papel quente com brilhos de âmbar e turquesa, botões laranja-queimado -->
+    <style name="Theme.MeuPlayer.EclipseClaro" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#C2570C</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#0E8C80</item>
+        <item name="colorSecondaryContainer">#FCEBDA</item>
+        <item name="colorOnSecondaryContainer">#8A3D06</item>
+        <item name="colorSurface">#FFFDFA</item>
+        <item name="colorOnSurface">#211B15</item>
+        <item name="colorOnSurfaceVariant">#6E655C</item>
+        <item name="colorSurfaceContainer">#FFFDFA</item>
+        <item name="colorSurfaceContainerHigh">#FFFAF4</item>
+        <item name="colorSurfaceContainerHighest">#F4EDE3</item>
+        <item name="colorOutline">#E6D6C3</item>
+        <item name="colorOutlineVariant">#EFE4D6</item>
+        <item name="android:colorBackground">#FBF7F1</item>
+        <item name="android:windowBackground">#FBF7F1</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.EclipseClaro.Video" parent="Theme.MeuPlayer.EclipseClaro">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
 </resources>

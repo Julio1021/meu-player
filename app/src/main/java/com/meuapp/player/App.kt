@@ -39,7 +39,7 @@ class App : Application() {
                         if (!video) a.window.setBackgroundDrawable(Vidro.fundo(a))
                     }
                     TEMA_VERDE -> a.setTheme(if (player) R.style.Theme_MeuPlayer_Verde_Video else R.style.Theme_MeuPlayer_Verde)
-                    TEMA_AURORA, TEMA_ECLIPSE -> brilho?.let { b ->
+                    TEMA_AURORA, TEMA_ECLIPSE, TEMA_ECLIPSE_CLARO -> brilho?.let { b ->
                         a.setTheme(if (player) b.estiloVideo else b.estilo)
                         if (!video) a.window.setBackgroundDrawable(b.fundo(a))
                     }
@@ -80,13 +80,14 @@ class App : Application() {
         const val TEMA_NEBLINA = 11
         const val TEMA_AURORA = 12
         const val TEMA_ECLIPSE = 13
+        const val TEMA_ECLIPSE_CLARO = 14
 
         @Volatile var temaAtual = TEMA_SISTEMA
             private set
 
         val vidro get() = temaAtual == TEMA_VIDRO
         /** Tema com cenário próprio (Aurora, Eclipse), ou null. */
-        val brilho: Brilho? get() = when (temaAtual) { TEMA_AURORA -> Aurora; TEMA_ECLIPSE -> Eclipse; else -> null }
+        val brilho: Brilho? get() = when (temaAtual) { TEMA_AURORA -> Aurora; TEMA_ECLIPSE -> Eclipse; TEMA_ECLIPSE_CLARO -> EclipseClaro; else -> null }
 
         /** Fundo sólido para janelas por cima do site, nos temas de fundo transparente. */
         fun fundoSolido(): Int? = if (temaAtual == TEMA_VIDRO) Vidro.SOLIDO else brilho?.solido
@@ -95,7 +96,7 @@ class App : Application() {
         fun corDoTema(id: Int): Int? = when (temaAtual) {
             TEMA_VIDRO -> Vidro.cor(id)
             TEMA_VERDE -> Verde.cor(id)
-            TEMA_AURORA, TEMA_ECLIPSE -> brilho?.cor(id)
+            TEMA_AURORA, TEMA_ECLIPSE, TEMA_ECLIPSE_CLARO -> brilho?.cor(id)
             else -> Claros.paletas[temaAtual]?.cores?.get(id)
         }
 

@@ -210,7 +210,12 @@ class AjustesActivity : AppCompatActivity() {
         val lista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(20)) }
         lista.addView(Ui.texto(this, "Tema", 18f, R.color.mp_texto, true).apply { setPadding(dp(22), dp(4), dp(22), dp(8)) })
         val atual = App.tema(this)
+        var grupo = ""
         Temas.lista.forEach { t ->
+            // separa os temas claros dos escuros
+            val g = when { t.id == App.TEMA_SISTEMA -> ""; t.claro -> "Claros"; else -> "Escuros" }
+            if (g != grupo && g.isNotEmpty()) lista.addView(Ui.rotulo(this, g).apply { setPadding(dp(22), dp(14), dp(22), dp(4)) })
+            grupo = g
             val l = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL

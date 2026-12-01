@@ -37,6 +37,8 @@ class App : Application() {
                         if (!video) a.window.setBackgroundDrawable(Vidro.fundo(a))
                     }
                     TEMA_VERDE -> a.setTheme(if (player) R.style.Theme_MeuPlayer_Verde_Video else R.style.Theme_MeuPlayer_Verde)
+                    TEMA_MENTA -> a.setTheme(if (player) R.style.Theme_MeuPlayer_Menta_Video else R.style.Theme_MeuPlayer_Menta)
+                    TEMA_RUBI -> a.setTheme(if (player) R.style.Theme_MeuPlayer_Rubi_Video else R.style.Theme_MeuPlayer_Rubi)
                 }
             }
 
@@ -60,6 +62,8 @@ class App : Application() {
         const val TEMA_ESCURO = 2
         const val TEMA_VIDRO = 3
         const val TEMA_VERDE = 4
+        const val TEMA_MENTA = 5
+        const val TEMA_RUBI = 6
 
         @Volatile var temaAtual = TEMA_SISTEMA
             private set
@@ -70,6 +74,8 @@ class App : Application() {
         fun corDoTema(id: Int): Int? = when (temaAtual) {
             TEMA_VIDRO -> Vidro.cor(id)
             TEMA_VERDE -> Verde.cor(id)
+            TEMA_MENTA -> Menta.cor(id)
+            TEMA_RUBI -> Rubi.cor(id)
             else -> null
         }
 
@@ -84,7 +90,7 @@ class App : Application() {
         fun aplicarTema(ctx: Context) {
             AppCompatDelegate.setDefaultNightMode(
                 when (tema(ctx)) {
-                    TEMA_CLARO -> AppCompatDelegate.MODE_NIGHT_NO
+                    TEMA_CLARO, TEMA_MENTA, TEMA_RUBI -> AppCompatDelegate.MODE_NIGHT_NO
                     TEMA_ESCURO, TEMA_VIDRO, TEMA_VERDE -> AppCompatDelegate.MODE_NIGHT_YES
                     else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
                 }

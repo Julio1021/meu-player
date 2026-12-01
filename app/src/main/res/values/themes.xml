@@ -89,4 +89,58 @@
     <style name="Theme.MeuPlayer.Verde.Video" parent="Theme.MeuPlayer.Verde">
         <item name="android:windowBackground">@android:color/black</item>
     </style>
+
+    <!-- Tema Menta (claro): verde-sálvia com destaque esmeralda -->
+    <style name="Theme.MeuPlayer.Menta" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#1C8457</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#1C8457</item>
+        <item name="colorSecondaryContainer">#D8E9DF</item>
+        <item name="colorOnSecondaryContainer">#1C8457</item>
+        <item name="colorSurface">#F2F8F4</item>
+        <item name="colorOnSurface">#12281C</item>
+        <item name="colorOnSurfaceVariant">#4D6A5A</item>
+        <item name="colorSurfaceContainer">#F2F8F4</item>
+        <item name="colorSurfaceContainerHigh">#F2F8F4</item>
+        <item name="colorSurfaceContainerHighest">#D2E4D9</item>
+        <item name="colorOutline">#9DBFAB</item>
+        <item name="colorOutlineVariant">#C6DDCF</item>
+        <item name="android:colorBackground">#E6F1EA</item>
+        <item name="android:windowBackground">#E6F1EA</item>
+        <item name="android:statusBarColor">#E6F1EA</item>
+        <item name="android:navigationBarColor">#E6F1EA</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.Menta.Video" parent="Theme.MeuPlayer.Menta">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+
+    <!-- Tema Rubi (claro): areia quente com vermelho-rubi e coral -->
+    <style name="Theme.MeuPlayer.Rubi" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#C3283A</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#C3283A</item>
+        <item name="colorSecondaryContainer">#EEDFD6</item>
+        <item name="colorOnSecondaryContainer">#C3283A</item>
+        <item name="colorSurface">#FBF5F1</item>
+        <item name="colorOnSurface">#2B1614</item>
+        <item name="colorOnSurfaceVariant">#7B5850</item>
+        <item name="colorSurfaceContainer">#FBF5F1</item>
+        <item name="colorSurfaceContainerHigh">#FBF5F1</item>
+        <item name="colorSurfaceContainerHighest">#EBDCD2</item>
+        <item name="colorOutline">#D2B3A5</item>
+        <item name="colorOutlineVariant">#E3CFC3</item>
+        <item name="android:colorBackground">#F5ECE6</item>
+        <item name="android:windowBackground">#F5ECE6</item>
+        <item name="android:statusBarColor">#F5ECE6</item>
+        <item name="android:navigationBarColor">#F5ECE6</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.Rubi.Video" parent="Theme.MeuPlayer.Rubi">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
 </resources>

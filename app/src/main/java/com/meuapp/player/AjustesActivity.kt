@@ -148,32 +148,16 @@ class AjustesActivity : AppCompatActivity() {
 
         // Aparência
         val aparencia = secao("Aparência")
-        linha(aparencia, R.drawable.ms_ajustes, "Tema", "Toque para ver o app com o tema na hora")
-        aparencia.addView(seletorDeTemas(), LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), 0, dp(12), dp(14)) })
-
-        // ícone do app na tela inicial
+        val temaAtual = Temas.lista.firstOrNull { it.id == App.tema(this) } ?: Temas.lista.first()
+        linha(aparencia, R.drawable.ms_ajustes, "Tema", temaAtual.nome + "  ·  " + temaAtual.desc,
+            Temas.amostra(this, temaAtual, 26)) { escolherTema() }
         divisor(aparencia)
-        linha(aparencia, R.drawable.ms_coruja, "Ícone do app", "A tela inicial do celular pode levar alguns segundos para mudar")
-        val icones = MaterialButtonToggleGroup(this).apply { isSingleSelection = true; isSelectionRequired = true }
-        val idIcone = HashMap<Int, String>()
-        listOf(IconeApp.ROXO to ("Roxa" to R.mipmap.ic_coruja_roxa), IconeApp.DOURADO to ("Dourada" to R.mipmap.ic_coruja_dourada)).forEach { (n, par) ->
-            val b = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                id = View.generateViewId(); text = par.first; isAllCaps = false
-                setIconResource(par.second); iconTint = null; iconSize = dp(28)
-            }
-            idIcone[b.id] = n
-            icones.addView(b, LinearLayout.LayoutParams(0, dp(56), 1f))
-            if (IconeApp.atual(this) == n) icones.check(b.id)
-        }
-        icones.addOnButtonCheckedListener { _, idB, marcado ->
-            if (marcado) idIcone[idB]?.let { n ->
-                if (n != IconeApp.atual(this)) {
-                    IconeApp.definir(this, n)
-                    Ui.aviso(this, "Ícone trocado para a coruja ${if (n == IconeApp.ROXO) "roxa" else "dourada"}")
-                }
-            }
-        }
-        aparencia.addView(icones, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(14)) })
+        val roxo = IconeApp.atual(this) == IconeApp.ROXO
+        linha(aparencia, R.drawable.ms_coruja, "Ícone do app", if (roxo) "Coruja roxa" else "Coruja dourada",
+            FrameLayout(this).apply {
+                addView(ImageView(this@AjustesActivity).apply { setImageResource(if (roxo) R.mipmap.ic_coruja_roxa else R.mipmap.ic_coruja_dourada) },
+                    FrameLayout.LayoutParams(dp(30), dp(30)))
+            }) { escolherIcone() }
 
         // Ferramentas
         val ferr = secao("Ferramentas")
@@ -220,71 +204,74 @@ class AjustesActivity : AppCompatActivity() {
 
     private fun tamanho(b: Long) = HlsCliente.tamanhoTexto(b).ifEmpty { "0 MB" }
 
-    /**
-     * Temas em cartões com uma miniatura de cada um (fundo, cartão e cor de
-     * destaque); o escolhido fica marcado. Três por linha.
-     */
-    private fun seletorDeTemas(): View {
-        class Opcao(val tema: Int, val nome: String, val desc: String, val fundo: Int, val cartao: Int, val destaque: Int, val texto: Int, val fundo2: Int? = null)
-        val opcoes = listOf(
-            Opcao(App.TEMA_SISTEMA, "Sistema", "Segue o celular", 0xFFE9E6F4.toInt(), 0xFFF4F1FB.toInt(), 0xFF5A48D8.toInt(), 0xFF1D1933.toInt(), fundo2 = 0xFF0E1014.toInt()),
-            Opcao(App.TEMA_CLARO, "Lavanda", "Claro e suave", 0xFFE9E6F4.toInt(), 0xFFF4F1FB.toInt(), 0xFF5A48D8.toInt(), 0xFF1D1933.toInt()),
-            Opcao(App.TEMA_ESCURO, "Escuro", "Preto e azul", 0xFF0E1014.toInt(), 0xFF171A20.toInt(), 0xFF5AA2FF.toInt(), 0xFFF1F3F7.toInt()),
-            Opcao(App.TEMA_VIDRO, "Vidro", "Grafite e laranja", 0xFF1F1F23.toInt(), 0x33FFFFFF, 0xFFFF9F0A.toInt(), 0xFFF5F5F7.toInt()),
-            Opcao(App.TEMA_VERDE, "Verde", "Floresta e âmbar", 0xFF0E2A1F.toInt(), 0xFF1F4A38.toInt(), 0xFFF5B841.toInt(), 0xFFEEF6F0.toInt())
-        )
+    /** Folha com os temas: amostra, nome, descrição e o escolhido marcado. */
+    private fun escolherTema() {
+        val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val lista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(20)) }
+        lista.addView(Ui.texto(this, "Tema", 18f, R.color.mp_texto, true).apply { setPadding(dp(22), dp(4), dp(22), dp(8)) })
         val atual = App.tema(this)
-        val grade = android.widget.GridLayout(this).apply { columnCount = 3 }
-        val larg = (resources.displayMetrics.widthPixels - dp(24) - dp(24)) / 3
-        opcoes.forEach { o ->
-            val escolhido = o.tema == atual
-            val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(6), dp(6), dp(6), dp(8))
-                background = Ui.fundo(if (escolhido) cor(R.color.mp_destaque_suave) else 0, dp(16).toFloat(),
-                    if (escolhido) dp(2) else dp(1), cor(if (escolhido) R.color.mp_destaque else R.color.mp_linha))
+        Temas.lista.forEach { t ->
+            val l = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(22), dp(10), dp(18), dp(10))
+                background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
                 isClickable = true
-                contentDescription = "Tema ${o.nome}" + if (escolhido) ", escolhido" else ""
+                contentDescription = "Tema ${t.nome}"
                 setOnClickListener {
-                    if (o.tema != App.tema(this@AjustesActivity)) {
-                        App.definirTema(this@AjustesActivity, o.tema)
-                        // temas que usam o mesmo modo escuro não refazem a tela sozinhos
-                        post { if (!isFinishing && !isDestroyed && !isChangingConfigurations) recreate() }
+                    folha.dismiss()
+                    if (t.id != App.tema(this@AjustesActivity)) {
+                        App.definirTema(this@AjustesActivity, t.id)
+                        // temas no mesmo modo (claro/escuro) não refazem a tela sozinhos
+                        window.decorView.post { if (!isFinishing && !isDestroyed && !isChangingConfigurations) recreate() }
                     }
                 }
             }
-            Ui.afundar(tile)
-            // miniatura: fundo, um "cartão" e a cor de destaque
-            val mini = FrameLayout(this).apply {
-                background = if (o.fundo2 != null) android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(o.fundo, o.fundo, o.fundo2, o.fundo2))
-                    .apply { cornerRadius = dp(11).toFloat() }
-                else Ui.fundo(o.fundo, dp(11).toFloat())
-                clipToOutline = true
-            }
-            val cartaoMini = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = Ui.fundo(o.cartao, dp(7).toFloat())
-                setPadding(dp(6), dp(6), dp(6), dp(6))
-                addView(View(this@AjustesActivity).apply { background = Ui.fundo(o.texto, dp(2).toFloat()); alpha = 0.85f },
-                    LinearLayout.LayoutParams(-1, dp(4)))
-                addView(View(this@AjustesActivity).apply { background = Ui.fundo(o.texto, dp(2).toFloat()); alpha = 0.45f },
-                    LinearLayout.LayoutParams(dp(28), dp(4)).apply { topMargin = dp(4) })
-                addView(View(this@AjustesActivity).apply { background = Ui.fundo(o.destaque, dp(5).toFloat()) },
-                    LinearLayout.LayoutParams(-1, dp(10)).apply { topMargin = dp(7) })
-            }
-            mini.addView(cartaoMini, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.CENTER).apply { setMargins(dp(8), 0, dp(8), 0) })
-            if (escolhido) mini.addView(android.widget.ImageView(this).apply {
-                setImageResource(R.drawable.ms_check_circulo)
-                imageTintList = android.content.res.ColorStateList.valueOf(o.destaque)
-            }, FrameLayout.LayoutParams(dp(18), dp(18), android.view.Gravity.TOP or android.view.Gravity.END).apply { setMargins(0, dp(5), dp(5), 0) })
-            tile.addView(mini, LinearLayout.LayoutParams(-1, dp(68)))
-            tile.addView(Ui.texto(this, o.nome, 13.5f, R.color.mp_texto, true).apply { setPadding(dp(2), dp(7), 0, 0) })
-            tile.addView(Ui.texto(this, o.desc, 11.5f, R.color.mp_texto2).apply { setPadding(dp(2), dp(1), 0, 0); maxLines = 1 })
-            grade.addView(tile, android.widget.GridLayout.LayoutParams().apply {
-                width = larg; height = -2
-                setMargins(dp(4), dp(4), dp(4), dp(4))
-            })
+            l.addView(Temas.amostra(this, t, 34))
+            val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(8), 0) }
+            tx.addView(Ui.texto(this, t.nome, 15f, R.color.mp_texto, t.id == atual))
+            tx.addView(Ui.texto(this, t.desc, 12.5f, R.color.mp_texto2))
+            l.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
+            if (t.id == atual) l.addView(ImageView(this).apply {
+                setImageResource(R.drawable.ms_check); imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_destaque))
+            }, LinearLayout.LayoutParams(dp(22), dp(22)))
+            lista.addView(l)
         }
-        return grade
+        folha.setContentView(ScrollView(this).apply { addView(lista) })
+        folha.show()
+    }
+
+    private fun escolherIcone() {
+        val opcoes = listOf(IconeApp.ROXO to ("Coruja roxa" to R.mipmap.ic_coruja_roxa), IconeApp.DOURADO to ("Coruja dourada" to R.mipmap.ic_coruja_dourada))
+        val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val lista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(20)) }
+        lista.addView(Ui.texto(this, "Ícone do app", 18f, R.color.mp_texto, true).apply { setPadding(dp(22), dp(4), dp(22), dp(2)) })
+        lista.addView(Ui.texto(this, "A tela inicial do celular pode levar alguns segundos para mudar.", 12.5f, R.color.mp_texto2).apply { setPadding(dp(22), 0, dp(22), dp(8)) })
+        val atual = IconeApp.atual(this)
+        opcoes.forEach { (n, par) ->
+            val l = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(22), dp(10), dp(18), dp(10))
+                background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+                isClickable = true
+                setOnClickListener {
+                    folha.dismiss()
+                    if (n != IconeApp.atual(this@AjustesActivity)) {
+                        IconeApp.definir(this@AjustesActivity, n)
+                        Ui.aviso(this@AjustesActivity, "Ícone trocado: ${par.first.lowercase()}")
+                        window.decorView.post { if (!isFinishing && !isDestroyed) recreate() }
+                    }
+                }
+            }
+            l.addView(ImageView(this).apply { setImageResource(par.second) }, LinearLayout.LayoutParams(dp(40), dp(40)))
+            l.addView(Ui.texto(this, par.first, 15f, R.color.mp_texto, n == atual).apply { setPadding(dp(14), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (n == atual) l.addView(ImageView(this).apply {
+                setImageResource(R.drawable.ms_check); imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_destaque))
+            }, LinearLayout.LayoutParams(dp(22), dp(22)))
+            lista.addView(l)
+        }
+        folha.setContentView(lista)
+        folha.show()
     }
 }

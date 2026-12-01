@@ -153,7 +153,7 @@ class AjustesActivity : AppCompatActivity() {
             Temas.amostra(this, temaAtual, 26)) { escolherTema() }
         divisor(aparencia)
         val roxo = IconeApp.atual(this) == IconeApp.ROXO
-        linha(aparencia, R.drawable.ms_coruja, "Ícone do app", if (roxo) "Coruja roxa" else "Coruja dourada",
+        linha(aparencia, R.drawable.ms_coruja, "Ícone do app", (if (roxo) "Coruja roxa" else "Coruja dourada") + if (IconeApp.pendente(this) != null) "  ·  muda ao sair do app" else "",
             FrameLayout(this).apply {
                 addView(ImageView(this@AjustesActivity).apply { setImageResource(if (roxo) R.mipmap.ic_coruja_roxa else R.mipmap.ic_coruja_dourada) },
                     FrameLayout.LayoutParams(dp(30), dp(30)))
@@ -251,7 +251,7 @@ class AjustesActivity : AppCompatActivity() {
         val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
         val lista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(20)) }
         lista.addView(Ui.texto(this, "Ícone do app", 18f, R.color.mp_texto, true).apply { setPadding(dp(22), dp(4), dp(22), dp(2)) })
-        lista.addView(Ui.texto(this, "A tela inicial do celular pode levar alguns segundos para mudar.", 12.5f, R.color.mp_texto2).apply { setPadding(dp(22), 0, dp(22), dp(8)) })
+        lista.addView(Ui.texto(this, "O ícone muda quando você sair do app. Se ele sumir da tela inicial, arraste de novo a partir da gaveta de apps.", 12.5f, R.color.mp_texto2).apply { setPadding(dp(22), 0, dp(22), dp(8)) })
         val atual = IconeApp.atual(this)
         opcoes.forEach { (n, par) ->
             val l = LinearLayout(this).apply {
@@ -264,7 +264,7 @@ class AjustesActivity : AppCompatActivity() {
                     folha.dismiss()
                     if (n != IconeApp.atual(this@AjustesActivity)) {
                         IconeApp.definir(this@AjustesActivity, n)
-                        Ui.aviso(this@AjustesActivity, "Ícone trocado: ${par.first.lowercase()}")
+                        Ui.aviso(this@AjustesActivity, "Pronto: a ${par.first.lowercase()} aparece quando você sair do app")
                         window.decorView.post { if (!isFinishing && !isDestroyed) recreate() }
                     }
                 }

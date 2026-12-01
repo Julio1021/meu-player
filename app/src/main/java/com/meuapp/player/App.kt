@@ -23,8 +23,10 @@ class App : Application() {
             }
             padrao?.uncaughtException(t, e)
         }
+        IconeApp.curar(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private val temaDe = WeakHashMap<Activity, Int>()
+            private var visiveis = 0
 
             private fun vestir(a: Activity) {
                 if (temaDe.containsKey(a)) return
@@ -52,9 +54,13 @@ class App : Application() {
                 if (temaDe[a] != null && temaDe[a] != temaAtual) a.recreate()
             }
             override fun onActivityDestroyed(a: Activity) { temaDe.remove(a) }
-            override fun onActivityStarted(a: Activity) {}
+            override fun onActivityStarted(a: Activity) { visiveis++ }
             override fun onActivityPaused(a: Activity) {}
-            override fun onActivityStopped(a: Activity) {}
+            override fun onActivityStopped(a: Activity) {
+                visiveis = (visiveis - 1).coerceAtLeast(0)
+                // troca de ícone só com o app fora da tela (girar a tela não conta)
+                if (visiveis == 0 && !a.isChangingConfigurations) IconeApp.aplicarPendente(this@App)
+            }
             override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
         })
     }

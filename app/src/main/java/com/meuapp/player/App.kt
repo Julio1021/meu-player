@@ -37,8 +37,7 @@ class App : Application() {
                         if (!video) a.window.setBackgroundDrawable(Vidro.fundo(a))
                     }
                     TEMA_VERDE -> a.setTheme(if (player) R.style.Theme_MeuPlayer_Verde_Video else R.style.Theme_MeuPlayer_Verde)
-                    TEMA_MENTA -> a.setTheme(if (player) R.style.Theme_MeuPlayer_Menta_Video else R.style.Theme_MeuPlayer_Menta)
-                    TEMA_RUBI -> a.setTheme(if (player) R.style.Theme_MeuPlayer_Rubi_Video else R.style.Theme_MeuPlayer_Rubi)
+                    else -> Claros.estilo(temaAtual, player)?.let { a.setTheme(it) }
                 }
             }
 
@@ -64,6 +63,11 @@ class App : Application() {
         const val TEMA_VERDE = 4
         const val TEMA_MENTA = 5
         const val TEMA_RUBI = 6
+        const val TEMA_OCEANO = 7
+        const val TEMA_PESSEGO = 8
+        const val TEMA_AMEIXA = 9
+        const val TEMA_CAFE = 10
+        const val TEMA_NEBLINA = 11
 
         @Volatile var temaAtual = TEMA_SISTEMA
             private set
@@ -74,9 +78,7 @@ class App : Application() {
         fun corDoTema(id: Int): Int? = when (temaAtual) {
             TEMA_VIDRO -> Vidro.cor(id)
             TEMA_VERDE -> Verde.cor(id)
-            TEMA_MENTA -> Menta.cor(id)
-            TEMA_RUBI -> Rubi.cor(id)
-            else -> null
+            else -> Claros.paletas[temaAtual]?.cores?.get(id)
         }
 
         fun tema(ctx: Context) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).getInt("tema", TEMA_SISTEMA)
@@ -90,9 +92,10 @@ class App : Application() {
         fun aplicarTema(ctx: Context) {
             AppCompatDelegate.setDefaultNightMode(
                 when (tema(ctx)) {
-                    TEMA_CLARO, TEMA_MENTA, TEMA_RUBI -> AppCompatDelegate.MODE_NIGHT_NO
+                    TEMA_SISTEMA -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
                     TEMA_ESCURO, TEMA_VIDRO, TEMA_VERDE -> AppCompatDelegate.MODE_NIGHT_YES
-                    else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+                    // Lavanda e os demais temas claros
+                    else -> AppCompatDelegate.MODE_NIGHT_NO
                 }
             )
         }

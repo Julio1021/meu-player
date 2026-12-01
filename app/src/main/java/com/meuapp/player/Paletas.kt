@@ -81,15 +81,15 @@ object Temas {
     val lista: List<Tema> by lazy {
         listOf(
             Tema(App.TEMA_SISTEMA, "Sistema", "Lavanda ou Escuro, como o celular", 0xFFEBE9FA.toInt(), 0xFF5A48D8.toInt(), fundo2 = 0xFF0E1014.toInt()),
-            Tema(App.TEMA_CLARO, "Lavanda", "Lilás e índigo", 0xFFEBE9FA.toInt(), 0xFF5A48D8.toInt())
+            Tema(App.TEMA_CLARO, "Lavanda", "Índigo e lilás", 0xFFEBE9FA.toInt(), 0xFF5A48D8.toInt())
         ) + listOf(
-            Tema(App.TEMA_MENTA, "Menta", "Verde-sálvia e esmeralda", 0xFFE4F0EB.toInt(), 0xFF1C8457.toInt()),
-            Tema(App.TEMA_RUBI, "Rubi", "Areia, vermelho e coral", 0xFFF8E5E7.toInt(), 0xFFC3283A.toInt()),
-            Tema(App.TEMA_OCEANO, "Oceano", "Azul-água e petróleo", 0xFFE2EEF3.toInt(), 0xFF0B6E99.toInt()),
-            Tema(App.TEMA_PESSEGO, "Pêssego", "Pêssego e terracota", 0xFFF9EBE6.toInt(), 0xFFC9572C.toInt()),
-            Tema(App.TEMA_AMEIXA, "Ameixa", "Rosado e ameixa", 0xFFF1E7EE.toInt(), 0xFF8A3672.toInt()),
-            Tema(App.TEMA_CAFE, "Café", "Creme e café", 0xFFF0EBE5.toInt(), 0xFF86562A.toInt()),
-            Tema(App.TEMA_NEBLINA, "Neblina", "Cinza-claro e azul", 0xFFE6EBFC.toInt(), 0xFF2F5BEA.toInt())
+            Tema(App.TEMA_MENTA, "Menta", "Esmeralda e verde-água", 0xFFE4F0EB.toInt(), 0xFF1C8457.toInt()),
+            Tema(App.TEMA_RUBI, "Rubi", "Vermelho-rubi e coral", 0xFFF8E5E7.toInt(), 0xFFC3283A.toInt()),
+            Tema(App.TEMA_OCEANO, "Oceano", "Azul-petróleo e turquesa", 0xFFE2EEF3.toInt(), 0xFF0B6E99.toInt()),
+            Tema(App.TEMA_PESSEGO, "Pêssego", "Terracota e mel", 0xFFF9EBE6.toInt(), 0xFFC9572C.toInt()),
+            Tema(App.TEMA_AMEIXA, "Ameixa", "Ameixa e rosa", 0xFFF1E7EE.toInt(), 0xFF8A3672.toInt()),
+            Tema(App.TEMA_CAFE, "Café", "Café e caramelo", 0xFFF0EBE5.toInt(), 0xFF86562A.toInt()),
+            Tema(App.TEMA_NEBLINA, "Neblina", "Azul vivo e cinza", 0xFFE6EBFC.toInt(), 0xFF2F5BEA.toInt())
         ) + listOf(
             Tema(App.TEMA_ESCURO, "Escuro", "Preto e azul", 0xFF0E1014.toInt(), 0xFF5AA2FF.toInt(), claro = false),
             Tema(App.TEMA_VERDE, "Floresta", "Verde-escuro e âmbar", 0xFF0E2A1F.toInt(), 0xFFF5B841.toInt(), claro = false),

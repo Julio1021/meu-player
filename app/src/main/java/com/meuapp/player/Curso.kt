@@ -373,7 +373,8 @@ object CursoApi {
     }
 
     /** Duração (s) lida do cabeçalho do .mp4: começo do arquivo e, se preciso, o fim. */
-    private fun duracaoDoArquivo(url: String): Int = runCatching {
+    private fun duracaoDoArquivo(ctx: Context, link: String): Int = runCatching {
+        val url = if (link.contains("/materiais/sign/")) enderecoFinal(ctx, link) else link
         val (ini, total) = faixa(url, 0, 64 * 1024 - 1)
         duracaoMvhd(ini).takeIf { it > 0 }
             ?: if (total > 64 * 1024) duracaoMvhd(faixa(url, (total - 1024 * 1024).coerceAtLeast(0), total - 1).first) else 0
@@ -382,7 +383,11 @@ object CursoApi {
     /** Aplica as durações já descobertas (sem internet). */
     private fun duracoesSalvas(ctx: Context, slug: String, videos: List<VideoAula>): List<VideoAula> {
         val salvas = runCatching { JSONObject(ler(File(pasta(ctx, slug), "duracoes.json")) ?: "{}") }.getOrElse { JSONObject() }
-        return videos.map { v -> if (v.duracao == 0 && salvas.optInt(v.id) > 0) v.copy(duracao = salvas.optInt(v.id)) else v }
+        return videos.map { v ->
+            if (v.duracao > 0) return@map v
+            val d = salvas.optInt(v.id).takeIf { it > 0 } ?: (Progresso.de(ctx, v.id).duracao / 1000).toInt()
+            if (d > 0) v.copy(duracao = d) else v
+        }
     }
 
     /**
@@ -403,7 +408,7 @@ object CursoApi {
         if (faltam.isNotEmpty()) {
             val pool = Executors.newFixedThreadPool(6)
             try {
-                val lidas = pool.invokeAll(faltam.map { v -> Callable { v.id to duracaoDoArquivo(v.economica ?: v.url) } }, 60, TimeUnit.SECONDS)
+                val lidas = pool.invokeAll(faltam.map { v -> Callable { v.id to duracaoDoArquivo(ctx, (v.economica?.takeIf(::ehMp4)) ?: v.url) } }, 60, TimeUnit.SECONDS)
                     .mapNotNull { runCatching { it.get() }.getOrNull() }
                 synchronized(this) {
                     val atual = runCatching { JSONObject(ler(f) ?: "{}") }.getOrElse { JSONObject() }
@@ -427,12 +432,13 @@ object CursoApi {
      * Endereço válido de um vídeo do Concursos: se o link venceu, busca a aula de novo
      * e usa o link novo do mesmo vídeo, na mesma qualidade.
      */
-    fun urlFresca(ctx: Context, url: String): String {
+    fun urlFresca(ctx: Context, url: String): String = renovarLink(ctx, PlaylistAtual.slug, PlaylistAtual.chapterId, url)
+
+    /** Link válido de um vídeo do Concursos da aula [aula] (busca a aula de novo se o link venceu). */
+    fun renovarLink(ctx: Context, slug: String, aula: String, url: String): String {
         if (!url.contains("cdn.estrategiaconcursos.com.br") || !venceu(url)) return url
         val chave = url.substringBefore('?')
         renovados[chave]?.takeIf { !venceu(it) }?.let { return it }
-        val slug = PlaylistAtual.slug
-        val aula = PlaylistAtual.chapterId
         if (!ehConcursos(slug) || aula.isBlank()) return url
         val txt = baixarAulaEc(ctx, aula)
         gravar(File(File(pasta(ctx, slug), "itens2"), "$aula.json"), txt)
@@ -443,12 +449,20 @@ object CursoApi {
 
     // ------------------------------------------------------------ vídeos
 
+    /** "hh:mm:ss", "mm:ss" ou segundos, aceitando fração ("00:07:42.63" = 462 s). */
     private fun hms(s: String?): Int {
-        val p = (s ?: "").split(':').mapNotNull { it.trim().toIntOrNull() }
-        return when (p.size) { 3 -> p[0] * 3600 + p[1] * 60 + p[2]; 2 -> p[0] * 60 + p[1]; 1 -> p[0]; else -> 0 }
+        val p = (s ?: "").trim().split(':').map { it.trim().replace(',', '.').toDoubleOrNull() }
+        if (p.isEmpty() || p.any { it == null }) return 0
+        val v = p.map { it!! }
+        return when (v.size) {
+            3 -> (v[0] * 3600 + v[1] * 60 + v[2]).toInt()
+            2 -> (v[0] * 60 + v[1]).toInt()
+            1 -> v[0].toInt()
+            else -> 0
+        }
     }
 
-    private fun ehMp4(u: String?) = u != null && u.startsWith("http") && u.substringBefore('?').lowercase().endsWith(".mp4")
+    fun ehMp4(u: String?) = u != null && u.startsWith("http") && u.substringBefore('?').lowercase().endsWith(".mp4")
 
     private fun ehHls(u: String?) = u != null && u.startsWith("http") && u.substringBefore('?').lowercase().endsWith(".m3u8")
 
@@ -732,7 +746,7 @@ object CursoApi {
                         (if (txt == null) "sem resposta" else "${txt.length / 1024} KB · ${sec?.second?.size ?: 0} vídeos · ${if (ec) descreverEc(txt) else descrever(txt)}")
                     sec?.let { (t, v) ->
                         if (ec) Secao(itemId, "Vídeos", duracoesSalvas(ctx, slug, v))
-                        else Secao(itemId, tituloIndice.ifBlank { t }, v)
+                        else Secao(itemId, tituloIndice.ifBlank { t }, duracoesSalvas(ctx, slug, v))
                     }
                 }
             }, 120, TimeUnit.SECONDS).map { runCatching { it.get() }.getOrNull() }
@@ -802,10 +816,12 @@ object CursoApi {
 
     /** Arquivo baixado deste vídeo (se houver), para tocar sem internet. */
     fun arquivoLocal(ctx: Context, video: VideoAula): String? {
-        val chave = video.url.substringBefore('?')
+        val chaves = listOfNotNull(video.url, video.economica).map { it.substringBefore('?') }.toSet()
         return Downloads.lista(ctx).firstOrNull { d ->
             d.status == Downloads.CONCLUIDO && d.uri != null &&
-                runCatching { JSONObject(d.pedido ?: "{}").optString("src").substringBefore('?') == chave }.getOrDefault(false)
+                runCatching { JSONObject(d.pedido ?: "{}").let { p ->
+                    p.optString("video_id") == video.id || p.optString("src").substringBefore('?') in chaves
+                } }.getOrDefault(false)
         }?.uri
     }
 }

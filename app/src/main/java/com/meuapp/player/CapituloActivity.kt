@@ -30,6 +30,9 @@ class CapituloActivity : AppCompatActivity() {
     /** Seções abertas/fechadas pelo usuário (vale enquanto a tela estiver aberta). */
     private val abertas = HashMap<String, Boolean>()
     private var rolouParaAtual = false
+    /** Situação dos downloads dos vídeos (lida uma vez por montagem da tela). */
+    private var dl: Map<String, BaixarCapitulo.Estado> = emptyMap()
+    private val atualizador = Runnable { if (!isDestroyed && secoes != null) montar() }
     private lateinit var rolagem: ScrollView
 
     private fun dp(v: Int) = Ui.dp(this, v.toFloat())
@@ -53,7 +56,12 @@ class CapituloActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (secoes != null) montar() // atualiza concluídas e posições
+        if (secoes != null) montar() // atualiza concluídas, posições e downloads
+    }
+
+    override fun onPause() {
+        super.onPause()
+        corpo.removeCallbacks(atualizador)
     }
 
     private fun carregar(atualizar: Boolean) {
@@ -88,6 +96,7 @@ class CapituloActivity : AppCompatActivity() {
     }
 
     private fun montar() {
+        corpo.removeCallbacks(atualizador)
         corpo.removeAllViews()
         progressoTxt = null; progressoBarra = null
 
@@ -198,6 +207,7 @@ class CapituloActivity : AppCompatActivity() {
         val vAlvo = videos.firstOrNull { it.id == alvo }
         val secAlvo = s.firstOrNull { sec -> sec.videos.any { it.id == alvo } }
         val ultimo = Progresso.ultimo(this, slug)?.takeIf { it.first == capId }?.second
+        dl = BaixarCapitulo.estados(this, videos)
 
         // anel de progresso + nome
         val heroi = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(14)) }
@@ -273,6 +283,9 @@ class CapituloActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
         else corpo.addView(View(this), LinearLayout.LayoutParams(1, dp(8)))
 
+        // baixar o capítulo inteiro
+        if (c != null) montarBaixar(c, s, videos)
+
         // seções: recolhíveis, com contador; concluídas começam fechadas
         var cabecalhoAlvo: View? = null
         s.forEach { sec ->
@@ -336,6 +349,148 @@ class CapituloActivity : AppCompatActivity() {
             rolouParaAtual = true
             cabecalhoAlvo?.let { v -> rolagem.post { if (v.top > rolagem.height * 0.6) rolagem.smoothScrollTo(0, (v.top - dp(12)).coerceAtLeast(0)) } }
         }
+    }
+
+    // ------------------------------------------------------------ baixar o capítulo
+
+    private fun tamanhoTexto(b: Long): String = when {
+        b >= 1_000_000_000L -> "%.1f GB".format(b / 1_000_000_000.0).replace('.', ',')
+        b >= 1_000_000L -> "${b / 1_000_000} MB"
+        else -> "${(b / 1000).coerceAtLeast(1)} KB"
+    }
+
+    private fun prefs() = getSharedPreferences("player", MODE_PRIVATE)
+
+    private fun montarBaixar(c: CapituloCurso, s: List<Secao>, videos: List<VideoAula>) {
+        val est = dl.values
+        val baixados = est.count { it.situacao == BaixarCapitulo.Situacao.BAIXADO }
+        val fila = est.count { it.situacao == BaixarCapitulo.Situacao.NA_FILA || it.situacao == BaixarCapitulo.Situacao.BAIXANDO }
+        val falhas = est.count { it.situacao == BaixarCapitulo.Situacao.FALHOU }
+        val total = videos.size
+        val caixa = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cartao(this@CapituloActivity, 18f)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            isClickable = true
+            foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+        }
+        val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val tudo = baixados == total
+        linha.addView(ImageView(this).apply {
+            setImageResource(if (tudo) R.drawable.ms_check_circulo else R.drawable.ms_baixar)
+            imageTintList = ColorStateList.valueOf(cor(if (tudo) R.color.mp_ok else if (falhas > 0 && fila == 0) R.color.mp_alerta else R.color.mp_destaque))
+        }, LinearLayout.LayoutParams(dp(24), dp(24)))
+        val textos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
+        val (titulo, detalhe) = when {
+            fila > 0 -> "Baixando o capítulo" to "$baixados de $total no celular  ·  $fila na fila" + (if (falhas > 0) "  ·  $falhas falharam" else "")
+            tudo -> "Capítulo baixado" to "Os $total vídeos tocam do celular, sem internet"
+            falhas > 0 -> "Baixar de novo $falhas que falharam" to "$baixados de $total já estão no celular"
+            baixados > 0 -> "Baixar o restante do capítulo" to "$baixados de $total já estão no celular"
+            else -> "Baixar o capítulo" to "$total vídeos, para assistir sem internet"
+        }
+        textos.addView(Ui.texto(this, titulo, 15f, R.color.mp_texto, true))
+        textos.addView(Ui.texto(this, detalhe, 12.5f, R.color.mp_texto2).apply { setPadding(0, dp(2), 0, 0) })
+        linha.addView(textos, LinearLayout.LayoutParams(0, -2, 1f))
+        caixa.addView(linha)
+        if (fila > 0 || (baixados in 1 until total)) {
+            val atual = est.firstOrNull { it.situacao == BaixarCapitulo.Situacao.BAIXANDO }?.progresso ?: 0
+            caixa.addView(LinearProgressIndicator(this).apply {
+                max = total * 100; progress = baixados * 100 + atual
+                trackThickness = dp(4); trackCornerRadius = dp(2)
+                setIndicatorColor(cor(R.color.mp_destaque)); trackColor = cor(R.color.mp_superficie2)
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        }
+        caixa.setOnClickListener {
+            when {
+                fila > 0 -> opcoesFila(videos)
+                tudo -> BarraNavegacao.ir(this, R.id.nav_downloads)
+                falhas > 0 && baixados + falhas == total -> {
+                    val n = BaixarCapitulo.enfileirar(this, slug, c, s, prefs().getBoolean("baixar_economica", false))
+                    Ui.aviso(this, "$n ${if (n == 1) "vídeo voltou" else "vídeos voltaram"} para a fila")
+                    montar()
+                }
+                else -> confirmarBaixar(c, s, videos)
+            }
+        }
+        corpo.addView(caixa, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(4) })
+        // enquanto baixa, a tela se atualiza sozinha
+        if (fila > 0) corpo.postDelayed(atualizador, 2500)
+    }
+
+    private fun opcoesFila(videos: List<VideoAula>) {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Baixando o capítulo")
+            .setItems(arrayOf("Ver em Downloads", "Cancelar os que faltam")) { _, i ->
+                if (i == 0) BarraNavegacao.ir(this, R.id.nav_downloads)
+                else {
+                    val n = BaixarCapitulo.cancelar(this, videos)
+                    Ui.aviso(this, "$n ${if (n == 1) "download cancelado" else "downloads cancelados"}")
+                    corpo.postDelayed({ if (!isDestroyed) montar() }, 600)
+                }
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    /** Confirmação: todos os vídeos identificados, qualidade, tamanho e espaço livre. */
+    private fun confirmarBaixar(c: CapituloCurso, s: List<Secao>, videos: List<VideoAula>) {
+        val faltam = videos.filter { dl[it.id]?.situacao != BaixarCapitulo.Situacao.BAIXADO }
+        val jaTem = videos.size - faltam.size
+        val ecoPossivel = faltam.count { it.economica?.let(CursoApi::ehMp4) == true }
+        val duracao = faltam.sumOf { it.duracao }
+        val tamMax = faltam.sumOf { BaixarCapitulo.tamanho(it, false) }
+        val tamEco = faltam.sumOf { BaixarCapitulo.tamanho(it, true) }
+        val livre = BaixarCapitulo.espacoLivre()
+
+        val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(6), dp(22), 0) }
+        val secoesTxt = if (s.size > 1) " em ${s.size} seções" else ""
+        v.addView(Ui.texto(this, "Todos os ${videos.size} vídeos do capítulo foram identificados$secoesTxt.", 14f, R.color.mp_texto))
+        if (jaTem > 0) v.addView(Ui.texto(this, "$jaTem já ${if (jaTem == 1) "está" else "estão"} no celular e não ${if (jaTem == 1) "será baixado" else "serão baixados"} de novo.", 13.5f, R.color.mp_texto2).apply { setPadding(0, dp(6), 0, 0) })
+        v.addView(Ui.texto(this, "Vão para a fila: ${faltam.size} ${if (faltam.size == 1) "vídeo" else "vídeos"}" +
+            (if (duracao > 0) "  ·  ${Nomes.duracaoCurta(duracao)}" else ""), 14f, R.color.mp_texto, true).apply { setPadding(0, dp(10), 0, dp(6)) })
+
+        val grupo = android.widget.RadioGroup(this)
+        val rMax = com.google.android.material.radiobutton.MaterialRadioButton(this).apply {
+            id = View.generateViewId(); text = "Melhor qualidade  ·  cerca de ${tamanhoTexto(tamMax)}"
+        }
+        val rEco = com.google.android.material.radiobutton.MaterialRadioButton(this).apply {
+            id = View.generateViewId()
+            text = "Econômica (menor resolução)  ·  cerca de ${tamanhoTexto(tamEco)}"
+            isEnabled = ecoPossivel > 0
+        }
+        grupo.addView(rMax); grupo.addView(rEco)
+        grupo.check(if (ecoPossivel > 0 && prefs().getBoolean("baixar_economica", false)) rEco.id else rMax.id)
+        v.addView(grupo)
+        if (ecoPossivel in 1 until faltam.size) v.addView(Ui.texto(this,
+            "Na econômica, ${faltam.size - ecoPossivel} vídeo(s) só existem na melhor qualidade e virão assim.", 12.5f, R.color.mp_texto2).apply { setPadding(0, dp(2), 0, 0) })
+        else if (ecoPossivel == 0) v.addView(Ui.texto(this, "Este capítulo só tem a melhor qualidade para baixar.", 12.5f, R.color.mp_texto2).apply { setPadding(0, dp(2), 0, 0) })
+
+        val aviso = Ui.texto(this, "", 13f, R.color.mp_texto2).apply { setPadding(0, dp(10), 0, 0) }
+        fun atualizarEspaco() {
+            val precisa = if (grupo.checkedRadioButtonId == rEco.id) tamEco else tamMax
+            aviso.text = if (livre < 0) "Os vídeos baixam um por vez, também com o app fechado."
+            else if (precisa > livre) "Espaço livre: ${tamanhoTexto(livre)} — pode não caber tudo. Escolha a econômica ou libere espaço."
+            else "Espaço livre: ${tamanhoTexto(livre)}. Os vídeos baixam um por vez, também com o app fechado."
+            aviso.setTextColor(cor(if (livre in 0 until precisa) R.color.mp_erro else R.color.mp_texto2))
+        }
+        atualizarEspaco()
+        grupo.setOnCheckedChangeListener { _, _ -> atualizarEspaco() }
+        v.addView(aviso)
+        if (Pcloud.conectado(this) && Pcloud.auto(this)) v.addView(Ui.texto(this,
+            "Envio automático para o pCloud ligado: cada vídeo vai para a nuvem ao terminar.", 12.5f, R.color.mp_texto2).apply { setPadding(0, dp(6), 0, 0) })
+
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Baixar o capítulo")
+            .setView(v)
+            .setPositiveButton("Baixar ${faltam.size}") { _, _ ->
+                val eco = grupo.checkedRadioButtonId == rEco.id
+                prefs().edit().putBoolean("baixar_economica", eco).apply()
+                val n = BaixarCapitulo.enfileirar(this, slug, c, s, eco)
+                Ui.aviso(this, "$n ${if (n == 1) "vídeo entrou" else "vídeos entraram"} na fila de downloads")
+                montar()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     /** Lê o conteúdo completo de algumas seções e monta o relatório dos nomes. */
@@ -404,16 +559,29 @@ class CapituloActivity : AppCompatActivity() {
         val partes = mutableListOf<String>()
         if (ultimo) partes += "Último assistido"
         if (!e.concluido && e.posicao > 5000) partes += "parou em ${Nomes.tempo((e.posicao / 1000).toInt())}"
-        if (CursoApi.arquivoLocal(this, v) != null) partes += "baixado"
+        val d = dl[v.id]
+        when (d?.situacao) {
+            BaixarCapitulo.Situacao.BAIXADO -> partes += "baixado"
+            BaixarCapitulo.Situacao.BAIXANDO -> partes += "baixando ${d.progresso}%"
+            BaixarCapitulo.Situacao.NA_FILA -> partes += "na fila"
+            BaixarCapitulo.Situacao.FALHOU -> partes += "download falhou"
+            else -> {}
+        }
         if (partes.isNotEmpty()) t.addView(Ui.texto(this, partes.joinToString("  ·  "), 12.5f,
-            if (ultimo) R.color.mp_destaque else R.color.mp_texto2))
+            when {
+                ultimo -> R.color.mp_destaque
+                d?.situacao == BaixarCapitulo.Situacao.FALHOU -> R.color.mp_erro
+                else -> R.color.mp_texto2
+            }))
         if (!e.concluido && e.posicao > 5000 && v.duracao > 0) t.addView(LinearProgressIndicator(this).apply {
             max = v.duracao; progress = (e.posicao / 1000).toInt().coerceAtMost(v.duracao)
             trackThickness = dp(3); trackCornerRadius = dp(2)
             setIndicatorColor(cor(R.color.mp_destaque)); trackColor = cor(R.color.mp_superficie2)
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         l.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
-        l.addView(Ui.texto(this, Nomes.tempo(v.duracao), 13f, R.color.mp_texto2))
+        // duração: sempre que conhecida (a do site, a descoberta ou a medida ao tocar)
+        val dur = v.duracao.takeIf { it > 0 } ?: (e.duracao / 1000).toInt()
+        l.addView(Ui.texto(this, if (dur > 0) Nomes.tempo(dur) else "", 13f, R.color.mp_texto2))
         return l
     }
 

@@ -1,0 +1,127 @@
+package com.meuapp.player
+
+import android.content.Context
+import android.os.Environment
+import android.os.StatFs
+import org.json.JSONObject
+
+/**
+ * Baixar um capítulo inteiro pela playlist: cada vídeo de cada seção entra na
+ * fila de downloads (um por vez), com nome em ordem e ligado ao vídeo da
+ * playlist — depois a playlist toca do celular.
+ */
+object BaixarCapitulo {
+
+    /** Situação de um vídeo do capítulo na fila de downloads. */
+    enum class Situacao { NAO_BAIXADO, NA_FILA, BAIXANDO, BAIXADO, FALHOU }
+
+    class Estado(val situacao: Situacao, val progresso: Int = 0, val item: Downloads.Item? = null)
+
+    /** Um vídeo do capítulo, com a seção e a posição (para o nome do arquivo). */
+    class Entrada(val secao: Secao, val video: VideoAula, val ordem: Int)
+
+    fun entradas(secoes: List<Secao>): List<Entrada> {
+        var n = 0
+        return secoes.flatMap { s -> s.videos.map { v -> Entrada(s, v, ++n) } }
+    }
+
+    /** O download (mais recente) ligado a cada vídeo. */
+    fun estados(ctx: Context, videos: List<VideoAula>): Map<String, Estado> {
+        val lista = Downloads.lista(ctx)
+        val porVideo = HashMap<String, Downloads.Item>()
+        val porLink = HashMap<String, Downloads.Item>()
+        lista.forEach { d ->
+            val p = runCatching { JSONObject(d.pedido ?: "{}") }.getOrNull() ?: return@forEach
+            p.optString("video_id").takeIf { it.isNotBlank() }?.let { porVideo.putIfAbsent(it, d) }
+            p.optString("src").takeIf { it.isNotBlank() }?.let { porLink.putIfAbsent(it.substringBefore('?'), d) }
+        }
+        return videos.associate { v ->
+            val d = porVideo[v.id] ?: listOfNotNull(v.url, v.economica).firstNotNullOfOrNull { porLink[it.substringBefore('?')] }
+            v.id to when {
+                d == null -> Estado(Situacao.NAO_BAIXADO)
+                d.status == Downloads.CONCLUIDO && d.uri != null -> Estado(Situacao.BAIXADO, 100, d)
+                d.status == Downloads.CONCLUIDO -> Estado(Situacao.NAO_BAIXADO, 0, d)   // foi só para a nuvem / apagado
+                d.status == Downloads.FALHOU || d.interrompido() -> Estado(Situacao.FALHOU, 0, d)
+                d.progresso > 0 -> Estado(Situacao.BAIXANDO, d.progresso, d)
+                else -> Estado(Situacao.NA_FILA, 0, d)
+            }
+        }
+    }
+
+    /** Link do vídeo na qualidade pedida (a econômica só quando é um MP4 baixável). */
+    fun link(v: VideoAula, economica: Boolean): String =
+        if (economica) v.economica?.takeIf(CursoApi::ehMp4) ?: v.url else v.url
+
+    /** Tamanho aproximado em bytes (quando o site não informa, estima pela duração). */
+    fun tamanho(v: VideoAula, economica: Boolean): Long {
+        val eco = economica && v.economica?.let(CursoApi::ehMp4) == true
+        if (!eco && v.tamanho > 0) return v.tamanho
+        val porSegundo = if (eco) 50_000L else 130_000L   // ~0,4 Mbps (360p) / ~1 Mbps (720p)
+        return v.duracao * porSegundo
+    }
+
+    fun espacoLivre(): Long = runCatching {
+        StatFs(Environment.getExternalStorageDirectory().path).availableBytes
+    }.getOrDefault(-1L)
+
+    /** Nome do arquivo: capítulo, posição (01, 02…), seção e vídeo — fica em ordem na pasta. */
+    private fun titulo(cap: CapituloCurso, e: Entrada, total: Int, variasSecoes: Boolean): String {
+        val digitos = total.toString().length.coerceAtLeast(2)
+        val n = e.ordem.toString().padStart(digitos, '0')
+        val nome = Nomes.curto(e.video.nome, e.secao.titulo)
+        val secao = if (variasSecoes) " - " + e.secao.titulo.trim().take(40) else ""
+        return BaixarService.nomeSeguro("${cap.nome.trim().take(40)} - $n$secao - $nome")
+    }
+
+    /**
+     * Coloca na fila os vídeos que ainda não estão no celular nem na fila
+     * (e de novo os que falharam). Devolve quantos entraram.
+     */
+    fun enfileirar(ctx: Context, slug: String, cap: CapituloCurso, secoes: List<Secao>, economica: Boolean): Int {
+        val todas = entradas(secoes)
+        val est = estados(ctx, todas.map { it.video })
+        val variasSecoes = secoes.size > 1
+        val cabecalhos = JSONObject()
+        val base = System.currentTimeMillis()
+        var n = 0
+        todas.forEach { e ->
+            val s = est[e.video.id]
+            if (s?.situacao == Situacao.BAIXADO || s?.situacao == Situacao.NA_FILA || s?.situacao == Situacao.BAIXANDO) return@forEach
+            val src = link(e.video, economica)
+            val host = runCatching { java.net.URL(src).host }.getOrNull()
+            if (host != null && !cabecalhos.has(host)) cabecalhos.put(host, JSONObject(CursoApi.cabecalhosPara(ctx, src) as Map<*, *>))
+            val referer = if (CursoApi.ehConcursos(slug)) "https://www.estrategiaconcursos.com.br/" else "https://cj.estrategia.com/"
+            val pedido = JSONObject()
+                .put("titulo", titulo(cap, e, todas.size, variasSecoes))
+                .put("src", src)
+                .put("referer", referer)
+                .put("cabecalhos", cabecalhos)
+                .put("video_id", e.video.id)
+                .put("playlist_slug", slug)
+                .put("playlist_capitulo", cap.chapterId)
+                .put("playlist_nome", cap.nome)
+                .put("qualidade", if (economica) "economica" else "maxima")
+            CursoApi.cabecalhosPara(ctx, src)["User-Agent"]?.let { pedido.put("ua", it) }
+            // tenta de novo no mesmo item quando tinha falhado
+            val id = BaixarService.iniciar(ctx, pedido, s?.item?.takeIf { s.situacao == Situacao.FALHOU }?.id)
+            // ordem certa na tela de Downloads (do primeiro ao último)
+            Downloads.alterar(ctx, id) { it.criado = base + (todas.size - e.ordem); it.status = Downloads.BAIXANDO; it.progresso = 0; it.erro = null }
+            n++
+        }
+        return n
+    }
+
+    /** Cancela os downloads deste capítulo que ainda não terminaram. */
+    fun cancelar(ctx: Context, videos: List<VideoAula>): Int {
+        var n = 0
+        estados(ctx, videos).values.forEach { s ->
+            val d = s.item ?: return@forEach
+            if (s.situacao == Situacao.NA_FILA || s.situacao == Situacao.BAIXANDO) {
+                BaixarService.cancelar(d.id)
+                if (d.id !in BaixarService.ativos) Downloads.remover(ctx, d.id)
+                n++
+            }
+        }
+        return n
+    }
+}

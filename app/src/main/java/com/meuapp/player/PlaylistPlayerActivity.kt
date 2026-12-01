@@ -63,6 +63,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             PlaylistAtual.itens.clear()
             PlaylistAtual.secaoDe.clear()
             PlaylistAtual.economica.clear()
+            PlaylistAtual.duracoes.clear()
             secoes.forEach { s ->
                 s.videos.forEachIndexed { i, v ->
                     val curto = Nomes.curto(v.nome, s.titulo)
@@ -90,6 +91,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                     }
                     PlaylistAtual.itens[v.id] = b.build()
                     if (local == null) v.economica?.let { PlaylistAtual.economica[v.id] = it }
+                    PlaylistAtual.duracoes[v.id] = v.duracao
                     PlaylistAtual.secaoDe[v.id] = s.titulo
                 }
             }
@@ -854,6 +856,11 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             val meta = listOfNotNull(if (atual) "Tocando agora" else null, restante).joinToString("  ·  ")
             if (meta.isNotEmpty()) t.addView(Ui.texto(this, meta, 12f, R.color.mp_texto2))
             linha.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+            // duração de cada vídeo: a da playlist ou a medida ao tocar
+            val dur = (PlaylistAtual.duracoes[item.mediaId] ?: 0).takeIf { it > 0 } ?: (e.duracao / 1000).toInt()
+            if (dur > 0) linha.addView(Ui.texto(this, Nomes.tempo(dur), 12.5f, if (atual) R.color.mp_destaque else R.color.mp_texto2).apply {
+                setPadding(dp(8), 0, if (atual) dp(6) else 0, 0)
+            })
             if (atual) linha.addView(ImageView(this).apply {
                 setImageResource(R.drawable.ms_play)
                 imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))

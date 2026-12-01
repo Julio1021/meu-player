@@ -33,6 +33,7 @@ object PlaylistAtual {
     val itens = LinkedHashMap<String, MediaItem>()      // mediaId -> item completo, na melhor qualidade
     val secaoDe = HashMap<String, String>()             // mediaId -> título da seção
     val economica = HashMap<String, String>()           // mediaId -> endereço que gasta menos dados
+    val duracoes = HashMap<String, Int>()               // mediaId -> duração em segundos (0 = ainda não se sabe)
 
     /** O item na qualidade pedida (baixados tocam sempre do aparelho). */
     fun item(id: String, modo: String): MediaItem? {

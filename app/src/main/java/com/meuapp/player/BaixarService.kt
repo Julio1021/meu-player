@@ -274,7 +274,13 @@ class BaixarService : Service() {
 
     private fun baixar(t: Tarefa): Pair<Uri, Long> {
         val h = HlsCliente(t.p) { t.anota(it) }
-        val src = t.p.optString("src")
+        var src = t.p.optString("src")
+        // vídeo da playlist do Concursos: o link assinado vence; renova antes de baixar
+        val ecSlug = t.p.optString("playlist_slug")
+        if (CursoApi.ehConcursos(ecSlug)) runCatching {
+            val novo = CursoApi.renovarLink(this, ecSlug, t.p.optString("playlist_capitulo"), src)
+            if (novo != src) { t.anota("Link do vídeo renovado"); src = novo; t.p.put("src", novo) }
+        }
         t.anota("Fonte do <video>: " + if (src.isEmpty()) "(vazia)" else h.curto(src))
         t.anota("Playlists HLS vistas: ${h.lista("m3u8").size} · DASH vistas: ${h.lista("mpd").size}")
         val hosts = t.p.optJSONObject("cabecalhos")?.keys()?.asSequence()?.joinToString()

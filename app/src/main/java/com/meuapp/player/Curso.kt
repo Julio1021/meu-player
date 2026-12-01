@@ -701,11 +701,8 @@ object CursoApi {
         log.append("Tempo de vídeo pelo site: ${cap.estimativa / 60} min\n")
         if (ehConcursos(slug)) log.append("Estratégia Concursos · aula ${cap.chapterId} · cabeçalhos salvos: ${cabecalhosPara(ctx, "$EC_API/").keys.joinToString()}\n")
         else log.append("Pedido: ${urlItem(ctx, "{id}", 1)} · cabeçalhos salvos: ${cabecalhosPara(ctx, API).keys.joinToString()}\n")
-        var r = carregarSecoes(ctx, slug, cap, cap.itens.filter { it.first in cap.itensComVideo }, atualizar, progresso, log)
-        if (r.isEmpty() && cap.itensComVideo.size < cap.itens.size) {
-            log.append("Nenhum vídeo nas seções marcadas; tentando todas as seções…\n")
-            r = carregarSecoes(ctx, slug, cap, cap.itens, atualizar, progresso, log)
-        }
+        // todas as seções (o índice às vezes não marca uma seção que tem vídeo): nenhum vídeo fica de fora
+        val r = carregarSecoes(ctx, slug, cap, cap.itens, atualizar, progresso, log)
         val achados = r.flatMap { it.videos }
         log.append("Resultado: ${achados.size} vídeos · ${achados.sumOf { it.duracao } / 60} min\n")
         diagnostico = log.toString()

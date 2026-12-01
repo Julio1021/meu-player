@@ -173,7 +173,11 @@ class BaixarService : Service() {
                 it.erro = null; it.detalhes = t.log.toString()
             }
             runCatching { Miniaturas.gerarAgora(this, t.id, uri) }
-            notifFim(t, "Download concluído — toque para assistir", true)
+            // capítulo inteiro na fila: um aviso só, no fim (e não um por vídeo)
+            val daPlaylist = t.p.optString("playlist_slug").isNotBlank()
+            if (!daPlaylist) notifFim(t, "Download concluído — toque para assistir", true)
+            else if (pendentes.get() <= 1) notifFim(Tarefa(t.id, t.p.optString("playlist_nome").ifBlank { "Capítulo" }, t.p, t.log),
+                "Downloads do capítulo concluídos", true)
             if (Pcloud.conectado(this) && Pcloud.auto(this)) {
                 Downloads.alterar(this, t.id) { it.nuvem = "enviando"; it.nuvemProgresso = 0 }
                 ativos += "nuvem:${t.id}"

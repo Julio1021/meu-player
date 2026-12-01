@@ -105,7 +105,7 @@ object BaixarCapitulo {
             // tenta de novo no mesmo item quando tinha falhado
             val id = BaixarService.iniciar(ctx, pedido, s?.item?.takeIf { s.situacao == Situacao.FALHOU }?.id)
             // ordem certa na tela de Downloads (do primeiro ao último)
-            Downloads.alterar(ctx, id) { it.criado = base + (todas.size - e.ordem); it.status = Downloads.BAIXANDO; it.progresso = 0; it.erro = null }
+            Downloads.alterar(ctx, id) { it.criado = base + (todas.size - e.ordem) }
             n++
         }
         return n

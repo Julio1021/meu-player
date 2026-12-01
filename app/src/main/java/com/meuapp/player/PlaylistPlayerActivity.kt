@@ -64,11 +64,13 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             PlaylistAtual.secaoDe.clear()
             PlaylistAtual.economica.clear()
             PlaylistAtual.duracoes.clear()
+            // vídeos já baixados tocam do celular (lista de downloads lida uma vez só)
+            val baixados = BaixarCapitulo.estados(ctx, secoes.flatMap { it.videos })
             secoes.forEach { s ->
                 s.videos.forEachIndexed { i, v ->
                     val curto = Nomes.curto(v.nome, s.titulo)
                     val num = (i + 1).toString()
-                    val local = CursoApi.arquivoLocal(ctx, v)
+                    val local = baixados[v.id]?.takeIf { it.situacao == BaixarCapitulo.Situacao.BAIXADO }?.item?.uri
                     val b = MediaItem.Builder()
                         .setMediaId(v.id)
                         .setUri(local ?: v.url)

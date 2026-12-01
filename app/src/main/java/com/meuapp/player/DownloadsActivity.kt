@@ -50,6 +50,8 @@ class DownloadsActivity : AppCompatActivity() {
     private lateinit var barra: BarraNavegacao
     private val chips = HashMap<String, Chip>()
     private var filtro = "todos"
+    /** Grupos de capítulo abertos/fechados pelo usuário. */
+    private val abertos = HashMap<String, Boolean>()
 
     private val loginPcloud = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -195,7 +197,16 @@ class DownloadsActivity : AppCompatActivity() {
     private sealed class Linha {
         class Cabecalho(val texto: String) : Linha()
         class Aula(val item: Downloads.Item) : Linha()
+        /** Capítulo baixado pela playlist: um grupo recolhível com o total. */
+        class Grupo(val chave: String, val titulo: String, val sub: String, val aberto: Boolean, val itens: List<Downloads.Item>) : Linha()
     }
+
+    /** Chave do capítulo (para vídeos baixados pela playlist), ou null para aulas avulsas. */
+    private fun capituloDe(it: Downloads.Item): Pair<String, String>? = runCatching {
+        val p = JSONObject(it.pedido ?: "{}")
+        val cap = p.optString("playlist_capitulo")
+        if (cap.isBlank()) null else ("${p.optString("playlist_slug")}|$cap") to p.optString("playlist_nome").ifBlank { "Capítulo" }
+    }.getOrNull()
 
     private fun passa(it: Downloads.Item) = when (filtro) {
         "celular" -> it.status == Downloads.CONCLUIDO && it.uri != null
@@ -223,7 +234,7 @@ class DownloadsActivity : AppCompatActivity() {
     private fun montar() {
         val todos = Downloads.lista(this)
         val itens = todos.filter(::passa)
-        val nova = filtro + itens.joinToString {
+        val nova = filtro + abertos.toString() + itens.joinToString {
             "${it.id}${it.status}${it.progresso}${it.interrompido()}${it.nuvem}${it.nuvemProgresso}${it.nuvemParada()}" +
                 "${it.uri}${it.observacao}${it.titulo}${it.posicao / 5000}${it.duracaoMs}"
         }
@@ -243,8 +254,35 @@ class DownloadsActivity : AppCompatActivity() {
         chips.forEach { (k, c) -> c.text = rotulos[k] + (contagem[k]?.takeIf { it > 0 }?.let { "  $it" } ?: "") }
 
         val linhas = mutableListOf<Linha>()
+        // capítulos baixados pela playlist: agrupados, com total e recolhíveis
+        val porCapitulo = LinkedHashMap<String, Pair<String, MutableList<Downloads.Item>>>()
+        val avulsos = mutableListOf<Downloads.Item>()
+        itens.forEach { d ->
+            val c = capituloDe(d)
+            if (c == null) avulsos += d else porCapitulo.getOrPut(c.first) { c.second to mutableListOf() }.second += d
+        }
+        if (porCapitulo.isNotEmpty()) {
+            linhas += Linha.Cabecalho("Capítulos")
+            porCapitulo.forEach { (chave, par) ->
+                val (nome, lista) = par
+                val ordem = lista.sortedByDescending { it.criado }   // do primeiro ao último vídeo
+                val baixando = ordem.count { it.status == Downloads.BAIXANDO && !it.interrompido() }
+                val falhas = ordem.count { it.status == Downloads.FALHOU || it.interrompido() }
+                val noCelular = ordem.filter { it.status == Downloads.CONCLUIDO && it.uri != null }
+                val sub = listOfNotNull(
+                    "${ordem.size} ${if (ordem.size == 1) "vídeo" else "vídeos"}",
+                    noCelular.sumOf { it.tamanho }.takeIf { it > 0 }?.let { tamanho(it) },
+                    if (baixando > 0) "$baixando baixando" else null,
+                    if (falhas > 0) "$falhas falharam" else null
+                ).joinToString("  ·  ")
+                // fechado por padrão quando já terminou (lista mais limpa); aberto enquanto baixa
+                val aberto = abertos[chave] ?: (baixando > 0 || falhas > 0)
+                linhas += Linha.Grupo(chave, nome, sub, aberto, ordem)
+                if (aberto) ordem.forEach { linhas += Linha.Aula(it) }
+            }
+        }
         var ultimo = ""
-        itens.forEach {
+        avulsos.forEach {
             val p = periodo(it.criado)
             if (p != ultimo) { linhas += Linha.Cabecalho(p); ultimo = p }
             linhas += Linha.Aula(it)
@@ -260,19 +298,74 @@ class DownloadsActivity : AppCompatActivity() {
     private inner class Adaptador : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         var linhas: List<Linha> = emptyList()
         override fun getItemCount() = linhas.size
-        override fun getItemViewType(position: Int) = if (linhas[position] is Linha.Cabecalho) 0 else 1
+        override fun getItemViewType(position: Int) = when (linhas[position]) {
+            is Linha.Cabecalho -> 0
+            is Linha.Grupo -> 2
+            else -> 1
+        }
 
-        override fun onCreateViewHolder(parent: ViewGroup, tipo: Int): RecyclerView.ViewHolder =
-            if (tipo == 0) object : RecyclerView.ViewHolder(Ui.rotulo(this@DownloadsActivity, "").apply {
+        override fun onCreateViewHolder(parent: ViewGroup, tipo: Int): RecyclerView.ViewHolder = when (tipo) {
+            0 -> object : RecyclerView.ViewHolder(Ui.rotulo(this@DownloadsActivity, "").apply {
                 setPadding(dp(22), dp(16), dp(22), dp(6))
                 layoutParams = RecyclerView.LayoutParams(-1, -2)
-            }) {} else CartaoAula(parent)
+            }) {}
+            2 -> CartaoGrupo()
+            else -> CartaoAula(parent)
+        }
 
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
             when (val l = linhas[pos]) {
                 is Linha.Cabecalho -> (h.itemView as TextView).text = l.texto.uppercase()
                 is Linha.Aula -> (h as CartaoAula).ligar(l.item)
+                is Linha.Grupo -> (h as CartaoGrupo).ligar(l)
             }
+        }
+    }
+
+    /** Cabeçalho de um capítulo baixado: nome, total, abrir/fechar e opções. */
+    private inner class CartaoGrupo : RecyclerView.ViewHolder(LinearLayout(this@DownloadsActivity)) {
+        val caixa = itemView as LinearLayout
+        val titulo: TextView
+        val sub: TextView
+        val seta: android.widget.ImageView
+        init {
+            caixa.orientation = LinearLayout.HORIZONTAL
+            caixa.gravity = android.view.Gravity.CENTER_VERTICAL
+            caixa.background = Ui.cartao(this@DownloadsActivity, 18f)
+            caixa.setPadding(dp(14), dp(12), dp(6), dp(12))
+            caixa.layoutParams = RecyclerView.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(4), dp(16), dp(6)) }
+            caixa.isClickable = true
+            Ui.afundar(caixa)
+            caixa.foreground = android.util.TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+            val icone = android.widget.FrameLayout(this@DownloadsActivity).apply { background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(20).toFloat()) }
+            icone.addView(android.widget.ImageView(this@DownloadsActivity).apply {
+                setImageResource(R.drawable.ms_playlist); imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_destaque))
+            }, android.widget.FrameLayout.LayoutParams(dp(22), dp(22), android.view.Gravity.CENTER))
+            caixa.addView(icone, LinearLayout.LayoutParams(dp(40), dp(40)))
+            val t = LinearLayout(this@DownloadsActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(6), 0) }
+            titulo = Ui.texto(this@DownloadsActivity, "", 15f, R.color.mp_texto, true).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+            sub = Ui.texto(this@DownloadsActivity, "", 12.5f, R.color.mp_texto2).apply { setPadding(0, dp(2), 0, 0) }
+            t.addView(titulo); t.addView(sub)
+            caixa.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+            seta = android.widget.ImageView(this@DownloadsActivity).apply {
+                setImageResource(R.drawable.ms_expandir); imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_texto2))
+            }
+            caixa.addView(seta, LinearLayout.LayoutParams(dp(22), dp(22)))
+        }
+        fun ligar(g: Linha.Grupo) {
+            titulo.text = g.titulo
+            sub.text = g.sub
+            seta.rotation = if (g.aberto) 180f else 0f
+            caixa.contentDescription = "${g.titulo}: ${g.sub}"
+            caixa.setOnClickListener { abertos[g.chave] = !g.aberto; assinatura = ""; montar() }
+            caixa.setOnLongClickListener { opcoesGrupo(g); true }
+            // botão de opções (apagar o capítulo do celular)
+            if (caixa.childCount < 4) caixa.addView(android.widget.ImageButton(this@DownloadsActivity).apply {
+                setImageResource(R.drawable.ms_mais); imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_texto2))
+                background = android.util.TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
+                contentDescription = "Opções do capítulo"
+            }, LinearLayout.LayoutParams(dp(40), dp(40)))
+            caixa.getChildAt(3).setOnClickListener { opcoesGrupo(g) }
         }
     }
 
@@ -576,6 +669,36 @@ class DownloadsActivity : AppCompatActivity() {
             startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(u), "video/*")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
         }.onFailure { Ui.aviso(this@DownloadsActivity, "Nenhum app de vídeo encontrado") }
+    }
+
+    /** Opções de um capítulo baixado: apagar todos os vídeos dele do celular. */
+    private fun opcoesGrupo(g: Linha.Grupo) {
+        val noCelular = g.itens.count { it.status == Downloads.CONCLUIDO && it.uri != null }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(g.titulo)
+            .setItems(arrayOf("Apagar o capítulo do celular")) { _, _ ->
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle("Apagar o capítulo?")
+                    .setMessage("Os ${g.itens.size} vídeos saem desta lista" +
+                        (if (noCelular > 0) " e $noCelular ${if (noCelular == 1) "arquivo é apagado" else "arquivos são apagados"} do celular" else "") +
+                        ". Cópias no pCloud continuam lá. A playlist volta a tocar pela internet.")
+                    .setPositiveButton("Apagar") { _, _ ->
+                        g.itens.forEach { d ->
+                            if (d.status == Downloads.BAIXANDO) BaixarService.cancelar(d.id)
+                            d.uri?.let { u -> apagarArquivo(u) }
+                            Miniaturas.apagar(this, d.id)
+                            Downloads.remover(this, d.id)
+                        }
+                        abertos.remove(g.chave)
+                        assinatura = ""
+                        montar()
+                        Ui.aviso(this, "Capítulo apagado do celular")
+                    }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
     }
 
     private fun confirmarExcluir(it: Downloads.Item) {

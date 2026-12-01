@@ -53,6 +53,39 @@ object Nomes {
     }
 }
 
+/**
+ * Esqueleto de carregamento: blocos cinza que "respiram" no formato do
+ * conteúdo, no lugar de "Carregando…".
+ */
+object Esqueleto {
+    fun bloco(ctx: android.content.Context, alturaDp: Float, raioDp: Float = 16f, larguraDp: Float = -1f): View =
+        View(ctx).apply {
+            background = Ui.fundo(Ui.cor(ctx, R.color.mp_superficie2), Ui.dp(ctx, raioDp).toFloat())
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                if (larguraDp < 0) -1 else Ui.dp(ctx, larguraDp), Ui.dp(ctx, alturaDp))
+            android.animation.ObjectAnimator.ofFloat(this, "alpha", 1f, 0.45f).apply {
+                duration = 750; repeatMode = android.animation.ValueAnimator.REVERSE
+                repeatCount = android.animation.ValueAnimator.INFINITE
+                interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+                start()
+            }
+        }
+
+    /** Uma linha de lista: círculo + duas linhas de texto. */
+    fun linha(ctx: android.content.Context): View = android.widget.LinearLayout(ctx).apply {
+        orientation = android.widget.LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, Ui.dp(ctx, 8f), 0, Ui.dp(ctx, 8f))
+        addView(bloco(ctx, 40f, 20f, 40f))
+        addView(android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(Ui.dp(ctx, 12f), 0, 0, 0)
+            addView(bloco(ctx, 14f, 7f))
+            addView(bloco(ctx, 11f, 6f, 150f).apply { (layoutParams as android.widget.LinearLayout.LayoutParams).topMargin = Ui.dp(ctx, 8f) })
+        }, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+    }
+}
+
 /** Barra de tempo do player em vermelho (como no YouTube). */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 fun barraVermelha(v: androidx.media3.ui.PlayerView) {
@@ -88,6 +121,12 @@ object Ui {
     }
 
     /** Rótulo pequeno em maiúsculas (cabeçalho de seção). */
+    /** Faz o cartão/botão "afundar" de leve ao toque. */
+    fun afundar(v: View): View {
+        runCatching { v.stateListAnimator = android.animation.AnimatorInflater.loadStateListAnimator(v.context, R.animator.afundar) }
+        return v
+    }
+
     fun rotulo(ctx: Context, t: String) = texto(ctx, t.uppercase(), 11.5f, R.color.mp_texto2, true).apply {
         letterSpacing = 0.08f
     }

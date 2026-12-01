@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Transição suave entre as telas do app -->
+    <style name="Animacao.Telas" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/tela_entra</item>
+        <item name="android:activityOpenExitAnimation">@anim/tela_sai</item>
+        <item name="android:activityCloseEnterAnimation">@anim/tela_volta</item>
+        <item name="android:activityCloseExitAnimation">@anim/tela_fecha</item>
+    </style>
+
     <style name="Theme.MeuPlayer" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowAnimationStyle">@style/Animacao.Telas</item>
         <item name="colorPrimary">@color/mp_destaque</item>
         <item name="colorOnPrimary">@color/mp_sobre_destaque</item>
         <item name="colorSecondary">@color/mp_destaque</item>

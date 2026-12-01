@@ -98,15 +98,7 @@ class PlaylistsActivity : AppCompatActivity() {
 
         // cabeçalho
         val cab = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val tit = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        tit.addView(Ui.texto(this, "Playlists", 28f, R.color.mp_texto, true))
-        val cursos = CursoApi.cursos(this)
-        val nomeCurso = indice?.nome ?: cursos.firstOrNull { it.first == slug }?.second ?: ""
-        if (nomeCurso.isNotBlank()) tit.addView(Ui.texto(this, nomeCurso + if (cursos.size > 1) "  ▾" else "", 14f, R.color.mp_texto2).apply {
-            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-            if (cursos.size > 1) setOnClickListener { escolherCurso() }
-        })
-        cab.addView(tit, LinearLayout.LayoutParams(0, -2, 1f))
+        cab.addView(Ui.texto(this, "Playlists", 28f, R.color.mp_texto, true), LinearLayout.LayoutParams(0, -2, 1f))
         if (slug != null) cab.addView(if (carregando) CircularProgressIndicator(this).apply {
             isIndeterminate = true; indicatorSize = dp(22); trackThickness = dp(3)
         } else ImageButton(this).apply {
@@ -116,7 +108,31 @@ class PlaylistsActivity : AppCompatActivity() {
             contentDescription = "Atualizar"
             setOnClickListener { carregar(atualizar = true) }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
-        corpo.addView(cab, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+        corpo.addView(cab)
+
+        // curso: um "chip" (toque para trocar, quando há mais de um)
+        val cursos = CursoApi.cursos(this)
+        val nomeCurso = indice?.nome ?: cursos.firstOrNull { it.first == slug }?.second ?: ""
+        if (nomeCurso.isNotBlank() && !nomeCurso.startsWith("ec-")) {
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = Ui.fundo(cor(R.color.mp_superficie2), dp(16).toFloat())
+                setPadding(dp(12), dp(6), dp(if (cursos.size > 1) 6 else 12), dp(6))
+                if (cursos.size > 1) {
+                    isClickable = true; foreground = ripple()
+                    contentDescription = "Trocar de curso"
+                    setOnClickListener { escolherCurso() }
+                }
+            }
+            chip.addView(Ui.texto(this, (if (CursoApi.ehConcursos(slug ?: "")) "Concursos · " else "") + nomeCurso.trim(), 13.5f, R.color.mp_texto, true).apply {
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(-2, -2).apply { weight = 1f })
+            if (cursos.size > 1) chip.addView(ImageView(this).apply {
+                setImageResource(R.drawable.ms_expandir); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+            }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { leftMargin = dp(4) })
+            corpo.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4); bottomMargin = dp(14) })
+        } else corpo.addView(View(this), LinearLayout.LayoutParams(1, dp(10)))
 
         if (slug == null) { vazio(); return }
 
@@ -134,20 +150,71 @@ class PlaylistsActivity : AppCompatActivity() {
 
         val ind = indice
         if (ind == null) {
-            if (carregando) corpo.addView(LinearProgressIndicator(this).apply { isIndeterminate = true; trackCornerRadius = dp(4) })
+            if (carregando) {
+                // esqueleto no formato da tela enquanto o curso chega
+                val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                repeat(3) { i -> linha.addView(Esqueleto.bloco(this, 58f, 14f), LinearLayout.LayoutParams(0, dp(58), 1f).apply { if (i > 0) leftMargin = dp(8) }) }
+                corpo.addView(linha)
+                corpo.addView(Esqueleto.bloco(this, 230f, 20f).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(14) })
+                corpo.addView(Esqueleto.bloco(this, 12f, 6f, 90f).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(22) })
+                repeat(5) { corpo.addView(Esqueleto.linha(this)) }
+            }
             return
         }
 
-        continuar(ind)
-
-        corpo.addView(Ui.rotulo(this, "Capítulos").apply { setPadding(dp(4), dp(18), 0, dp(8)) })
-        var n = 0
-        ind.capitulos.forEach { cap ->
-            if (cap.itensComVideo.isEmpty()) return@forEach
-            n++
-            corpo.addView(cartaoCapitulo(ind, cap, n), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        // números da playlist: concluídos, baixados e o que falta (lidos uma vez só)
+        val baixados = videosBaixados()
+        val caps = ind.capitulos.filter { it.itensComVideo.isNotEmpty() || CursoApi.ehConcursos(ind.slug) }
+        val dados = caps.associate { cap ->
+            val r = CursoApi.resumo(this, ind.slug, cap.chapterId)
+            val ids = r?.third.orEmpty()
+            cap.chapterId to Triple(r, ids.count { Progresso.de(this, it).concluido }, ids.count { it in baixados })
         }
-        if (n == 0) corpo.addView(Ui.texto(this, "Este curso não tem vídeos.", 14f, R.color.mp_texto2))
+        resumoCurso(caps, dados)
+        continuar(ind, caps)
+
+        corpo.addView(Ui.rotulo(this, "Capítulos").apply { setPadding(dp(4), dp(20), 0, dp(8)) })
+        caps.forEachIndexed { i, cap ->
+            corpo.addView(cartaoCapitulo(ind, cap, i + 1, dados[cap.chapterId]),
+                LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        }
+        if (caps.isEmpty()) corpo.addView(Ui.texto(this, "Este curso não tem vídeos.", 14f, R.color.mp_texto2))
+    }
+
+    /** Ids dos vídeos que estão no celular (para "baixado" nos capítulos). */
+    private fun videosBaixados(): Set<String> = Downloads.lista(this).mapNotNull { d ->
+        if (d.status != Downloads.CONCLUIDO || d.uri == null) null
+        else runCatching { org.json.JSONObject(d.pedido ?: "{}").optString("video_id") }.getOrNull()?.takeIf { it.isNotBlank() }
+    }.toSet()
+
+    /** Três números do curso: quanto já foi, quanto falta e os dias seguidos de estudo. */
+    private fun resumoCurso(caps: List<CapituloCurso>, dados: Map<String, Triple<Triple<Int, Int, List<String>>?, Int, Int>>) {
+        var total = 0L
+        var visto = 0L
+        caps.forEach { cap ->
+            val (r, feitos, _) = dados[cap.chapterId] ?: return@forEach
+            val dur = (r?.second?.takeIf { it > 0 } ?: cap.estimativa).toLong()
+            total += dur
+            val qtd = r?.first ?: 0
+            if (qtd > 0) visto += dur * feitos / qtd
+        }
+        val pct = if (total > 0) (visto * 100 / total).toInt() else 0
+        val dias = Progresso.diasSeguidos(this)
+        val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun numero(valor: String, rotulo: String, destaque: Boolean = false) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = Ui.cartao(this@PlaylistsActivity, 14f)
+            setPadding(dp(6), dp(10), dp(6), dp(10))
+            addView(Ui.texto(this@PlaylistsActivity, valor, 17f, if (destaque) R.color.mp_destaque else R.color.mp_texto, true).apply { gravity = Gravity.CENTER })
+            addView(Ui.texto(this@PlaylistsActivity, rotulo, 12f, R.color.mp_texto2).apply { gravity = Gravity.CENTER })
+        }
+        linha.addView(numero(if (total > 0) "$pct%" else "—", "do curso"), LinearLayout.LayoutParams(0, -2, 1f))
+        linha.addView(numero(if (total > 0) Nomes.duracaoCurta((total - visto).toInt()) else "—", "faltam", destaque = true),
+            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        linha.addView(numero(if (dias == 1) "1 dia" else "$dias dias", "seguidos"),
+            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        corpo.addView(linha, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
     }
 
     private fun cartao(fundoId: Int = R.color.mp_superficie) = LinearLayout(this).apply {
@@ -174,70 +241,109 @@ class PlaylistsActivity : AppCompatActivity() {
         corpo.addView(c)
     }
 
-    /** Cartão "Continuar assistindo" (último vídeo tocado neste curso). */
-    private fun continuar(ind: IndiceCurso) {
+    /** Cartão "Continuar assistindo": imagem do ponto onde parou, barra vermelha e onde está. */
+    private fun continuar(ind: IndiceCurso, caps: List<CapituloCurso>) {
         val (capId, videoId) = Progresso.ultimo(this, ind.slug) ?: return
         val cap = ind.capitulos.firstOrNull { it.chapterId == capId } ?: return
+        val numCap = caps.indexOfFirst { it.chapterId == capId } + 1
         val c = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(cor(R.color.mp_card_inicio), cor(R.color.mp_card_fim))).apply { cornerRadius = dp(22).toFloat() }
-            setPadding(dp(18), dp(16), dp(14), dp(16))
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cartao(this@PlaylistsActivity, 20f)
+            clipToOutline = true
             isClickable = true
             foreground = ripple()
-            // enquanto os detalhes carregam, o toque já abre o capítulo
+            contentDescription = "Continuar assistindo"
             setOnClickListener { abrirCapitulo(ind, cap) }
         }
-        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        t.addView(TextView(this).apply {
-            text = "CONTINUAR ASSISTINDO"; textSize = 11.5f; letterSpacing = 0.08f
-            setTextColor(0xCCFFFFFF.toInt()); setTypeface(typeface, android.graphics.Typeface.BOLD)
-        })
-        val nomeVideo = TextView(this).apply {
-            text = cap.nome; textSize = 17f; setTextColor(0xFFFFFFFF.toInt()); setTypeface(typeface, android.graphics.Typeface.BOLD)
-            maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(4), 0, dp(2))
+        Ui.afundar(c)
+        // imagem 16:9 (degradê até a cena do vídeo chegar)
+        val quadro = FrameLayout(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(cor(R.color.mp_card_inicio), cor(R.color.mp_card_fim)))
+        }
+        val imagem = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
+        quadro.addView(imagem, FrameLayout.LayoutParams(-1, -1))
+        quadro.addView(View(this).apply { setBackgroundColor(0x2E000000) }, FrameLayout.LayoutParams(-1, -1))
+        quadro.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ms_play)
+            imageTintList = ColorStateList.valueOf(0xFF1C1C1E.toInt())
+            background = Ui.fundo(0xF2FFFFFF.toInt(), dp(28).toFloat())
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
+        val restante = TextView(this).apply {
+            textSize = 12f; setTextColor(0xFFFFFFFF.toInt()); setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = Ui.fundo(0xB3000000.toInt(), dp(6).toFloat())
+            setPadding(dp(7), dp(2), dp(7), dp(2))
+            visibility = View.GONE
+        }
+        quadro.addView(restante, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(10), dp(10)) })
+        val larg = resources.displayMetrics.widthPixels - dp(32)
+        c.addView(quadro, LinearLayout.LayoutParams(-1, larg * 9 / 16))
+        // barra vermelha do quanto já foi
+        val barraProg = LinearProgressIndicator(this).apply {
+            max = 1000; trackThickness = dp(3); trackCornerRadius = 0
+            setIndicatorColor(0xFFFF1E2D.toInt()); trackColor = cor(R.color.mp_superficie2)
+        }
+        c.addView(barraProg, LinearLayout.LayoutParams(-1, -2))
+        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(14)) }
+        t.addView(Ui.texto(this, "Continuar assistindo", 12.5f, R.color.mp_destaque, true))
+        val nomeVideo = Ui.texto(this, cap.nome, 17f, R.color.mp_texto, true).apply {
+            maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, dp(2))
         }
         t.addView(nomeVideo)
-        val detalhe = TextView(this).apply { textSize = 13f; setTextColor(0xD9FFFFFF.toInt()); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-        t.addView(detalhe)
-        val barraProg = LinearProgressIndicator(this).apply {
-            max = 1000; trackThickness = dp(4); trackCornerRadius = dp(2)
-            setIndicatorColor(0xFFFFFFFF.toInt()); trackColor = 0x40FFFFFF
+        val detalhe = Ui.texto(this, if (numCap > 0) "Cap. $numCap  ·  ${cap.nome}" else cap.nome, 13f, R.color.mp_texto2).apply {
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         }
-        t.addView(barraProg, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
-        c.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
-        c.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ms_play)
-            imageTintList = ColorStateList.valueOf(cor(R.color.mp_card_inicio))
-            background = Ui.fundo(0xFFFFFFFF.toInt(), dp(26).toFloat())
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-        }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { leftMargin = dp(14) })
+        t.addView(detalhe)
+        c.addView(t)
         corpo.addView(c)
 
-        // detalhes do vídeo (do cache do capítulo)
+        // detalhes do vídeo (do que está salvo) e a cena do ponto onde parou
         Thread {
             val secoes = runCatching { CursoApi.secoesSalvas(this, ind.slug, cap) }.getOrNull()
             val sec = secoes?.firstOrNull { s -> s.videos.any { it.id == videoId } }
             val v = sec?.videos?.firstOrNull { it.id == videoId }
             val e = Progresso.de(this, videoId)
+            val dur = if (e.duracao > 0) e.duracao else (v?.duracao ?: 0) * 1000L
+            val todos = secoes?.flatMap { it.videos }.orEmpty()
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 if (v != null && sec != null) {
                     nomeVideo.text = Nomes.curto(v.nome, sec.titulo)
-                    detalhe.text = "${cap.nome}  ·  " + (if (e.concluido) "concluída" else "parou em ${Nomes.tempo((e.posicao / 1000).toInt())}")
+                    val pos = todos.indexOf(v) + 1
+                    detalhe.text = listOfNotNull(
+                        if (numCap > 0) "Cap. $numCap" else null,
+                        if (secoes.size > 1) sec.titulo.trim() else cap.nome,
+                        if (pos > 0) "vídeo $pos de ${todos.size}" else null
+                    ).joinToString("  ·  ")
                 }
-                val dur = if (e.duracao > 0) e.duracao else (v?.duracao ?: 0) * 1000L
                 barraProg.progress = if (dur > 0) (e.posicao * 1000 / dur).toInt().coerceIn(0, 1000) else 0
+                if (dur > 0 && !e.concluido) {
+                    restante.text = "faltam ${Nomes.tempo(((dur - e.posicao) / 1000).toInt().coerceAtLeast(0))}"
+                    restante.visibility = View.VISIBLE
+                }
                 c.setOnClickListener {
                     if (secoes != null) PlaylistPlayerActivity.tocar(this, ind.slug, cap.chapterId, cap.nome, secoes, videoId)
                     else abrirCapitulo(ind, cap)
                 }
             }
+            if (v != null) Cena.carregar(this, ind.slug, cap.chapterId, v, e.posicao) { bmp ->
+                runOnUiThread {
+                    if (isDestroyed || bmp == null) return@runOnUiThread
+                    imagem.setImageBitmap(bmp)
+                    imagem.animate().alpha(1f).setDuration(250).start()
+                }
+            }
         }.start()
     }
 
-    private fun cartaoCapitulo(ind: IndiceCurso, cap: CapituloCurso, n: Int): View {
+    /** Capítulo: anel de progresso, nome, quanto falta e se já está baixado; concluídos ficam discretos. */
+    private fun cartaoCapitulo(ind: IndiceCurso, cap: CapituloCurso, n: Int, d: Triple<Triple<Int, Int, List<String>>?, Int, Int>?): View {
+        val resumo = d?.first
+        val qtd = resumo?.first ?: 0
+        val feitos = d?.second ?: 0
+        val baixados = d?.third ?: 0
+        val completo = qtd > 0 && feitos == qtd
+        val pct = if (qtd > 0) feitos * 100 / qtd else 0
         val c = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -247,39 +353,58 @@ class PlaylistsActivity : AppCompatActivity() {
             foreground = ripple()
             setOnClickListener { abrirCapitulo(ind, cap) }
         }
-        val resumo = CursoApi.resumo(this, ind.slug, cap.chapterId)
-        val ids = resumo?.third.orEmpty()
-        val feitos = ids.count { Progresso.de(this, it).concluido }
-        val completo = ids.isNotEmpty() && feitos == ids.size
-
-        c.addView(TextView(this).apply {
-            text = if (completo) "✓" else "$n"
-            textSize = 16f; gravity = Gravity.CENTER
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(cor(if (completo) R.color.mp_ok else R.color.mp_destaque))
-            background = Ui.fundo(cor(if (completo) R.color.mp_ok_suave else R.color.mp_destaque_suave), dp(14).toFloat())
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
-
-        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
-        t.addView(Ui.texto(this, cap.nome, 16f, R.color.mp_texto, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
-        if (cap.descricao.isNotBlank()) t.addView(Ui.texto(this, cap.descricao, 13.5f, R.color.mp_texto).apply {
-            maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(2), 0, 0)
-        })
-        val secoesComVideo = cap.itensComVideo.size
-        val dur = resumo?.second?.takeIf { it > 0 } ?: cap.estimativa
-        val meta = listOfNotNull(
-            resumo?.first?.let { "$it vídeos" } ?: if (CursoApi.ehConcursos(ind.slug)) "Toque para ver os vídeos" else "$secoesComVideo seções",
-            dur.takeIf { it > 0 }?.let { Nomes.duracaoCurta(it) },
-            if (ids.isNotEmpty() && feitos > 0) "$feitos concluídas" else null
-        ).joinToString("  ·  ")
-        t.addView(Ui.texto(this, meta, 13f, R.color.mp_texto2).apply { setPadding(0, dp(3), 0, 0) })
-        if (ids.isNotEmpty() && feitos > 0) t.addView(LinearProgressIndicator(this).apply {
-            max = ids.size; progress = feitos
-            trackThickness = dp(4); trackCornerRadius = dp(2)
+        Ui.afundar(c)
+        // anel: número (não começado), porcentagem ou ✓
+        val anel = FrameLayout(this)
+        anel.addView(CircularProgressIndicator(this).apply {
+            isIndeterminate = false; max = 100
+            progress = if (completo) 100 else if (feitos > 0) pct.coerceAtLeast(3) else 0
+            indicatorSize = dp(46); trackThickness = dp(4); trackCornerRadius = dp(2)
             setIndicatorColor(cor(if (completo) R.color.mp_ok else R.color.mp_destaque))
             trackColor = cor(R.color.mp_superficie2)
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }, FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER))
+        if (completo) anel.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ms_check); imageTintList = ColorStateList.valueOf(cor(R.color.mp_ok))
+        }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+        else anel.addView(Ui.texto(this, if (feitos > 0) "$pct%" else "$n", if (feitos > 0) 11.5f else 15f,
+            if (feitos > 0) R.color.mp_texto else R.color.mp_texto2, true).apply { gravity = Gravity.CENTER },
+            FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        c.addView(anel, LinearLayout.LayoutParams(dp(46), dp(46)))
+
+        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
+        t.addView(Ui.texto(this, cap.nome, 16f, if (completo) R.color.mp_texto2 else R.color.mp_texto, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+        if (cap.descricao.isNotBlank()) t.addView(Ui.texto(this, cap.descricao, 13.5f, R.color.mp_texto2).apply {
+            maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(2), 0, 0)
+        })
+        val dur = resumo?.second?.takeIf { it > 0 } ?: cap.estimativa
+        val falta = if (qtd > 0) (dur.toLong() * (qtd - feitos) / qtd).toInt() else dur
+        val meta = listOfNotNull(
+            when {
+                completo -> "concluído"
+                qtd > 0 && feitos > 0 -> "$feitos/$qtd"
+                qtd > 0 -> "$qtd vídeos"
+                CursoApi.ehConcursos(ind.slug) -> "toque para ver os vídeos"
+                else -> "${cap.itensComVideo.size} seções"
+            },
+            when {
+                dur <= 0 -> null
+                completo -> Nomes.duracaoCurta(dur)
+                feitos > 0 -> "faltam ${Nomes.duracaoCurta(falta)}"
+                else -> Nomes.duracaoCurta(dur)
+            },
+            when {
+                qtd > 0 && baixados == qtd -> "baixado"
+                baixados > 0 -> "$baixados baixados"
+                else -> null
+            }
+        ).joinToString("  ·  ")
+        t.addView(Ui.texto(this, meta, 13f, if (completo) R.color.mp_ok else R.color.mp_texto2).apply { setPadding(0, dp(3), 0, 0) })
         c.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+        if (qtd > 0 && baixados == qtd) c.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ms_baixar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+            contentDescription = "Baixado"
+        }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { leftMargin = dp(8) })
+        if (completo) c.alpha = 0.72f
         return c
     }
 

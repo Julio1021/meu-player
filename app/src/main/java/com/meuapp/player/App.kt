@@ -37,9 +37,9 @@ class App : Application() {
                         if (!video) a.window.setBackgroundDrawable(Vidro.fundo(a))
                     }
                     TEMA_VERDE -> a.setTheme(if (player) R.style.Theme_MeuPlayer_Verde_Video else R.style.Theme_MeuPlayer_Verde)
-                    TEMA_AURORA -> {
-                        a.setTheme(if (player) R.style.Theme_MeuPlayer_Aurora_Video else R.style.Theme_MeuPlayer_Aurora)
-                        if (!video) a.window.setBackgroundDrawable(Aurora.fundo(a))
+                    TEMA_AURORA, TEMA_ECLIPSE -> brilho?.let { b ->
+                        a.setTheme(if (player) b.estiloVideo else b.estilo)
+                        if (!video) a.window.setBackgroundDrawable(b.fundo(a))
                     }
                     else -> Claros.estilo(temaAtual, player)?.let { a.setTheme(it) }
                 }
@@ -73,21 +73,23 @@ class App : Application() {
         const val TEMA_CAFE = 10
         const val TEMA_NEBLINA = 11
         const val TEMA_AURORA = 12
+        const val TEMA_ECLIPSE = 13
 
         @Volatile var temaAtual = TEMA_SISTEMA
             private set
 
         val vidro get() = temaAtual == TEMA_VIDRO
-        val aurora get() = temaAtual == TEMA_AURORA
+        /** Tema com cenário próprio (Aurora, Eclipse), ou null. */
+        val brilho: Brilho? get() = when (temaAtual) { TEMA_AURORA -> Aurora; TEMA_ECLIPSE -> Eclipse; else -> null }
 
         /** Fundo sólido para janelas por cima do site, nos temas de fundo transparente. */
-        fun fundoSolido(): Int? = when (temaAtual) { TEMA_VIDRO -> Vidro.SOLIDO; TEMA_AURORA -> Aurora.SOLIDO; else -> null }
+        fun fundoSolido(): Int? = if (temaAtual == TEMA_VIDRO) Vidro.SOLIDO else brilho?.solido
 
         /** Cor do tema atual quando ele tem paleta própria (Vidro, Verde). */
         fun corDoTema(id: Int): Int? = when (temaAtual) {
             TEMA_VIDRO -> Vidro.cor(id)
             TEMA_VERDE -> Verde.cor(id)
-            TEMA_AURORA -> Aurora.cor(id)
+            TEMA_AURORA, TEMA_ECLIPSE -> brilho?.cor(id)
             else -> Claros.paletas[temaAtual]?.cores?.get(id)
         }
 
@@ -103,7 +105,7 @@ class App : Application() {
             AppCompatDelegate.setDefaultNightMode(
                 when (tema(ctx)) {
                     TEMA_SISTEMA -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-                    TEMA_ESCURO, TEMA_VIDRO, TEMA_VERDE, TEMA_AURORA -> AppCompatDelegate.MODE_NIGHT_YES
+                    TEMA_ESCURO, TEMA_VIDRO, TEMA_VERDE, TEMA_AURORA, TEMA_ECLIPSE -> AppCompatDelegate.MODE_NIGHT_YES
                     // Lavanda e os demais temas claros
                     else -> AppCompatDelegate.MODE_NIGHT_NO
                 }

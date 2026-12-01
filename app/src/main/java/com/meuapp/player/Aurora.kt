@@ -11,7 +11,7 @@ import android.graphics.drawable.LayerDrawable
  * principal em azul-royal, cartões de vidro escuro, ícones dourados e
  * verde/coral para o que é positivo/negativo.
  */
-object Aurora {
+object Aurora : Brilho {
     private val cores: Map<Int, Int> by lazy {
         mapOf(
             R.color.mp_fundo to Color.TRANSPARENT,              // deixa ver o fundo com os brilhos
@@ -39,23 +39,32 @@ object Aurora {
         )
     }
 
-    fun cor(id: Int): Int? = cores[id]
+    override fun cor(id: Int): Int? = cores[id]
+    override val solido get() = SOLIDO
+    override val estilo get() = R.style.Theme_MeuPlayer_Aurora
+    override val estiloVideo get() = R.style.Theme_MeuPlayer_Aurora_Video
+    override val heroi = Brilho.Heroi(
+        texto = 0xFFFFFFFF.toInt(), texto2 = 0xC8FFFFFF.toInt(),
+        barra = 0xFFFFFFFF.toInt(), trilho = 0x33FFFFFF,
+        quadro = 0x1FFFFFFF, quadroBorda = 0x2EFFFFFF,
+        icone = 0xFFFFFFFF.toInt(), iconeFundo1 = 0xCC4FB3A9.toInt(), iconeFundo2 = 0xCCB0739E.toInt()
+    )
 
     /** Fundo sólido (para janelas que ficam por cima do site). */
     const val SOLIDO = 0xFF0E1220.toInt()
 
     /** Cartão de vidro escuro com borda clara fina. */
-    fun cartao(raio: Float, borda: Int) = GradientDrawable(
+    override fun cartao(raio: Float, borda: Int) = GradientDrawable(
         GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xD91D2130.toInt(), 0xBF161925.toInt())
     ).apply { cornerRadius = raio; setStroke(borda, 0x24FFFFFF) }
 
     /** Cartão principal (destaque): azul-royal em degradê, como o cartão do saldo. */
-    fun cartaoDestaque(raio: Float, borda: Int) = GradientDrawable(
+    override fun cartaoDestaque(raio: Float, borda: Int) = GradientDrawable(
         GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF4A68F2.toInt(), 0xFF3350D8.toInt(), 0xFF2637A8.toInt())
     ).apply { cornerRadius = raio; setStroke(borda, 0x33FFFFFF) }
 
     /** Fundo das telas: azul-noite com brilho roxo em cima e dourado embaixo. */
-    fun fundo(ctx: Context): Drawable {
+    override fun fundo(ctx: Context): Drawable {
         val dm = ctx.resources.displayMetrics
         val maior = maxOf(dm.widthPixels, dm.heightPixels).toFloat()
         fun brilho(cor: Int, x: Float, y: Float, raio: Float) = GradientDrawable().apply {

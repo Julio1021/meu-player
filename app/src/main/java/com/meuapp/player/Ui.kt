@@ -114,13 +114,13 @@ object Ui {
 
     fun cartao(ctx: Context, raioDp: Float = 16f): GradientDrawable = when {
         App.vidro -> Vidro.cartao(dp(ctx, raioDp).toFloat(), dp(ctx, 1f))
-        App.aurora -> Aurora.cartao(dp(ctx, raioDp).toFloat(), dp(ctx, 1f))
+        App.brilho != null -> App.brilho!!.cartao(dp(ctx, raioDp).toFloat(), dp(ctx, 1f))
         else -> fundo(cor(ctx, R.color.mp_superficie), dp(ctx, raioDp).toFloat(), dp(ctx, 1f), cor(ctx, R.color.mp_linha))
     }
 
-    /** Cartão principal da tela (no Aurora, azul-royal; nos outros, o cartão comum). */
+    /** Cartão principal da tela (nos temas com cenário, o herói colorido; nos outros, o cartão comum). */
     fun cartaoDestaque(ctx: Context, raioDp: Float = 20f): GradientDrawable =
-        if (App.aurora) Aurora.cartaoDestaque(dp(ctx, raioDp).toFloat(), dp(ctx, 1f)) else cartao(ctx, raioDp)
+        App.brilho?.cartaoDestaque(dp(ctx, raioDp).toFloat(), dp(ctx, 1f)) ?: cartao(ctx, raioDp)
 
     fun texto(ctx: Context, t: CharSequence, sp: Float, corId: Int, negrito: Boolean = false) = TextView(ctx).apply {
         text = t

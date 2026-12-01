@@ -182,12 +182,12 @@ class PlaylistsActivity : AppCompatActivity() {
     }
 
     /**
-     * Tema Aurora: o resumo do curso vira o cartão principal azul — número
+     * Temas com cenário (Aurora, Eclipse): o resumo do curso vira o cartão principal — número
      * grande, barra de progresso e dois quadros de vidro (faltam / dias seguidos).
      */
-    private fun heroiAurora(pct: Int, total: Long, visto: Long, dias: Int) {
-        val branco = 0xFFFFFFFF.toInt()
-        val suave = 0xC8FFFFFF.toInt()
+    private fun heroiAurora(hc: Brilho.Heroi, pct: Int, total: Long, visto: Long, dias: Int) {
+        val branco = hc.texto
+        val suave = hc.texto2
         fun txt(t: String, tam: Float, cor: Int, negrito: Boolean = false) = TextView(this).apply {
             text = t; textSize = tam; setTextColor(cor); if (negrito) setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
@@ -205,16 +205,16 @@ class PlaylistsActivity : AppCompatActivity() {
         h.addView(LinearProgressIndicator(this).apply {
             max = 100; progress = pct.coerceIn(0, 100)
             trackThickness = dp(6); trackCornerRadius = dp(3)
-            setIndicatorColor(branco); trackColor = 0x33FFFFFF
+            setIndicatorColor(hc.barra); trackColor = hc.trilho
         }, LinearLayout.LayoutParams(-1, -2))
         val quadros = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(14), 0, 0) }
         fun quadro(icone: Int, rotulo: String, valor: String, corIcone: Int) = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.fundo(0x1FFFFFFF, dp(18).toFloat(), dp(1), 0x2EFFFFFF)
+            background = Ui.fundo(hc.quadro, dp(18).toFloat(), dp(1), hc.quadroBorda)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             addView(ImageView(this@PlaylistsActivity).apply {
-                setImageResource(icone); imageTintList = ColorStateList.valueOf(branco)
+                setImageResource(icone); imageTintList = ColorStateList.valueOf(hc.icone)
                 background = Ui.fundo(corIcone, dp(16).toFloat()); setPadding(dp(7), dp(7), dp(7), dp(7))
             }, LinearLayout.LayoutParams(dp(32), dp(32)))
             addView(LinearLayout(this@PlaylistsActivity).apply {
@@ -223,9 +223,9 @@ class PlaylistsActivity : AppCompatActivity() {
                 addView(txt(valor, 16.5f, branco, true))
             })
         }
-        quadros.addView(quadro(R.drawable.ms_timer, "Faltam", if (total > 0) Nomes.duracaoCurta((total - visto).toInt()) else "—", 0xCC4FB3A9.toInt()),
+        quadros.addView(quadro(R.drawable.ms_timer, "Faltam", if (total > 0) Nomes.duracaoCurta((total - visto).toInt()) else "—", hc.iconeFundo1),
             LinearLayout.LayoutParams(0, -2, 1f))
-        quadros.addView(quadro(R.drawable.ms_check, "Seguidos", if (dias == 1) "1 dia" else "$dias dias", 0xCCB0739E.toInt()),
+        quadros.addView(quadro(R.drawable.ms_check, "Seguidos", if (dias == 1) "1 dia" else "$dias dias", hc.iconeFundo2),
             LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) })
         h.addView(quadros, LinearLayout.LayoutParams(-1, -2))
         corpo.addView(h, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
@@ -250,7 +250,7 @@ class PlaylistsActivity : AppCompatActivity() {
         }
         val pct = if (total > 0) (visto * 100 / total).toInt() else 0
         val dias = Progresso.diasSeguidos(this)
-        if (App.aurora) { heroiAurora(pct, total, visto, dias); return }
+        App.brilho?.let { heroiAurora(it.heroi, pct, total, visto, dias); return }
         val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun numero(valor: String, rotulo: String, destaque: Boolean = false) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

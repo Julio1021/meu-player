@@ -305,4 +305,29 @@
     <style name="Theme.MeuPlayer.Aurora.Video" parent="Theme.MeuPlayer.Aurora">
         <item name="android:windowBackground">@android:color/black</item>
     </style>
+
+    <!-- Tema Eclipse: obsidiana com coroa âmbar, turquesa e cartão de metal derretido -->
+    <style name="Theme.MeuPlayer.Eclipse" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#FF9A3C</item>
+        <item name="colorOnPrimary">#1A0E04</item>
+        <item name="colorSecondary">#2DD4BF</item>
+        <item name="colorSecondaryContainer">#2EFF9A3C</item>
+        <item name="colorOnSecondaryContainer">#FFD6A8</item>
+        <item name="colorSurface">#14171B</item>
+        <item name="colorOnSurface">#F6F1E9</item>
+        <item name="colorOnSurfaceVariant">#9BA4AA</item>
+        <item name="colorSurfaceContainer">#14171B</item>
+        <item name="colorSurfaceContainerHigh">#1A1D22</item>
+        <item name="colorSurfaceContainerHighest">#1F2328</item>
+        <item name="colorOutline">#3A3F46</item>
+        <item name="colorOutlineVariant">#25292F</item>
+        <item name="android:colorBackground">#08090B</item>
+        <item name="android:windowBackground">#08090B</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.Eclipse.Video" parent="Theme.MeuPlayer.Eclipse">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
 </resources>

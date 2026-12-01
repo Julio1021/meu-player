@@ -55,6 +55,8 @@ object Cena {
                 val u = Uri.parse(local)
                 if (u.scheme == "file") r.setDataSource(u.path) else r.setDataSource(ctx, u)
             } else {
+                // nos dados móveis (qualidade automática/econômica), não gasta internet só com a imagem
+                if (Qualidade.redeMedida(ctx) && Qualidade.modo(ctx) != Qualidade.MAX) return null
                 // a versão menor (360p/480p) tem a mesma cena e chega mais rápido
                 var url = v.economica?.takeIf(CursoApi::ehMp4) ?: v.url
                 url = when {

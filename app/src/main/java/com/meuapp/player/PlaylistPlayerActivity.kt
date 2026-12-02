@@ -917,7 +917,6 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         var secaoAnterior: String? = null
         var linhaAtual: View? = null
         var cartao: LinearLayout? = null
-        val contorno = (cor(R.color.mp_destaque) and 0x00FFFFFF) or 0x4D000000
         for (i in 0 until c.mediaItemCount) {
             val item = c.getMediaItemAt(i)
             val secao = PlaylistAtual.secaoDe[item.mediaId] ?: item.mediaMetadata.artist?.toString().orEmpty()
@@ -927,21 +926,20 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 if (secao.isNotBlank()) destino.addView(Ui.rotulo(this, secao).apply { setPadding(dp(18), dp(14), dp(18), dp(7)) })
                 cartao = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = Ui.cartao(this@PlaylistPlayerActivity, 16f).apply { setStroke(dp(2), contorno) }
+                    background = Ui.cartaoLista(this@PlaylistPlayerActivity)
                     clipToOutline = true
                 }
                 destino.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply {
                     setMargins(dp(14), if (secao.isBlank()) dp(10) else 0, dp(14), 0)
                 })
             } else {
-                cartao!!.addView(View(this).apply { setBackgroundColor(cor(R.color.mp_linha)) },
-                    LinearLayout.LayoutParams(-1, Ui.dp(this, 1.5f).coerceAtLeast(2)))
+                cartao!!.addView(Ui.divisorLista(this))
             }
             val atual = i == c.currentMediaItemIndex
             // o cartão que tem o vídeo tocando ganha contorno de destaque, mais grosso
             val caixa = cartao!!
             if (atual) (caixa.background as? android.graphics.drawable.GradientDrawable)
-                ?.setStroke(Ui.dp(this, 2.5f), cor(R.color.mp_destaque))
+                ?.let { Ui.contornoLista(this, it, true) }
             val e = Progresso.de(this, item.mediaId)
             val linha = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL

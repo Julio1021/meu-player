@@ -324,15 +324,16 @@ class CapituloActivity : AppCompatActivity() {
                 imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
                 rotation = if (aberta) 180f else 0f
             }
+            // mesmo visual da lista do player: contorno grosso, linhas inteiras e o último assistido em destaque
+            val temUltimo = sec.videos.any { it.id == ultimo }
             val cartao = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = Ui.cartao(this@CapituloActivity, 18f)
-                setPadding(0, dp(4), 0, dp(4))
+                background = Ui.cartaoLista(this@CapituloActivity, temUltimo)
+                clipToOutline = true
                 visibility = if (aberta) View.VISIBLE else View.GONE
             }
             sec.videos.forEachIndexed { i, v ->
-                if (i > 0) cartao.addView(View(this).apply { setBackgroundColor(cor(R.color.mp_linha)) },
-                    LinearLayout.LayoutParams(-1, 1).apply { setMargins(dp(60), 0, dp(14), 0) })
+                if (i > 0) cartao.addView(Ui.divisorLista(this))
                 cartao.addView(linhaVideo(sec, v, v.id == ultimo))
             }
             if (s.size > 1) {
@@ -377,7 +378,7 @@ class CapituloActivity : AppCompatActivity() {
         val total = videos.size
         val caixa = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cartao(this@CapituloActivity, 18f)
+            background = Ui.cartaoLista(this@CapituloActivity)
             setPadding(dp(14), dp(12), dp(14), dp(12))
             isClickable = true
             foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
@@ -536,9 +537,10 @@ class CapituloActivity : AppCompatActivity() {
         val l = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(8), dp(14), dp(8))
+            setPadding(dp(6), dp(9), dp(14), dp(9))
             isClickable = true
-            background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+            val toque = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+            if (ultimo) { setBackgroundColor(cor(R.color.mp_destaque_suave)); foreground = toque } else background = toque
             setOnClickListener { tocar(v.id) }
         }
         // botão "aula concluída"
@@ -562,7 +564,7 @@ class CapituloActivity : AppCompatActivity() {
 
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, dp(8), 0) }
         t.addView(Ui.texto(this, (if (num.isNotEmpty()) "$num · " else "") + curto, 15f,
-            if (e.concluido) R.color.mp_texto2 else R.color.mp_texto, ultimo).apply {
+            if (ultimo) R.color.mp_destaque else if (e.concluido) R.color.mp_texto2 else R.color.mp_texto, ultimo).apply {
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         })
         val partes = mutableListOf<String>()
@@ -590,7 +592,7 @@ class CapituloActivity : AppCompatActivity() {
         l.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
         // duração: sempre que conhecida (a do site, a descoberta ou a medida ao tocar)
         val dur = v.duracao.takeIf { it > 0 } ?: (e.duracao / 1000).toInt()
-        l.addView(Ui.texto(this, if (dur > 0) Nomes.tempo(dur) else "", 13f, R.color.mp_texto2))
+        l.addView(Ui.texto(this, if (dur > 0) Nomes.tempo(dur) else "", 13f, if (ultimo) R.color.mp_destaque else R.color.mp_texto2))
         return l
     }
 

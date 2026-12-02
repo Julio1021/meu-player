@@ -118,6 +118,24 @@ object Ui {
         else -> fundo(cor(ctx, R.color.mp_superficie), dp(ctx, raioDp).toFloat(), dp(ctx, 1f), cor(ctx, R.color.mp_linha))
     }
 
+    /**
+     * Cartão de lista de vídeos (player e capítulo): contorno de 2dp na cor de destaque
+     * do tema a 30%; com o vídeo atual dentro, contorno de destaque cheio e mais grosso.
+     */
+    fun cartaoLista(ctx: Context, destacado: Boolean = false): GradientDrawable =
+        cartao(ctx, 16f).apply { contornoLista(ctx, this, destacado) }
+
+    fun contornoLista(ctx: Context, g: GradientDrawable, destacado: Boolean) {
+        val d = cor(ctx, R.color.mp_destaque)
+        if (destacado) g.setStroke(dp(ctx, 2.5f), d) else g.setStroke(dp(ctx, 2f), (d and 0x00FFFFFF) or 0x4D000000)
+    }
+
+    /** Linha que separa os vídeos dentro do cartão de lista. */
+    fun divisorLista(ctx: Context) = android.view.View(ctx).apply {
+        setBackgroundColor(cor(ctx, R.color.mp_linha))
+        layoutParams = android.widget.LinearLayout.LayoutParams(-1, dp(ctx, 1.5f).coerceAtLeast(2))
+    }
+
     /** Cartão principal da tela (nos temas com cenário, o herói colorido; nos outros, o cartão comum). */
     fun cartaoDestaque(ctx: Context, raioDp: Float = 20f): GradientDrawable =
         App.brilho?.cartaoDestaque(dp(ctx, raioDp).toFloat(), dp(ctx, 1f)) ?: cartao(ctx, raioDp)

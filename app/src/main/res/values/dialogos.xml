@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Diálogos e folhas: no Android 12+ o fundo atrás deles fica desfocado (values-v31) -->
+    <style name="Sobreposicao.Dialogo" parent="ThemeOverlay.Material3.MaterialAlertDialog" />
+    <style name="Sobreposicao.Folha" parent="ThemeOverlay.Material3.BottomSheetDialog" />
+</resources>

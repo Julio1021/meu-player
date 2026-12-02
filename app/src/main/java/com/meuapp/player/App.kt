@@ -33,18 +33,10 @@ class App : Application() {
                 temaDe[a] = temaAtual
                 val video = a is OfflinePlayerActivity
                 val player = video || a is PlaylistPlayerActivity || a is YtPlayerActivity
-                when (temaAtual) {
-                    TEMA_VIDRO -> {
-                        a.setTheme(if (player) R.style.Theme_MeuPlayer_Vidro_Video else R.style.Theme_MeuPlayer_Vidro)
-                        if (!video) a.window.setBackgroundDrawable(Vidro.fundo(a))
-                    }
-                    TEMA_VERDE -> a.setTheme(if (player) R.style.Theme_MeuPlayer_Verde_Video else R.style.Theme_MeuPlayer_Verde)
-                    TEMA_AURORA, TEMA_ECLIPSE, TEMA_ECLIPSE_CLARO -> brilho?.let { b ->
-                        a.setTheme(if (player) b.estiloVideo else b.estilo)
-                        if (!video) a.window.setBackgroundDrawable(b.fundo(a))
-                    }
-                    else -> Claros.estilo(temaAtual, player)?.let { a.setTheme(it) }
-                }
+                val b = brilho
+                a.setTheme(if (player) b.estiloVideo else b.estilo)
+                // fundo com os brilhos na cor do tema (as telas de vídeo ficam pretas)
+                if (!video) a.window.setBackgroundDrawable(b.fundo(a))
             }
 
             override fun onActivityPreCreated(a: Activity, b: Bundle?) = vestir(a)
@@ -66,41 +58,43 @@ class App : Application() {
     }
 
     companion object {
-        const val TEMA_SISTEMA = 0
-        const val TEMA_CLARO = 1
-        const val TEMA_ESCURO = 2
+        // os cinco temas (os números antigos continuam valendo para quem já tinha escolhido)
+        const val TEMA_SISTEMA = 0          // antigo "Sistema": vira Lavanda
+        const val TEMA_LAVANDA = 1
+        const val TEMA_SAFIRA = 2
         const val TEMA_VIDRO = 3
-        const val TEMA_VERDE = 4
-        const val TEMA_MENTA = 5
+        const val TEMA_ESMERALDA = 5
         const val TEMA_RUBI = 6
-        const val TEMA_OCEANO = 7
-        const val TEMA_PESSEGO = 8
-        const val TEMA_AMEIXA = 9
-        const val TEMA_CAFE = 10
-        const val TEMA_NEBLINA = 11
-        const val TEMA_AURORA = 12
-        const val TEMA_ECLIPSE = 13
-        const val TEMA_ECLIPSE_CLARO = 14
 
-        @Volatile var temaAtual = TEMA_SISTEMA
+        @Volatile var temaAtual = TEMA_LAVANDA
             private set
 
-        val vidro get() = temaAtual == TEMA_VIDRO
-        /** Tema com cenário próprio (Aurora, Eclipse), ou null. */
-        val brilho: Brilho? get() = when (temaAtual) { TEMA_AURORA -> Aurora; TEMA_ECLIPSE -> Eclipse; TEMA_ECLIPSE_CLARO -> EclipseClaro; else -> null }
+        /** O tema atual (todos são de vidro, com cenário próprio). */
+        val brilho: TemaVidro get() = TemasVidro.de(temaAtual)
 
-        /** Fundo sólido para janelas por cima do site, nos temas de fundo transparente. */
-        fun fundoSolido(): Int? = if (temaAtual == TEMA_VIDRO) Vidro.SOLIDO else brilho?.solido
+        /** Fundo sólido para janelas por cima do site (o fundo dos temas é desenhado). */
+        fun fundoSolido(): Int = brilho.solido
 
-        /** Cor do tema atual quando ele tem paleta própria (Vidro, Verde). */
-        fun corDoTema(id: Int): Int? = when (temaAtual) {
-            TEMA_VIDRO -> Vidro.cor(id)
-            TEMA_VERDE -> Verde.cor(id)
-            TEMA_AURORA, TEMA_ECLIPSE, TEMA_ECLIPSE_CLARO -> brilho?.cor(id)
-            else -> Claros.paletas[temaAtual]?.cores?.get(id)
+        /** Cor do tema atual para [id]. */
+        fun corDoTema(id: Int): Int? = brilho.cor(id)
+
+        /** Converte os temas antigos (eram 15) para um dos cinco atuais. */
+        private fun normalizar(t: Int) = when (t) {
+            TEMA_LAVANDA, TEMA_SAFIRA, TEMA_VIDRO, TEMA_ESMERALDA, TEMA_RUBI -> t
+            4, 14 -> TEMA_ESMERALDA                // Floresta, Eclipse claro
+            7, 11, 12 -> TEMA_SAFIRA               // Oceano, Neblina, Aurora
+            8 -> TEMA_RUBI                         // Pêssego
+            10, 13 -> TEMA_VIDRO                   // Café, Eclipse
+            else -> TEMA_LAVANDA                   // Sistema, Ameixa
         }
 
-        fun tema(ctx: Context) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).getInt("tema", TEMA_SISTEMA)
+        fun tema(ctx: Context): Int {
+            val p = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE)
+            val bruto = p.getInt("tema", TEMA_LAVANDA)
+            val t = normalizar(bruto)
+            if (t != bruto) p.edit().putInt("tema", t).apply()
+            return t
+        }
 
         fun definirTema(ctx: Context, t: Int) {
             ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).edit().putInt("tema", t).apply()
@@ -110,12 +104,7 @@ class App : Application() {
 
         fun aplicarTema(ctx: Context) {
             AppCompatDelegate.setDefaultNightMode(
-                when (tema(ctx)) {
-                    TEMA_SISTEMA -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-                    TEMA_ESCURO, TEMA_VIDRO, TEMA_VERDE, TEMA_AURORA, TEMA_ECLIPSE -> AppCompatDelegate.MODE_NIGHT_YES
-                    // Lavanda e os demais temas claros
-                    else -> AppCompatDelegate.MODE_NIGHT_NO
-                }
+                if (TemasVidro.de(tema(ctx)).escuro) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
             )
         }
     }

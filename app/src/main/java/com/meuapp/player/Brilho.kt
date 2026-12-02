@@ -5,10 +5,14 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 
 /**
- * Tema escuro "com cenário": fundo desenhado (brilhos), cartões de vidro e um
- * cartão principal (herói) com cores próprias. Aurora e Eclipse seguem este molde.
+ * Tema "com cenário": fundo desenhado (brilhos na cor do tema), cartões de vidro
+ * e um cartão principal (herói) na cor principal. Todos os temas seguem este molde.
  */
 interface Brilho {
+    /** Tema escuro (modo noite) ou claro. */
+    val escuro: Boolean
+    /** Cor sólida de superfície (avisos, folhas) — os cartões são translúcidos. */
+    val superficieSolida: Int
     fun cor(id: Int): Int?
     /** Fundo sólido para janelas que ficam por cima do site. */
     val solido: Int

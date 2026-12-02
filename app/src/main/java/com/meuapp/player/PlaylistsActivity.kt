@@ -182,10 +182,10 @@ class PlaylistsActivity : AppCompatActivity() {
     }
 
     /**
-     * Temas com cenário (Aurora, Eclipse): o resumo do curso vira o cartão principal — número
+     * O resumo do curso vira o cartão principal, na cor do tema — número
      * grande, barra de progresso e dois quadros de vidro (faltam / dias seguidos).
      */
-    private fun heroiAurora(hc: Brilho.Heroi, pct: Int, total: Long, visto: Long, dias: Int) {
+    private fun heroi(hc: Brilho.Heroi, pct: Int, total: Long, visto: Long, dias: Int) {
         val branco = hc.texto
         val suave = hc.texto2
         fun txt(t: String, tam: Float, cor: Int, negrito: Boolean = false) = TextView(this).apply {
@@ -250,27 +250,13 @@ class PlaylistsActivity : AppCompatActivity() {
         }
         val pct = if (total > 0) (visto * 100 / total).toInt() else 0
         val dias = Progresso.diasSeguidos(this)
-        App.brilho?.let { heroiAurora(it.heroi, pct, total, visto, dias); return }
-        val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun numero(valor: String, rotulo: String, destaque: Boolean = false) = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(14).toFloat())
-            setPadding(dp(6), dp(10), dp(6), dp(10))
-            addView(Ui.texto(this@PlaylistsActivity, valor, 17f, R.color.mp_destaque, true).apply { gravity = Gravity.CENTER })
-            addView(Ui.texto(this@PlaylistsActivity, rotulo, 12f, R.color.mp_texto2).apply { gravity = Gravity.CENTER })
-        }
-        linha.addView(numero(if (total > 0) "$pct%" else "—", "do curso"), LinearLayout.LayoutParams(0, -2, 1f))
-        linha.addView(numero(if (total > 0) Nomes.duracaoCurta((total - visto).toInt()) else "—", "faltam", destaque = true),
-            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
-        linha.addView(numero(if (dias == 1) "1 dia" else "$dias dias", "seguidos"),
-            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
-        corpo.addView(linha, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+        heroi(App.brilho.heroi, pct, total, visto, dias)
     }
 
     private fun cartao(fundoId: Int = R.color.mp_superficie) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = Ui.fundo(cor(fundoId), dp(20).toFloat(), dp(1), cor(R.color.mp_linha))
+        background = if (fundoId == R.color.mp_superficie) Ui.cartao(this@PlaylistsActivity, 20f)
+            else Ui.fundo(cor(fundoId), dp(20).toFloat(), dp(1), cor(R.color.mp_linha))
         setPadding(dp(16), dp(14), dp(16), dp(14))
     }
 

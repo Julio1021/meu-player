@@ -112,11 +112,9 @@ object Ui {
         if (borda > 0) setStroke(borda, corBorda)
     }
 
-    fun cartao(ctx: Context, raioDp: Float = 16f): GradientDrawable = when {
-        App.vidro -> Vidro.cartao(dp(ctx, raioDp).toFloat(), dp(ctx, 1f))
-        App.brilho != null -> App.brilho!!.cartao(dp(ctx, raioDp).toFloat(), dp(ctx, 1f))
-        else -> fundo(cor(ctx, R.color.mp_superficie), dp(ctx, raioDp).toFloat(), dp(ctx, 1f), cor(ctx, R.color.mp_linha))
-    }
+    /** Cartão de vidro do tema (reflexo no alto, translúcido embaixo, borda clara). */
+    fun cartao(ctx: Context, raioDp: Float = 16f): GradientDrawable =
+        App.brilho.cartao(dp(ctx, raioDp).toFloat(), dp(ctx, 1f))
 
     /**
      * Cartão de lista de vídeos (player e capítulo): contorno de 2dp na cor de destaque
@@ -136,9 +134,9 @@ object Ui {
         layoutParams = android.widget.LinearLayout.LayoutParams(-1, dp(ctx, 1.5f).coerceAtLeast(2))
     }
 
-    /** Cartão principal da tela (nos temas com cenário, o herói colorido; nos outros, o cartão comum). */
+    /** Cartão principal da tela, na cor principal do tema. */
     fun cartaoDestaque(ctx: Context, raioDp: Float = 20f): GradientDrawable =
-        App.brilho?.cartaoDestaque(dp(ctx, raioDp).toFloat(), dp(ctx, 1f)) ?: cartao(ctx, raioDp)
+        App.brilho.cartaoDestaque(dp(ctx, raioDp).toFloat(), dp(ctx, 1f))
 
     fun texto(ctx: Context, t: CharSequence, sp: Float, corId: Int, negrito: Boolean = false) = TextView(ctx).apply {
         text = t
@@ -170,7 +168,7 @@ object Ui {
         val raiz = act.findViewById<View>(android.R.id.content) ?: return
         val s = Snackbar.make(raiz, msg, if (acao != null) 5000 else Snackbar.LENGTH_LONG)
         if (acao != null && aoTocar != null) s.setAction(acao) { aoTocar() }
-        s.setBackgroundTint(cor(act, R.color.mp_superficie2))
+        s.setBackgroundTint(App.brilho.superficieSolida)
         s.setTextColor(cor(act, R.color.mp_texto))
         s.setActionTextColor(cor(act, R.color.mp_destaque))
         s.show()
@@ -222,7 +220,12 @@ class BarraNavegacao(
     init {
         view.inflateMenu(R.menu.navegacao)
         view.labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
-        view.background = Ui.fundo(Ui.cor(act, R.color.mp_nav), Ui.dp(act, 28f).toFloat(), Ui.dp(act, 1f), Ui.cor(act, R.color.mp_linha))
+        // vidro: leve reflexo no alto e borda clara (branca nos temas claros)
+        view.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Ui.cor(act, R.color.mp_nav), Ui.cor(act, R.color.mp_nav))).apply {
+            cornerRadius = Ui.dp(act, 28f).toFloat()
+            setStroke(Ui.dp(act, 1f), if (App.brilho.escuro) 0x38FFFFFF else 0xFFFFFFFF.toInt())
+        }
         view.elevation = Ui.dp(act, 6f).toFloat()
         view.itemActiveIndicatorColor = android.content.res.ColorStateList.valueOf(Ui.cor(act, R.color.mp_destaque_suave))
         // cores: ativo em destaque, inativos discretos

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Vidro de verdade: desfoca o que está atrás do diálogo/folha (se o celular suportar) -->
+    <style name="Sobreposicao.Dialogo" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="android:windowBlurBehindEnabled">true</item>
+        <item name="android:windowBlurBehindRadius">28dp</item>
+        <item name="android:backgroundDimAmount">0.28</item>
+    </style>
+    <style name="Sobreposicao.Folha" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="android:windowBlurBehindEnabled">true</item>
+        <item name="android:windowBlurBehindRadius">28dp</item>
+        <item name="android:backgroundDimAmount">0.28</item>
+    </style>
+</resources>

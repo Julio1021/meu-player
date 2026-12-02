@@ -32,7 +32,7 @@ class App : Application() {
                 if (temaDe.containsKey(a)) return
                 temaDe[a] = temaAtual
                 val video = a is OfflinePlayerActivity
-                val player = video || a is PlaylistPlayerActivity
+                val player = video || a is PlaylistPlayerActivity || a is YtPlayerActivity
                 when (temaAtual) {
                     TEMA_VIDRO -> {
                         a.setTheme(if (player) R.style.Theme_MeuPlayer_Vidro_Video else R.style.Theme_MeuPlayer_Vidro)

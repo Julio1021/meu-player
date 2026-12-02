@@ -353,6 +353,7 @@ class BarraNavegacao(
             val destino = when (id) {
                 R.id.nav_playlists -> Intent(act, PlaylistsActivity::class.java)
                 R.id.nav_aulas -> Intent(act, MainActivity::class.java)
+                R.id.nav_youtube -> Intent(act, YoutubeActivity::class.java)
                 R.id.nav_baixar -> Intent(act, MainActivity::class.java).putExtra("acao", "baixar")
                 R.id.nav_downloads -> Intent(act, DownloadsActivity::class.java)
                 R.id.nav_ajustes -> Intent(act, AjustesActivity::class.java)

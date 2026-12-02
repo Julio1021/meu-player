@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@+id/nav_playlists" android:icon="@drawable/ms_playlist" android:title="Playlists" />
+    <item android:id="@+id/nav_youtube" android:icon="@drawable/ms_youtube" android:title="YouTube" />
     <item android:id="@+id/nav_aulas" android:icon="@drawable/ms_aulas" android:title="Site" />
     <item android:id="@+id/nav_downloads" android:icon="@drawable/ms_biblioteca" android:title="Downloads" />
     <item android:id="@+id/nav_ajustes" android:icon="@drawable/ms_ajustes" android:title="Ajustes" />

@@ -64,6 +64,26 @@
             android:exported="false" />
 
         <activity
+            android:name=".YoutubeActivity"
+            android:exported="true"
+            android:label="Adicionar ao Meu Player"
+            android:launchMode="singleTask">
+            <!-- "Compartilhar" no app do YouTube → adiciona a playlist -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".YtPlayerActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
+            android:theme="@style/Theme.MeuPlayer.Video" />
+
+        <activity
             android:name=".PlaylistPlayerActivity"
             android:exported="false"
             android:launchMode="singleTop"

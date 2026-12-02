@@ -7,7 +7,7 @@ import android.graphics.drawable.LayerDrawable
 
 /**
  * Tema "Eclipse claro": a versão clara do Eclipse, sem o sol — fundo de papel
- * quente com brilhos suaves de âmbar e turquesa, cartões brancos de vidro e
+ * quente com o verde forte do Eclipse subindo da base, cartões brancos de vidro e
  * botões em laranja-queimado (escuro o bastante para ler bem sobre o branco).
  */
 object EclipseClaro : Brilho {
@@ -61,7 +61,7 @@ object EclipseClaro : Brilho {
         GradientDrawable.Orientation.TL_BR, intArrayOf(0xFFFFE3B3.toInt(), 0xFFFFC77E.toInt(), 0xFFF9A65A.toInt())
     ).apply { cornerRadius = raio; setStroke(borda, 0x33C2570C) }
 
-    /** Papel quente com brilhos suaves (sem o sol do Eclipse escuro). */
+    /** Papel quente no alto e o verde forte do Eclipse subindo da base (sem o sol). */
     override fun fundo(ctx: Context): Drawable {
         val dm = ctx.resources.displayMetrics
         val maior = maxOf(dm.widthPixels, dm.heightPixels).toFloat()
@@ -72,10 +72,13 @@ object EclipseClaro : Brilho {
             gradientRadius = raio
         }
         return LayerDrawable(arrayOf(
-            GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFFCF8F2.toInt(), 0xFFF7F1E9.toInt())),
-            brilho(0x38FFB547, 1.0f, 0.0f, maior * 0.50f),     // âmbar no alto
-            brilho(0x262DD4BF, 0.0f, 0.95f, maior * 0.45f),    // turquesa embaixo
-            brilho(0x1AF08A3E, 1.0f, 0.85f, maior * 0.30f)     // toque de cobre
+            // papel quente no alto descendo para um verde-água na base
+            GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFFCF8F2.toInt(), 0xFFF3F3EC.toInt(), 0xFFDDF0EA.toInt())),
+            brilho(0x38FFB547, 1.0f, 0.0f, maior * 0.45f),     // âmbar suave no alto
+            // o verde forte do Eclipse, subindo do canto de baixo
+            brilho(0x8C0FA394.toInt(), 0.0f, 1.0f, maior * 0.62f),
+            brilho(0x5214B8A6, 1.0f, 0.70f, maior * 0.38f),
+            brilho(0x2E0E8C80, 0.5f, 1.0f, maior * 0.40f)
         ))
     }
 }

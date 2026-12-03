@@ -381,10 +381,18 @@ class PlaylistsActivity : AppCompatActivity() {
         val baixados = d?.third ?: 0
         val completo = qtd > 0 && feitos == qtd
         val pct = if (qtd > 0) feitos * 100 / qtd else 0
+        // contorno como nas listas: cor do tema; o capítulo que você está assistindo ganha contorno cheio
+        val atual = Progresso.ultimo(this, ind.slug)?.first == cap.chapterId && !completo
+        val fundoCartao = Ui.cartao(this, 20f).apply {
+            when {
+                completo -> setStroke(dp(2), (cor(R.color.mp_ok) and 0x00FFFFFF) or 0x59000000)
+                else -> Ui.contornoLista(this@PlaylistsActivity, this, atual)
+            }
+        }
         val c = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.cartao(this@PlaylistsActivity, 20f)
+            background = fundoCartao
             setPadding(dp(14), dp(14), dp(14), dp(14))
             isClickable = true
             foreground = ripple()
@@ -398,13 +406,13 @@ class PlaylistsActivity : AppCompatActivity() {
             progress = if (completo) 100 else if (feitos > 0) pct.coerceAtLeast(3) else 0
             indicatorSize = dp(46); trackThickness = dp(4); trackCornerRadius = dp(2)
             setIndicatorColor(cor(if (completo) R.color.mp_ok else R.color.mp_destaque))
-            trackColor = cor(R.color.mp_superficie2)
+            trackColor = (cor(R.color.mp_destaque) and 0x00FFFFFF) or 0x2E000000
         }, FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER))
         if (completo) anel.addView(ImageView(this).apply {
             setImageResource(R.drawable.ms_check); imageTintList = ColorStateList.valueOf(cor(R.color.mp_ok))
         }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
         else anel.addView(Ui.texto(this, if (feitos > 0) "$pct%" else "$n", if (feitos > 0) 11.5f else 15f,
-            if (feitos > 0) R.color.mp_texto else R.color.mp_texto2, true).apply { gravity = Gravity.CENTER },
+            if (feitos > 0) R.color.mp_texto else R.color.mp_destaque, true).apply { gravity = Gravity.CENTER },
             FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         c.addView(anel, LinearLayout.LayoutParams(dp(46), dp(46)))
 

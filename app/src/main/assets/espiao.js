@@ -28,6 +28,51 @@
   }
   var API_RX = /cached-toc|\/v3\/mci\/(items|chapters?|blocks|courses)\//i;
 
+  // "Aula concluída": pedidos que gravam algo no site (POST/PUT/PATCH/DELETE) e
+  // respostas que falam de progresso — para o app aprender a marcar/ler o "assistido".
+  // guardado também na sessão da aba: sobrevive se a página recarregar durante a investigação
+  var ESC = window.__mpEscritas = (function () { try { return JSON.parse(sessionStorage.getItem('mpEsc') || '[]'); } catch (e) { return []; } })();
+  var PROG = window.__mpProgresso = [];
+  var PROG_RX = /watch|assist|conclu|complet|progress|visto|viewed|finish|status|done|check/i;
+  function limpar(t, n) { t = String(t == null ? '' : t); return t.length > n ? t.slice(0, n) + '…' : t; }
+  function corpoTexto(b) {
+    try {
+      if (b == null) return '';
+      if (typeof b === 'string') return b;
+      if (b instanceof URLSearchParams) return b.toString();
+      if (typeof FormData !== 'undefined' && b instanceof FormData) { var o = []; b.forEach(function (v, k) { o.push(k + '=' + v); }); return 'FormData: ' + o.join('&'); }
+      return '[' + Object.prototype.toString.call(b) + ']';
+    } catch (e) { return '?'; }
+  }
+  function nomesCab(h) {
+    var n = [];
+    try {
+      if (!h) return n;
+      if (typeof h.forEach === 'function' && !(h instanceof Array)) h.forEach(function (v, k) { n.push(k); });
+      else if (h instanceof Array) h.forEach(function (p) { n.push(p[0]); });
+      else n = Object.keys(h);
+    } catch (e) {}
+    return n;
+  }
+  function anotarEscrita(metodo, url, corpo, cab, status, resposta) {
+    try {
+      var u = String(url || '');
+      if (/google|facebook|hotjar|clarity|sentry|analytics|doubleclick|tiktok|bing|segment|amplitude|mixpanel|intercom|zendesk|datadog|newrelic/i.test(u)) return;
+      ESC.push({ quando: Date.now(), metodo: metodo, url: u, corpo: limpar(corpo, 3000), cabecalhos: cab || [], status: status, resposta: limpar(resposta, 2500) });
+      if (ESC.length > 150) ESC.shift();
+      try { sessionStorage.setItem('mpEsc', JSON.stringify(ESC.slice(-60))); } catch (e) {}
+    } catch (e) {}
+  }
+  function anotarProgresso(url, txt) {
+    try {
+      var u = String(url || '');
+      if (!txt || typeof txt !== 'string' || !/^\s*[\[{]/.test(txt)) return;
+      if (!PROG_RX.test(u) && !/"(watched|is_?watched|completed|is_?completed|progress|viewed|assistid[oa]|concluid[oa]|finished|done)"\s*:/i.test(txt)) return;
+      PROG.push({ quando: Date.now(), url: u, texto: limpar(txt, 4000) });
+      if (PROG.length > 60) PROG.shift();
+    } catch (e) {}
+  }
+
   function guardarApi(fonte, txt) {
     try {
       if (!txt || typeof txt !== 'string' || txt.length > 8000000) return;
@@ -86,11 +131,22 @@
             else Object.keys(h).forEach(function (k) { guardarCabecalho(u, k, h[k]); });
           }
         } catch (e) {}
+        var metodo = 'GET', corpo = null, cab = [];
+        try {
+          metodo = String((args[1] && args[1].method) || (args[0] && args[0].method) || 'GET').toUpperCase();
+          corpo = args[1] && args[1].body;
+          cab = nomesCab((args[1] && args[1].headers) || (args[0] && args[0].headers));
+        } catch (e) {}
         return of.apply(this, args).then(function (r) {
           try {
             var ct = (r.headers && r.headers.get('content-type')) || '';
-            if (/json|text|javascript|xml|mpegurl/i.test(ct)) {
-              r.clone().text().then(function (t) { analisar(r.url, t); }).catch(function () {});
+            var escrita = metodo !== 'GET' && metodo !== 'HEAD' && metodo !== 'OPTIONS';
+            if (/json|text|javascript|xml|mpegurl/i.test(ct) || escrita) {
+              r.clone().text().then(function (t) {
+                analisar(r.url, t);
+                anotarProgresso(r.url, t);
+                if (escrita) anotarEscrita(metodo, r.url, corpoTexto(corpo), cab, r.status, t);
+              }).catch(function () { if (escrita) anotarEscrita(metodo, r.url, corpoTexto(corpo), cab, r.status, ''); });
             }
           } catch (e) {}
           return r;
@@ -101,15 +157,19 @@
 
   try {
     var P = XMLHttpRequest.prototype, abre = P.open, envia = P.send, poe = P.setRequestHeader;
-    P.setRequestHeader = function (k, v) { guardarCabecalho(this.__mpUrl, k, v); return poe.apply(this, arguments); };
-    P.open = function (m, u) { this.__mpUrl = u; return abre.apply(this, arguments); };
-    P.send = function () {
+    P.setRequestHeader = function (k, v) { (this.__mpCab = this.__mpCab || []).push(k); guardarCabecalho(this.__mpUrl, k, v); return poe.apply(this, arguments); };
+    P.open = function (m, u) { this.__mpUrl = u; this.__mpMetodo = String(m || 'GET').toUpperCase(); return abre.apply(this, arguments); };
+    P.send = function (corpo) {
       var x = this;
       try {
         x.addEventListener('load', function () {
           try {
-            if (x.responseType === '' || x.responseType === 'text') analisar(x.__mpUrl, x.responseText);
-            else if (x.responseType === 'json') analisar(x.__mpUrl, JSON.stringify(x.response));
+            var t = '';
+            if (x.responseType === '' || x.responseType === 'text') t = x.responseText;
+            else if (x.responseType === 'json') t = JSON.stringify(x.response);
+            if (t) { analisar(x.__mpUrl, t); anotarProgresso(x.__mpUrl, t); }
+            var m = x.__mpMetodo || 'GET';
+            if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS') anotarEscrita(m, x.__mpUrl, corpoTexto(corpo), x.__mpCab || [], x.status, t);
           } catch (e) {}
         });
       } catch (e) {}

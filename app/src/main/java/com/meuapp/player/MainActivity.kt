@@ -1566,8 +1566,87 @@ class MainActivity : AppCompatActivity() {
                 "inicio" -> irParaInicio()
                 "investigar" -> iniciarInvestigacao()
                 "investigar_curso" -> investigarCurso()
+                "investigar_concluir" -> iniciarInvestigacaoConcluir()
             }
         }, 300)
+    }
+
+    // ------------------------------------------------------------ investigação "aula concluída"
+
+    private var avisoConcluir: com.google.android.material.snackbar.Snackbar? = null
+
+    /**
+     * Grava o que o site envia quando você marca/desmarca uma aula como assistida
+     * (e o que ele responde sobre o progresso), para o app aprender a fazer o mesmo.
+     */
+    private fun iniciarInvestigacaoConcluir() {
+        webView.evaluateJavascript("(window.__mpEscritas||[]).length=0;(window.__mpProgresso||[]).length=0;" +
+            "try{sessionStorage.removeItem('mpEsc');sessionStorage.setItem('mpInvIni',String(Date.now()))}catch(e){}", null)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Investigar \"aula concluída\"")
+            .setMessage("1. Abra no site a página de uma aula (onde aparece a opção de marcar como assistida/concluída).\n\n" +
+                "2. Marque UMA aula como concluída. Espere 2 segundos.\n\n" +
+                "3. Desmarque a mesma aula.\n\n" +
+                "4. Toque em \"Gerar relatório\" na barra de baixo e me mande o relatório.\n\n" +
+                "Se a página recarregar no meio, tudo bem: o registro continua.")
+            .setPositiveButton("Começar", null)
+            .show()
+        avisoConcluir?.dismiss()
+        avisoConcluir = com.google.android.material.snackbar.Snackbar.make(webView,
+            "Investigando: marque e desmarque uma aula", com.google.android.material.snackbar.Snackbar.LENGTH_INDEFINITE)
+            .setAction("Gerar relatório") { concluirInvestigacaoConcluir() }
+            .apply {
+                setBackgroundTint(App.brilho.superficieSolida)
+                setTextColor(Ui.cor(this@MainActivity, R.color.mp_texto))
+                setActionTextColor(Ui.cor(this@MainActivity, R.color.mp_destaque))
+                show()
+            }
+    }
+
+    private fun concluirInvestigacaoConcluir() {
+        avisoConcluir = null
+        val js = "JSON.stringify({escritas:window.__mpEscritas||[],progresso:window.__mpProgresso||[],url:location.href,titulo:document.title,ini:+(function(){try{return sessionStorage.getItem('mpInvIni')}catch(e){return 0}})()||0," +
+            "botoes:Array.prototype.slice.call(document.querySelectorAll('button,[role=checkbox],input[type=checkbox],[class*=check],[class*=watch],[class*=assist],[class*=conclu],[class*=complet]'))" +
+            ".filter(function(e){var t=(e.innerText||e.getAttribute('aria-label')||e.getAttribute('title')||e.className||'')+'';return /assist|conclu|complet|watch|visto|marcar/i.test(t);})" +
+            ".slice(0,15).map(function(e){return e.tagName.toLowerCase()+' | '+((e.innerText||'').trim().slice(0,60))+' | aria='+(e.getAttribute('aria-label')||'')+' | class='+String(e.className||'').slice(0,120);})})"
+        webView.evaluateJavascript(js) { bruto ->
+            val texto = runCatching { JSONTokener(bruto).nextValue() as? String }.getOrNull() ?: "{}"
+            val o = runCatching { JSONObject(texto) }.getOrElse { JSONObject() }
+            val sb = StringBuilder()
+            sb.append("INVESTIGAÇÃO — AULA CONCLUÍDA\n")
+            sb.append("Meu Player ").append(versaoApp(this)).append(" · ").append(java.util.Date()).append('\n')
+            sb.append("Página: ").append(o.optString("url")).append('\n')
+            sb.append("Título: ").append(o.optString("titulo")).append("\n\n")
+            val ini = o.optLong("ini")
+            val esc = o.optJSONArray("escritas") ?: org.json.JSONArray()
+            val prog = o.optJSONArray("progresso") ?: org.json.JSONArray()
+            fun seg(t: Long) = if (ini > 0 && t > 0) "+%.1fs".format((t - ini) / 1000.0) else ""
+            sb.append("== PEDIDOS QUE GRAVAM ALGO (").append(esc.length()).append(") ==\n")
+            if (esc.length() == 0) sb.append("Nenhum. Confira se marcou/desmarcou a aula depois de tocar em Começar.\n")
+            for (i in 0 until esc.length()) {
+                val e = esc.optJSONObject(i) ?: continue
+                sb.append("\n#").append(i + 1).append(' ').append(seg(e.optLong("quando"))).append('\n')
+                sb.append(e.optString("metodo")).append(' ').append(e.optString("url")).append('\n')
+                sb.append("status: ").append(e.optInt("status")).append('\n')
+                val cab = e.optJSONArray("cabecalhos")
+                if (cab != null && cab.length() > 0) sb.append("cabeçalhos (só os nomes): ").append((0 until cab.length()).joinToString(", ") { cab.optString(it) }).append('\n')
+                sb.append("enviado: ").append(e.optString("corpo").ifBlank { "(vazio)" }).append('\n')
+                sb.append("resposta: ").append(e.optString("resposta").ifBlank { "(vazia)" }).append('\n')
+            }
+            sb.append("\n== RESPOSTAS SOBRE PROGRESSO (").append(prog.length()).append(") ==\n")
+            for (i in 0 until minOf(prog.length(), 25)) {
+                val e = prog.optJSONObject(i) ?: continue
+                sb.append("\n").append(seg(e.optLong("quando"))).append(" GET ").append(e.optString("url")).append('\n')
+                sb.append(e.optString("texto").take(1500)).append('\n')
+            }
+            val bt = o.optJSONArray("botoes")
+            sb.append("\n== BOTÕES/CAIXAS DE \"ASSISTIDO\" NA PÁGINA ==\n")
+            if (bt == null || bt.length() == 0) sb.append("Nenhum encontrado.\n")
+            else for (i in 0 until bt.length()) sb.append("- ").append(bt.optString(i)).append('\n')
+            // tokens de acesso NÃO entram no relatório (só os nomes dos cabeçalhos)
+            Investigacao.relatorio = sb.toString()
+            startActivity(Intent(this, InvestigacaoActivity::class.java))
+        }
     }
 
     /** Relatório do índice do curso (para montar as playlists). */

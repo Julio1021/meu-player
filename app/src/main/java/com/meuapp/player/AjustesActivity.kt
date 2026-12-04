@@ -175,6 +175,11 @@ class AjustesActivity : AppCompatActivity() {
             startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "investigar")
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }
+        divisor(ferr)
+        linha(ferr, R.drawable.ms_check_circulo, "Investigar \"aula concluída\"", "Para sincronizar o assistido com o site") {
+            startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "investigar_concluir")
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }
 
         // Armazenamento
         val arm = secao("Armazenamento")

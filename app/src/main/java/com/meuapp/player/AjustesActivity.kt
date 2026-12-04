@@ -161,6 +161,10 @@ class AjustesActivity : AppCompatActivity() {
 
         // Ferramentas
         val ferr = secao("Ferramentas")
+        linha(ferr, R.drawable.ms_check_circulo, "Sincronizar concluídas com o site",
+            "Estratégia Concursos: o que você conclui no app marca no site, e vice-versa",
+            interruptor(SyncSite.ativo(this), true) { SyncSite.definir(this, it) })
+        divisor(ferr)
         linha(ferr, R.drawable.ms_baixar, "Baixar vídeos da página aberta", "Capítulo inteiro ou só o que está carregado") {
             startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "baixar")
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))

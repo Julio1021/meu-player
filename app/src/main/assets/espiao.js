@@ -67,7 +67,8 @@
     try {
       var u = String(url || '');
       if (!txt || typeof txt !== 'string' || !/^\s*[\[{]/.test(txt)) return;
-      if (!PROG_RX.test(u) && !/"(watched|is_?watched|completed|is_?completed|progress|viewed|assistid[oa]|concluid[oa]|finished|done)"\s*:/i.test(txt)) return;
+      if (/google|facebook|hotjar|clarity|sentry|analytics|linkedin|nr-data|segment/i.test(u)) return;
+      if (!PROG_RX.test(u) && !/"[a-z_]*(watched|completed|complete|progress|viewed|visualiz|assistid|conclu|finished|done|checked)[a-z_]*"\s*:/i.test(txt)) return;
       PROG.push({ quando: Date.now(), url: u, texto: limpar(txt, 4000) });
       if (PROG.length > 60) PROG.shift();
     } catch (e) {}
@@ -89,7 +90,7 @@
       var alvo = /estrategiaconcursos/i.test(u) ? CABEC : (/estrategia/i.test(u) ? CAB : null);
       if (!alvo) return;
       var n = String(nome).toLowerCase();
-      if (/authorization|token|^x-|session|client|tenant|vertical/.test(n) && n !== 'x-requested-with') alvo[nome] = String(valor);
+      if (/authorization|token|^x-|session|client|tenant|vertical|personificado/.test(n) && n !== 'x-requested-with') alvo[nome] = String(valor);
     } catch (e) {}
   }
   var vistos = {};

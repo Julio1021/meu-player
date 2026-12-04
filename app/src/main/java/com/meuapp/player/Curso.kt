@@ -738,6 +738,8 @@ object CursoApi {
                         origem = "ERRO ${e.javaClass.simpleName}: ${e.message}"; ler(f)
                     }
                     progresso(feitos.incrementAndGet(), alvo.size)
+                    // concluídos/posição do site ↔ app (Estratégia Concursos)
+                    if (ec && txt != null) runCatching { SyncSite.aulaEc(ctx, itemId, txt, fresco = origem == "internet") }
                     val sec = txt?.let { t -> runCatching { if (ec) videosEc(t) else videosDe(t) }.onFailure { e -> origem += " · leitura falhou: ${e.message}" }.getOrNull() }
                     linhas[itemId] = "• ${tituloIndice.take(50)} [$itemId] tipos=${cap.tiposPorItem[itemId]}\n   $origem · " +
                         (if (txt == null) "sem resposta" else "${txt.length / 1024} KB · ${sec?.second?.size ?: 0} vídeos · ${if (ec) descreverEc(txt) else descrever(txt)}")
@@ -859,24 +861,34 @@ object Progresso {
         v.put(videoId, JSONObject().put("p", e.posicao).put("d", e.duracao).put("ok", e.concluido).put("t", e.quando))
     }
 
-    /** Guarda a posição; a partir de 95% do vídeo conta como concluído. */
+    /**
+     * Guarda a posição; a partir de 95% do vídeo conta como concluído.
+     * [doSite] = a mudança veio do site (não é enviada de volta para ele).
+     */
     @Synchronized
-    fun posicao(ctx: Context, videoId: String, pos: Long, dur: Long) {
+    fun posicao(ctx: Context, videoId: String, pos: Long, dur: Long, doSite: Boolean = false) {
         val e = de(ctx, videoId)
+        val antes = e.concluido
         e.posicao = pos; if (dur > 0) e.duracao = dur; e.quando = System.currentTimeMillis()
         if (dur > 0 && pos >= dur * 95 / 100) e.concluido = true
         por(ctx, videoId, e)
         salvar(ctx)
+        if (!doSite) {
+            SyncSite.aoPosicao(ctx, videoId, pos)
+            if (!antes && e.concluido) SyncSite.aoMarcar(ctx, videoId, true)
+        }
     }
 
     @Synchronized
-    fun marcar(ctx: Context, videoId: String, concluido: Boolean) {
+    fun marcar(ctx: Context, videoId: String, concluido: Boolean, doSite: Boolean = false) {
         val e = de(ctx, videoId)
+        val mudou = e.concluido != concluido
         e.concluido = concluido
         if (!concluido && e.duracao > 0 && e.posicao >= e.duracao * 95 / 100) e.posicao = 0
         e.quando = System.currentTimeMillis()
         por(ctx, videoId, e)
         salvar(ctx)
+        if (!doSite && mudou) SyncSite.aoMarcar(ctx, videoId, concluido)
     }
 
     /**

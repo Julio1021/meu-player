@@ -1580,12 +1580,12 @@ class MainActivity : AppCompatActivity() {
      * (e o que ele responde sobre o progresso), para o app aprender a fazer o mesmo.
      */
     private fun iniciarInvestigacaoConcluir() {
-        webView.evaluateJavascript("(window.__mpEscritas||[]).length=0;(window.__mpProgresso||[]).length=0;" +
+        webView.evaluateJavascript("(window.__mpEscritas||[]).length=0;" +
             "try{sessionStorage.removeItem('mpEsc');sessionStorage.setItem('mpInvIni',String(Date.now()))}catch(e){}", null)
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Investigar \"aula concluída\"")
-            .setMessage("1. Abra no site a página de uma aula (onde aparece a opção de marcar como assistida/concluída).\n\n" +
-                "2. Marque UMA aula como concluída. Espere 2 segundos.\n\n" +
+            .setMessage("1. Abra no site a página de uma aula.\n\n" +
+                "2. Marque UMA aula como concluída — no Carreiras Jurídicas é a caixinha \"Concluído\" ao lado do item no menu de aulas. Espere 2 segundos.\n\n" +
                 "3. Desmarque a mesma aula.\n\n" +
                 "4. Toque em \"Gerar relatório\" na barra de baixo e me mande o relatório.\n\n" +
                 "Se a página recarregar no meio, tudo bem: o registro continua.")

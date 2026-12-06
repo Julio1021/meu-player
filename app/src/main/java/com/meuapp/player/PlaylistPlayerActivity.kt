@@ -63,6 +63,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             PlaylistAtual.itens.clear()
             PlaylistAtual.secaoDe.clear()
             PlaylistAtual.economica.clear()
+            PlaylistAtual.minima.clear()
             PlaylistAtual.duracoes.clear()
             PlaylistAtual.secoes = secoes
             // vídeos já baixados tocam do celular (lista de downloads lida uma vez só)
@@ -99,7 +100,10 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                         ))
                     }
                     PlaylistAtual.itens[v.id] = b.build()
-                    if (local == null) v.economica?.let { PlaylistAtual.economica[v.id] = it }
+                    if (local == null) {
+                        v.economica?.let { PlaylistAtual.economica[v.id] = it }
+                        v.minima?.let { PlaylistAtual.minima[v.id] = it }
+                    }
                     PlaylistAtual.duracoes[v.id] = v.duracao
                     PlaylistAtual.secaoDe[v.id] = s.titulo
                 }
@@ -870,9 +874,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             else -> {}
         }
         val cap = CapituloCurso(PlaylistAtual.chapterId, PlaylistAtual.nomeCapitulo, 0, emptyList(), emptySet(), emptyMap(), 0)
-        val eco = getSharedPreferences("player", MODE_PRIVATE).getBoolean("baixar_economica", false)
-        val n = BaixarCapitulo.enfileirar(this, PlaylistAtual.slug, cap, PlaylistAtual.secoes, eco, apenas = setOf(id))
-        Ui.aviso(this, if (n > 0) "Baixando este vídeo (${if (eco) "econômica" else "melhor qualidade"})" else "Não consegui baixar este vídeo")
+        val nivel = Qualidade.paraBaixar(this)
+        val n = BaixarCapitulo.enfileirar(this, PlaylistAtual.slug, cap, PlaylistAtual.secoes, nivel, apenas = setOf(id))
+        Ui.aviso(this, if (n > 0) "Baixando este vídeo (${if (nivel == Qualidade.MAX) "melhor qualidade" else Qualidade.nome(nivel).lowercase()})" else "Não consegui baixar este vídeo")
         atualizarBaixar()
     }
 
@@ -913,29 +917,32 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     }
 
     private fun atualizarQualidade() {
-        val eco = Qualidade.efetiva(this) == Qualidade.ECO
-        pinte(pQualidade, (if (Qualidade.modo(this) == Qualidade.AUTO) "Auto " else "") + if (eco) "SD" else "HD",
-            R.drawable.ms_qualidade, Qualidade.modo(this) != Qualidade.AUTO)
-        chipQualidade.text = (if (Qualidade.modo(this) == Qualidade.AUTO) "Auto · " else "") + if (eco) "SD" else "HD"
+        val sigla = Qualidade.sigla(Qualidade.efetiva(this))
+        val auto = Qualidade.modo(this) == Qualidade.AUTO
+        pinte(pQualidade, (if (auto) "Auto " else "") + sigla, R.drawable.ms_qualidade, !auto)
+        chipQualidade.text = (if (auto) "Auto · " else "") + sigla
     }
 
-    /** Escolha da qualidade: automática (Wi-Fi/dados móveis), sempre máxima ou sempre econômica. */
+    /** Escolha da qualidade: automática (Wi-Fi/dados móveis), máxima, econômica ou economia máxima. */
     private fun escolherQualidade() {
-        val modos = arrayOf(Qualidade.AUTO, Qualidade.MAX, Qualidade.ECO)
-        val nomes = arrayOf(
-            "Automática — máxima no Wi-Fi, econômica nos dados móveis",
-            "Sempre a melhor qualidade (mesmo nos dados móveis)",
-            "Sempre econômica (gasta menos dados)"
-        )
+        val modos = Qualidade.modos
+        val nomes = Qualidade.descricoes(this)
         val rede = if (Qualidade.redeMedida(this)) "dados móveis" else "Wi-Fi"
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("Qualidade  ·  agora: ${if (Qualidade.efetiva(this) == Qualidade.ECO) "econômica" else "máxima"} ($rede)")
+            .setTitle("Qualidade  ·  agora: ${Qualidade.nome(Qualidade.efetiva(this)).lowercase()} ($rede)")
             .setSingleChoiceItems(nomes, modos.indexOf(Qualidade.modo(this))) { d, i ->
                 Qualidade.definir(this, modos[i])
                 PlaylistService.instancia?.aplicarQualidade()
                 atualizarQualidade()
                 d.dismiss()
                 Ui.aviso(this, "Qualidade: ${Qualidade.rotulo(this)}")
+            }
+            .setNeutralButton("Nos dados móveis…") { _, _ ->
+                Qualidade.escolherNosDados(this) {
+                    PlaylistService.instancia?.aplicarQualidade()
+                    atualizarQualidade()
+                    Ui.aviso(this, "Automática nos dados móveis: ${Qualidade.nome(Qualidade.nosDados(this)).lowercase()}")
+                }
             }
             .setNegativeButton("Fechar", null)
             .show()

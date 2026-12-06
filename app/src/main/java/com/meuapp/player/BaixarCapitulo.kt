@@ -36,7 +36,7 @@ object BaixarCapitulo {
             p.optString("src").takeIf { it.isNotBlank() }?.let { porLink.putIfAbsent(it.substringBefore('?'), d) }
         }
         return videos.associate { v ->
-            val d = porVideo[v.id] ?: listOfNotNull(v.url, v.economica).firstNotNullOfOrNull { porLink[it.substringBefore('?')] }
+            val d = porVideo[v.id] ?: listOfNotNull(v.url, v.economica, v.minima).firstNotNullOfOrNull { porLink[it.substringBefore('?')] }
             v.id to when {
                 d == null -> Estado(Situacao.NAO_BAIXADO)
                 d.status == Downloads.CONCLUIDO && d.uri != null -> Estado(Situacao.BAIXADO, 100, d)
@@ -48,16 +48,31 @@ object BaixarCapitulo {
         }
     }
 
-    /** Link do vídeo na qualidade pedida (a econômica só quando é um MP4 baixável). */
-    fun link(v: VideoAula, economica: Boolean): String =
-        if (economica) v.economica?.takeIf(CursoApi::ehMp4) ?: v.url else v.url
+    /**
+     * Link do vídeo para baixar na qualidade [nivel] (Qualidade.MAX/ECO/MIN).
+     * Prefere o arquivo .mp4 da qualidade; senão o vídeo em partes (HLS), do qual
+     * o download pega a qualidade certa (ver "nivel" no pedido).
+     */
+    fun link(v: VideoAula, nivel: String): String {
+        fun util(u: String?) = u?.takeIf { CursoApi.ehMp4(it) || CursoApi.ehHls(it) }
+        return when (nivel) {
+            Qualidade.ECO -> util(v.economica) ?: v.url
+            Qualidade.MIN -> v.minima?.takeIf(CursoApi::ehMp4) ?: util(v.minima) ?: link(v, Qualidade.ECO)
+            else -> v.url
+        }
+    }
+
+    /** Dá para baixar este vídeo numa qualidade menor que a máxima? */
+    fun temMenor(v: VideoAula, nivel: String): Boolean = when (nivel) {
+        Qualidade.MAX -> true
+        else -> link(v, nivel) != v.url || CursoApi.ehHls(v.url)
+    }
 
     /** Tamanho aproximado em bytes (quando o site não informa, estima pela duração). */
-    fun tamanho(v: VideoAula, economica: Boolean): Long {
-        val eco = economica && v.economica?.let(CursoApi::ehMp4) == true
-        if (!eco && v.tamanho > 0) return v.tamanho
-        val porSegundo = if (eco) 50_000L else 130_000L   // ~0,4 Mbps (360p) / ~1 Mbps (720p)
-        return v.duracao * porSegundo
+    fun tamanho(v: VideoAula, nivel: String): Long {
+        val efetivo = if (nivel != Qualidade.MAX && temMenor(v, nivel)) nivel else Qualidade.MAX
+        if (efetivo == Qualidade.MAX && v.tamanho > 0) return v.tamanho
+        return v.duracao * Qualidade.bytesPorSegundo(efetivo)   // ~1 Mbps (720p) / ~0,4 Mbps (480p) / ~0,16 Mbps (144p)
     }
 
     fun espacoLivre(): Long = runCatching {
@@ -77,7 +92,7 @@ object BaixarCapitulo {
      * Coloca na fila os vídeos que ainda não estão no celular nem na fila
      * (e de novo os que falharam). Devolve quantos entraram.
      */
-    fun enfileirar(ctx: Context, slug: String, cap: CapituloCurso, secoes: List<Secao>, economica: Boolean, apenas: Set<String>? = null): Int {
+    fun enfileirar(ctx: Context, slug: String, cap: CapituloCurso, secoes: List<Secao>, nivel: String, apenas: Set<String>? = null): Int {
         val todas = entradas(secoes)
         val est = estados(ctx, todas.map { it.video })
         val variasSecoes = secoes.size > 1
@@ -88,7 +103,7 @@ object BaixarCapitulo {
             if (apenas != null && e.video.id !in apenas) return@forEach
             val s = est[e.video.id]
             if (s?.situacao == Situacao.BAIXADO || s?.situacao == Situacao.NA_FILA || s?.situacao == Situacao.BAIXANDO) return@forEach
-            val src = link(e.video, economica)
+            val src = link(e.video, nivel)
             val host = runCatching { java.net.URL(src).host }.getOrNull()
             if (host != null && !cabecalhos.has(host)) cabecalhos.put(host, JSONObject(CursoApi.cabecalhosPara(ctx, src) as Map<*, *>))
             val referer = when {
@@ -106,7 +121,8 @@ object BaixarCapitulo {
                 .put("playlist_slug", slug)
                 .put("playlist_capitulo", cap.chapterId)
                 .put("playlist_nome", cap.nome)
-                .put("qualidade", if (economica) "economica" else "maxima")
+                .put("qualidade", when (nivel) { Qualidade.ECO -> "economica"; Qualidade.MIN -> "minima"; else -> "maxima" })
+                .put("nivel", nivel)
             CursoApi.cabecalhosPara(ctx, src)["User-Agent"]?.let { pedido.put("ua", it) }
             // tenta de novo no mesmo item quando tinha falhado
             val id = BaixarService.iniciar(ctx, pedido, s?.item?.takeIf { s.situacao == Situacao.FALHOU }?.id)

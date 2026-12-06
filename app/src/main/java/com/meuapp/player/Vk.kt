@@ -195,6 +195,7 @@ object Vk {
 
     /** Endereço fixo do app para o vídeo (trocado pelo link atual ao tocar/baixar). */
     private fun pseudo(chave: String, q: String) = "https://vkvideo.ru/mp/$chave/$q.mp4"
+    private fun pseudoHls(chave: String) = "https://vkvideo.ru/mp/$chave/hls.m3u8"
     fun ehPseudo(u: String) = u.startsWith("https://vkvideo.ru/mp/")
 
     private fun baixarLista(ctx: Context, dono: String, lista: String, progresso: (Int, Int) -> Unit): JSONArray {
@@ -248,9 +249,16 @@ object Vk {
             val v = vs.optJSONObject(i) ?: return@mapNotNull null
             val k = v.getString("k")
             val qs = v.optJSONArray("q")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
-            val url = if (qs.isNotEmpty()) pseudo(k, "max") else v.optString("h").takeIf { it.startsWith("http") } ?: return@mapNotNull null
-            val eco = if (qs.size > 1) pseudo(k, "eco") else null
-            VideoAula("vk-$k", v.optString("t"), url, v.optInt("d"), 0L, null, eco)
+            val alturas = qs.map { it.removePrefix("mp4_").toIntOrNull() ?: 0 }.sorted()
+            val temHls = v.optString("h").startsWith("http")
+            val hls = if (temHls) pseudoHls(k) else null
+            val url = if (qs.isNotEmpty()) pseudo(k, "max") else hls ?: return@mapNotNull null
+            val topo = alturas.lastOrNull() ?: 0
+            // econômica: um .mp4 até 480p menor que o máximo; senão o vídeo em partes (HLS) limitado a 480p
+            val eco = if (alturas.any { it in 1..480 && it < topo }) pseudo(k, "eco") else hls?.takeIf { it != url }
+            // economia máxima: o .mp4 de 144p/240p; senão o HLS na menor qualidade; senão a econômica
+            val min = if (alturas.firstOrNull()?.let { it in 1..240 && it < topo } == true) pseudo(k, "min") else hls?.takeIf { it != url } ?: eco
+            VideoAula("vk-$k", v.optString("t"), url, v.optInt("d"), 0L, null, eco, min)
         }
         return if (videos.isEmpty()) emptyList() else listOf(Secao(cap.chapterId, "Vídeos", videos))
     }
@@ -262,12 +270,16 @@ object Vk {
     fun resolver(ctx: Context, pseudo: String): String {
         val partes = pseudo.removePrefix("https://vkvideo.ru/mp/").split('/')
         val chave = partes.getOrNull(0) ?: return pseudo
-        val q = partes.getOrNull(1)?.removeSuffix(".mp4") ?: "max"
+        val q = partes.getOrNull(1)?.substringBefore('.') ?: "max"
         fun escolher(f: JSONObject): String? {
+            if (q == "hls") return listOf("hls", "hls_ondemand", "hls_fmp4").firstNotNullOfOrNull { k -> f.optString(k).takeIf { it.startsWith("http") } }
             val qs = mp4s(f)
             if (qs.isEmpty()) return null
-            // econômica: a melhor até 480p (ou a menor que houver)
-            val k = if (q == "eco") qs.lastOrNull { (it.removePrefix("mp4_").toIntOrNull() ?: 0) <= 480 } ?: qs.first() else qs.last()
+            val k = when (q) {
+                "eco" -> qs.lastOrNull { (it.removePrefix("mp4_").toIntOrNull() ?: 0) <= 480 } ?: qs.first()  // a melhor até 480p
+                "min" -> qs.first()                                                                            // a menor
+                else -> qs.last()                                                                              // a maior
+            }
             return f.optString(k)
         }
         fun valido(u: String?) = u != null && (Regex("[?&/]expires[=/](\\d+)").find(u)?.groupValues?.get(1)?.toLongOrNull()
@@ -281,7 +293,7 @@ object Vk {
             ?: chamar(ctx, "video.get", mapOf("videos" to chave)).optJSONObject("response")?.optJSONArray("items")
         val v = r?.optJSONObject(0) ?: throw IOException("VK: vídeo $chave não encontrado.")
         guardarArquivos(v)
-        return v.optJSONObject("files")?.let { escolher(it) } ?: throw IOException("VK: vídeo sem arquivo .mp4.")
+        return v.optJSONObject("files")?.let { escolher(it) } ?: throw IOException("VK: vídeo sem arquivo nesta qualidade.")
     }
 
     /** Cabeçalhos para o servidor de vídeo do VK. */

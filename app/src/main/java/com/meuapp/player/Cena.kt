@@ -62,6 +62,7 @@ object Cena {
                 url = when {
                     url.contains("/materiais/sign/") -> CursoApi.enderecoFinal(ctx, url)
                     url.contains("cdn.estrategiaconcursos.com.br") -> CursoApi.renovarLink(ctx, slug, capitulo, url)
+                    Vk.ehPseudo(url) -> Vk.resolver(ctx, url)
                     else -> url
                 }
                 r.setDataSource(url, HashMap())

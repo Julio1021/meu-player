@@ -114,6 +114,35 @@ class AjustesActivity : AppCompatActivity() {
         setOnCheckedChangeListener { _, v -> ao(v) }
     }
 
+    // ------------------------------------------------------------ qualidade
+
+    private fun escolherQualidade() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Qualidade ao assistir")
+            .setSingleChoiceItems(Qualidade.descricoes(this), Qualidade.modos.indexOf(Qualidade.modo(this))) { d, i ->
+                Qualidade.definir(this, Qualidade.modos[i])
+                PlaylistService.instancia?.aplicarQualidade()
+                d.dismiss()
+                montar()
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    private fun escolherParaBaixar() {
+        val niveis = arrayOf(Qualidade.MAX, Qualidade.ECO, Qualidade.MIN)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Qualidade ao baixar")
+            .setSingleChoiceItems(arrayOf("Melhor qualidade", "Econômica — até 480p", "Economia máxima — a menor (144p)"),
+                niveis.indexOf(Qualidade.paraBaixar(this))) { d, i ->
+                Qualidade.definirParaBaixar(this, niveis[i])
+                d.dismiss()
+                montar()
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
     // ------------------------------------------------------------ tela
 
     private fun montar() {
@@ -158,6 +187,22 @@ class AjustesActivity : AppCompatActivity() {
                 addView(ImageView(this@AjustesActivity).apply { setImageResource(if (roxo) R.mipmap.ic_coruja_roxa else R.mipmap.ic_coruja_dourada) },
                     FrameLayout.LayoutParams(dp(30), dp(30)))
             }) { escolherIcone() }
+
+        // Qualidade dos vídeos das playlists
+        val video = secao("Qualidade dos vídeos")
+        val modo = Qualidade.modo(this)
+        linha(video, R.drawable.ms_qualidade, "Ao assistir",
+            if (modo == Qualidade.AUTO) "Automática  ·  máxima no Wi-Fi, ${Qualidade.nome(Qualidade.nosDados(this)).lowercase()} nos dados"
+            else Qualidade.descricoes(this)[Qualidade.modos.indexOf(modo)].substringBefore(" (")) { escolherQualidade() }
+        divisor(video)
+        linha(video, null, "Automática nos dados móveis", Qualidade.nome(Qualidade.nosDados(this)) +
+            if (Qualidade.nosDados(this) == Qualidade.MIN) "  ·  144p" else "  ·  até 480p") {
+            Qualidade.escolherNosDados(this) { PlaylistService.instancia?.aplicarQualidade(); montar() }
+        }
+        divisor(video)
+        val nb = Qualidade.paraBaixar(this)
+        linha(video, R.drawable.ms_baixar, "Ao baixar", (if (nb == Qualidade.MAX) "Melhor qualidade" else Qualidade.nome(nb)) +
+            "  ·  usada no botão Baixar do player") { escolherParaBaixar() }
 
         // Ferramentas
         // Notificação e tela de bloqueio

@@ -287,7 +287,7 @@ class BaixarService : Service() {
         }
         // VK Vídeo: o endereço do app vira o link atual do arquivo .mp4
         if (Vk.ehPseudo(src)) {
-            src = Vk.resolver(this, src); t.anota("Link do VK obtido")
+            src = Vk.resolver(this, src); t.p.put("src", src); t.anota("Link do VK obtido")
         }
         t.anota("Fonte do <video>: " + if (src.isEmpty()) "(vazia)" else h.curto(src))
         t.anota("Playlists HLS vistas: ${h.lista("m3u8").size} · DASH vistas: ${h.lista("mpd").size}")
@@ -303,7 +303,14 @@ class BaixarService : Service() {
                 variante.isNotEmpty() -> hls(t, h, variante, t.p.optString("audio").ifEmpty { null }, tmp)
                 src.startsWith("http") && !semQuery.endsWith(".m3u8") && !semQuery.endsWith(".mpd") -> direto(t, h, src, tmp)
                 h.lista("m3u8").isNotEmpty() || semQuery.endsWith(".m3u8") -> {
-                    val v = h.analisar().first()
+                    val vs = h.analisar()   // da melhor para a pior
+                    // econômica: a melhor até 480p; economia máxima: a menor que houver
+                    val v = when (t.p.optString("nivel")) {
+                        Qualidade.ECO -> vs.firstOrNull { it.altura in 1..480 } ?: vs.last()
+                        Qualidade.MIN -> vs.last()
+                        else -> vs.first()
+                    }
+                    if (vs.size > 1) t.anota("Qualidade escolhida: ${v.rotulo()}")
                     hls(t, h, v.url, v.audio, tmp)
                 }
                 h.lista("mpd").isNotEmpty() -> throw Aviso("Este vídeo usa o formato DASH, que o app ainda não baixa.")

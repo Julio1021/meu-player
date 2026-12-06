@@ -730,7 +730,9 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     private fun qualidade(it: Downloads.Item): String? =
-        it.pedido?.let { p -> runCatching { JSONObject(p).optString("qualidade") }.getOrNull() }?.ifEmpty { null }
+        it.pedido?.let { p -> runCatching { JSONObject(p).optString("qualidade") }.getOrNull() }?.ifEmpty { null }?.let { q ->
+            when (q) { "maxima" -> "Melhor qualidade"; "economica" -> "Econômica"; "minima" -> "Economia máxima"; else -> q }
+        }
 
     private fun tamanho(b: Long) = when {
         b >= 1L shl 30 -> String.format(Locale("pt", "BR"), "%.1f GB", b / 1073741824.0)

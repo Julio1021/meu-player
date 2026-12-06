@@ -469,7 +469,7 @@ class CapituloActivity : AppCompatActivity() {
                 fila > 0 -> opcoesFila(videos)
                 tudo -> BarraNavegacao.ir(this, R.id.nav_downloads)
                 falhas > 0 && baixados + falhas == total -> {
-                    val n = BaixarCapitulo.enfileirar(this, slug, c, s, prefs().getBoolean("baixar_economica", false))
+                    val n = BaixarCapitulo.enfileirar(this, slug, c, s, Qualidade.paraBaixar(this))
                     Ui.aviso(this, "$n ${if (n == 1) "vídeo voltou" else "vídeos voltaram"} para a fila")
                     montar()
                 }
@@ -500,10 +500,12 @@ class CapituloActivity : AppCompatActivity() {
     private fun confirmarBaixar(c: CapituloCurso, s: List<Secao>, videos: List<VideoAula>) {
         val faltam = videos.filter { dl[it.id]?.situacao != BaixarCapitulo.Situacao.BAIXADO }
         val jaTem = videos.size - faltam.size
-        val ecoPossivel = faltam.count { it.economica?.let(CursoApi::ehMp4) == true }
+        val ecoPossivel = faltam.count { BaixarCapitulo.temMenor(it, Qualidade.ECO) }
+        val minPossivel = faltam.count { BaixarCapitulo.temMenor(it, Qualidade.MIN) }
         val duracao = faltam.sumOf { it.duracao }
-        val tamMax = faltam.sumOf { BaixarCapitulo.tamanho(it, false) }
-        val tamEco = faltam.sumOf { BaixarCapitulo.tamanho(it, true) }
+        val tamMax = faltam.sumOf { BaixarCapitulo.tamanho(it, Qualidade.MAX) }
+        val tamEco = faltam.sumOf { BaixarCapitulo.tamanho(it, Qualidade.ECO) }
+        val tamMin = faltam.sumOf { BaixarCapitulo.tamanho(it, Qualidade.MIN) }
         val livre = BaixarCapitulo.espacoLivre()
 
         val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(6), dp(22), 0) }
@@ -519,26 +521,49 @@ class CapituloActivity : AppCompatActivity() {
         }
         val rEco = com.google.android.material.radiobutton.MaterialRadioButton(this).apply {
             id = View.generateViewId()
-            text = "Econômica (menor resolução)  ·  cerca de ${tamanhoTexto(tamEco)}"
+            text = "Econômica (até 480p)  ·  cerca de ${tamanhoTexto(tamEco)}"
             isEnabled = ecoPossivel > 0
         }
-        grupo.addView(rMax); grupo.addView(rEco)
-        grupo.check(if (ecoPossivel > 0 && prefs().getBoolean("baixar_economica", false)) rEco.id else rMax.id)
+        val rMin = com.google.android.material.radiobutton.MaterialRadioButton(this).apply {
+            id = View.generateViewId()
+            text = "Economia máxima (144p)  ·  cerca de ${tamanhoTexto(tamMin)}"
+            isEnabled = minPossivel > 0
+        }
+        grupo.addView(rMax); grupo.addView(rEco); grupo.addView(rMin)
+        grupo.check(when (Qualidade.paraBaixar(this)) {
+            Qualidade.MIN -> if (minPossivel > 0) rMin.id else rMax.id
+            Qualidade.ECO -> if (ecoPossivel > 0) rEco.id else rMax.id
+            else -> rMax.id
+        })
         v.addView(grupo)
-        if (ecoPossivel in 1 until faltam.size) v.addView(Ui.texto(this,
-            "Na econômica, ${faltam.size - ecoPossivel} vídeo(s) só existem na melhor qualidade e virão assim.", 12.5f, R.color.mp_texto2).apply { setPadding(0, dp(2), 0, 0) })
-        else if (ecoPossivel == 0) v.addView(Ui.texto(this, "Este capítulo só tem a melhor qualidade para baixar.", 12.5f, R.color.mp_texto2).apply { setPadding(0, dp(2), 0, 0) })
+        val nota = Ui.texto(this, "", 12.5f, R.color.mp_texto2).apply { setPadding(0, dp(2), 0, 0) }
+        v.addView(nota)
+        fun atualizarNota() {
+            val (possiveis, nome) = when (grupo.checkedRadioButtonId) {
+                rEco.id -> ecoPossivel to "econômica"
+                rMin.id -> minPossivel to "economia máxima"
+                else -> -1 to ""
+            }
+            nota.text = when {
+                ecoPossivel == 0 && minPossivel == 0 -> "Este capítulo só tem a melhor qualidade para baixar."
+                possiveis in 1 until faltam.size -> "Na $nome, ${faltam.size - possiveis} vídeo(s) só existem na melhor qualidade e virão assim."
+                grupo.checkedRadioButtonId == rMin.id -> "Vem a menor qualidade que o site tiver (144p; se não houver, 240p ou 360p)."
+                else -> ""
+            }
+            nota.visibility = if (nota.text.isEmpty()) View.GONE else View.VISIBLE
+        }
+        atualizarNota()
 
         val aviso = Ui.texto(this, "", 13f, R.color.mp_texto2).apply { setPadding(0, dp(10), 0, 0) }
         fun atualizarEspaco() {
-            val precisa = if (grupo.checkedRadioButtonId == rEco.id) tamEco else tamMax
+            val precisa = when (grupo.checkedRadioButtonId) { rEco.id -> tamEco; rMin.id -> tamMin; else -> tamMax }
             aviso.text = if (livre < 0) "Os vídeos baixam um por vez, também com o app fechado."
-            else if (precisa > livre) "Espaço livre: ${tamanhoTexto(livre)} — pode não caber tudo. Escolha a econômica ou libere espaço."
+            else if (precisa > livre) "Espaço livre: ${tamanhoTexto(livre)} — pode não caber tudo. Escolha uma qualidade menor ou libere espaço."
             else "Espaço livre: ${tamanhoTexto(livre)}. Os vídeos baixam um por vez, também com o app fechado."
             aviso.setTextColor(cor(if (livre in 0 until precisa) R.color.mp_erro else R.color.mp_texto2))
         }
         atualizarEspaco()
-        grupo.setOnCheckedChangeListener { _, _ -> atualizarEspaco() }
+        grupo.setOnCheckedChangeListener { _, _ -> atualizarEspaco(); atualizarNota() }
         v.addView(aviso)
         if (Pcloud.conectado(this) && Pcloud.auto(this)) v.addView(Ui.texto(this,
             "Envio automático para o pCloud ligado: cada vídeo vai para a nuvem ao terminar.", 12.5f, R.color.mp_texto2).apply { setPadding(0, dp(6), 0, 0) })
@@ -547,9 +572,9 @@ class CapituloActivity : AppCompatActivity() {
             .setTitle("Baixar o capítulo")
             .setView(v)
             .setPositiveButton("Baixar ${faltam.size}") { _, _ ->
-                val eco = grupo.checkedRadioButtonId == rEco.id
-                prefs().edit().putBoolean("baixar_economica", eco).apply()
-                val n = BaixarCapitulo.enfileirar(this, slug, c, s, eco)
+                val nivel = when (grupo.checkedRadioButtonId) { rEco.id -> Qualidade.ECO; rMin.id -> Qualidade.MIN; else -> Qualidade.MAX }
+                Qualidade.definirParaBaixar(this, nivel)
+                val n = BaixarCapitulo.enfileirar(this, slug, c, s, nivel)
                 Ui.aviso(this, "$n ${if (n == 1) "vídeo entrou" else "vídeos entraram"} na fila de downloads")
                 montar()
             }

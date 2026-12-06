@@ -16,7 +16,8 @@ import java.util.concurrent.TimeUnit
 /** Vídeo de uma seção do curso. */
 data class VideoAula(
     val id: String, val nome: String, val url: String, val duracao: Int, val tamanho: Long, val legenda: String?,
-    val economica: String? = null   // versão que gasta menos dados (menor resolução ou HLS adaptativo)
+    val economica: String? = null,  // versão que gasta menos dados: até 480p (ou HLS adaptativo)
+    val minima: String? = null      // a menor qualidade que houver (144p/240p, ou HLS adaptativo)
 )
 
 /** Seção (item) de um capítulo, com seus vídeos. */
@@ -362,8 +363,11 @@ object CursoApi {
                 } }
                 busca(v)
             }.firstOrNull()
-            val menor = urls.filter { qualidadeUrl(it) > 0 }.minByOrNull { qualidadeUrl(it) }?.takeIf { it != melhor }
-            r += VideoAula(id, nomeEc(v, r.size), melhor, duracaoEc(v), 0L, legenda, menor)
+            val comAltura = urls.filter { qualidadeUrl(it) > 0 }
+            // econômica: a melhor até 480p (ou a menor); economia máxima: a menor de todas
+            val menor = comAltura.minByOrNull { qualidadeUrl(it) }?.takeIf { it != melhor }
+            val eco = comAltura.filter { qualidadeUrl(it) <= 480 }.maxByOrNull { qualidadeUrl(it) }?.takeIf { it != melhor } ?: menor
+            r += VideoAula(id, nomeEc(v, r.size), melhor, duracaoEc(v), 0L, legenda, eco, menor)
         }
         return d.optString("nome").trim() to r
     }
@@ -505,7 +509,7 @@ object CursoApi {
 
     fun ehMp4(u: String?) = u != null && u.startsWith("http") && u.substringBefore('?').lowercase().endsWith(".mp4")
 
-    private fun ehHls(u: String?) = u != null && u.startsWith("http") && u.substringBefore('?').lowercase().endsWith(".m3u8")
+    fun ehHls(u: String?) = u != null && u.startsWith("http") && u.substringBefore('?').lowercase().endsWith(".m3u8")
 
     /** Avalia um bloco: o vídeo (se houver) e o motivo, para o diagnóstico. */
     private fun avaliar(sb: JSONObject, ordem: Int): Pair<VideoAula?, String> {
@@ -529,10 +533,13 @@ object CursoApi {
             return null to "$tipo \"${nome.take(40)}\" sem endereço (data=${d.substringBefore('?').takeLast(12).ifBlank { "vazio" }} res=$chaves)"
         }
         val hls = res.optString("data").takeIf(::ehHls) ?: chaves.firstNotNullOfOrNull { k -> rs?.optString(k)?.takeIf(::ehHls) }
-        val menorMp4 = rs?.let { r ->
+        val porAltura = rs?.let { r ->
             chaves.mapNotNull { k -> r.optString(k).takeIf(::ehMp4)?.let { (Regex("\\d{3,4}").find(k)?.value?.toIntOrNull() ?: 0) to it } }
-                .filter { it.first in 1..480 }.minByOrNull { it.first }?.second
-        }
+                .filter { it.first > 0 }
+        }.orEmpty()
+        // econômica: a melhor até 480p; economia máxima: a menor de todas
+        val ecoMp4 = porAltura.filter { it.first <= 480 }.maxByOrNull { it.first }?.second
+        val minMp4 = porAltura.minByOrNull { it.first }?.second
         return VideoAula(
             id = res.optString("id").ifBlank { url.substringBefore('?') },
             nome = nome.ifBlank { "Vídeo ${ordem + 1}" },
@@ -540,7 +547,8 @@ object CursoApi {
             duracao = hms(res.optString("video_duration")),
             tamanho = res.optLong("file_size"),
             legenda = res.optString("captions").takeIf { it.startsWith("http") },
-            economica = (menorMp4 ?: hls)?.takeIf { it != url }
+            economica = (ecoMp4 ?: hls)?.takeIf { it != url },
+            minima = (minMp4?.takeIf { it != url } ?: hls)?.takeIf { it != url }
         ) to "$tipo \"${nome.take(40)}\" ${res.optString("video_duration")} ${if (mp4 != null) "mp4" else "hls"}"
     }
 
@@ -869,7 +877,7 @@ object CursoApi {
 
     /** Arquivo baixado deste vídeo (se houver), para tocar sem internet. */
     fun arquivoLocal(ctx: Context, video: VideoAula): String? {
-        val chaves = listOfNotNull(video.url, video.economica).map { it.substringBefore('?') }.toSet()
+        val chaves = listOfNotNull(video.url, video.economica, video.minima).map { it.substringBefore('?') }.toSet()
         return Downloads.lista(ctx).firstOrNull { d ->
             d.status == Downloads.CONCLUIDO && d.uri != null &&
                 runCatching { JSONObject(d.pedido ?: "{}").let { p ->

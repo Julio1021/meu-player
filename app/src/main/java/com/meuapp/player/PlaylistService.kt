@@ -32,29 +32,35 @@ object PlaylistAtual {
     var nomeCapitulo = ""
     val itens = LinkedHashMap<String, MediaItem>()      // mediaId -> item completo, na melhor qualidade
     val secaoDe = HashMap<String, String>()             // mediaId -> título da seção
-    val economica = HashMap<String, String>()           // mediaId -> endereço que gasta menos dados
+    val economica = HashMap<String, String>()           // mediaId -> endereço que gasta menos dados (até 480p)
+    val minima = HashMap<String, String>()              // mediaId -> endereço da menor qualidade (144p/240p)
     val duracoes = HashMap<String, Int>()               // mediaId -> duração em segundos (0 = ainda não se sabe)
     var secoes: List<Secao> = emptyList()               // seções da playlist (para baixar um vídeo pelo player)
 
     /** O item na qualidade pedida (baixados tocam sempre do aparelho). */
     fun item(id: String, modo: String): MediaItem? {
         val base = itens[id] ?: return null
-        if (modo != Qualidade.ECO) return base
-        val eco = economica[id] ?: return base
-        return base.buildUpon().setUri(eco)
-            .setMimeType(if (eco.substringBefore('?').endsWith(".m3u8", true)) MimeTypes.APPLICATION_M3U8 else null)
+        val alvo = when (modo) {
+            Qualidade.ECO -> economica[id]
+            Qualidade.MIN -> minima[id] ?: economica[id]
+            else -> null
+        } ?: return base
+        return base.buildUpon().setUri(alvo)
+            .setMimeType(if (alvo.substringBefore('?').endsWith(".m3u8", true)) MimeTypes.APPLICATION_M3U8 else null)
             .build()
     }
 }
 
 /**
- * Qualidade dos vídeos: automática (máxima no Wi-Fi, econômica nos dados móveis),
- * sempre máxima ou sempre econômica. A escolha fica salva.
+ * Qualidade dos vídeos: automática (máxima no Wi-Fi; nos dados móveis, econômica
+ * ou economia máxima, à escolha), sempre máxima, sempre econômica (até 480p) ou
+ * sempre economia máxima (a menor que o site tiver, 144p/240p). A escolha fica salva.
  */
 object Qualidade {
     const val AUTO = "auto"
     const val MAX = "max"
     const val ECO = "eco"
+    const val MIN = "min"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("player", Context.MODE_PRIVATE)
     fun modo(ctx: Context) = prefs(ctx).getString("qualidade_playlist", AUTO) ?: AUTO
@@ -65,17 +71,69 @@ object Qualidade {
         ctx.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
     }.getOrDefault(false)
 
+    /** No modo automático, o que usar nos dados móveis: [ECO] ou [MIN]. */
+    fun nosDados(ctx: Context) = if (prefs(ctx).getString("qualidade_dados", ECO) == MIN) MIN else ECO
+    fun definirNosDados(ctx: Context, m: String) = prefs(ctx).edit().putString("qualidade_dados", m).apply()
+
     fun efetiva(ctx: Context) = when (modo(ctx)) {
         MAX -> MAX
         ECO -> ECO
-        else -> if (redeMedida(ctx)) ECO else MAX
+        MIN -> MIN
+        else -> if (redeMedida(ctx)) nosDados(ctx) else MAX
     }
 
-    /** Texto curto para o botão: "Auto · Máxima", "Econômica"… */
+    /** Gasta menos que a máxima (econômica ou economia máxima). */
+    fun economiza(m: String) = m == ECO || m == MIN
+
+    fun nome(m: String) = when (m) {
+        ECO -> "Econômica"
+        MIN -> "Economia máxima"
+        AUTO -> "Automática"
+        else -> "Máxima"
+    }
+
+    /** Sigla do botão do player: HD, SD ou Mín. */
+    fun sigla(m: String) = when (m) { ECO -> "SD"; MIN -> "Mín"; else -> "HD" }
+
+    /** Texto curto: "Auto · Máxima", "Econômica", "Economia máxima"… */
     fun rotulo(ctx: Context): String {
-        val ef = if (efetiva(ctx) == ECO) "Econômica" else "Máxima"
+        val ef = nome(efetiva(ctx))
         return if (modo(ctx) == AUTO) "Auto · $ef" else ef
     }
+
+    /** Opções do menu (mesma ordem em Ajustes e no player). */
+    val modos = arrayOf(AUTO, MAX, ECO, MIN)
+    fun descricoes(ctx: Context) = arrayOf(
+        "Automática — máxima no Wi-Fi, ${if (nosDados(ctx) == MIN) "economia máxima" else "econômica"} nos dados móveis",
+        "Sempre a melhor qualidade (mesmo nos dados móveis)",
+        "Econômica — até 480p (gasta bem menos dados)",
+        "Economia máxima — a menor que houver, 144p (gasta o mínimo)"
+    )
+
+    /** Pergunta o que usar nos dados móveis no modo automático; [depois] roda ao escolher. */
+    fun escolherNosDados(ctx: Context, depois: () -> Unit) {
+        val opcoes = arrayOf(ECO, MIN)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
+            .setTitle("Automática: nos dados móveis")
+            .setSingleChoiceItems(arrayOf("Econômica — até 480p", "Economia máxima — a menor (144p)"), opcoes.indexOf(nosDados(ctx))) { d, i ->
+                definirNosDados(ctx, opcoes[i])
+                d.dismiss()
+                depois()
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    /** Qualidade escolhida por último para baixar (máxima, econômica ou economia máxima). */
+    fun paraBaixar(ctx: Context): String {
+        val p = prefs(ctx)
+        p.getString("baixar_qualidade", null)?.let { return if (it == ECO || it == MIN) it else MAX }
+        return if (p.getBoolean("baixar_economica", false)) ECO else MAX   // escolha da versão anterior
+    }
+    fun definirParaBaixar(ctx: Context, m: String) = prefs(ctx).edit().putString("baixar_qualidade", m).apply()
+
+    /** Bytes por segundo aproximados (para estimar o tamanho dos downloads). */
+    fun bytesPorSegundo(m: String) = when (m) { ECO -> 50_000L; MIN -> 20_000L; else -> 130_000L }
 }
 
 /**
@@ -338,6 +396,7 @@ class PlaylistService : MediaSessionService() {
                     when {
                         u.contains("/materiais/sign/") -> CursoApi.enderecoFinal(this, u)
                         u.contains("cdn.estrategiaconcursos.com.br") -> CursoApi.urlFresca(this, u)
+                        Vk.ehPseudo(u) -> Vk.resolver(this, u)
                         else -> Unit
                     }
                 }
@@ -345,10 +404,18 @@ class PlaylistService : MediaSessionService() {
         }
     }
 
-    /** No HLS (vídeo adaptativo), "econômica" limita a resolução a SD. */
+    /**
+     * No vídeo em partes (HLS, que traz várias qualidades), "econômica" limita a
+     * 480p e "economia máxima" a 144p — se o site não tiver 144p, o player fica
+     * na menor que houver.
+     */
     private fun limitarResolucao(p: Player, modo: String) {
         val b = p.trackSelectionParameters.buildUpon()
-        if (modo == Qualidade.ECO) b.setMaxVideoSizeSd() else b.clearVideoSizeConstraints()
+        when (modo) {
+            Qualidade.ECO -> b.setMaxVideoSize(854, 480)
+            Qualidade.MIN -> b.setMaxVideoSize(256, 144)
+            else -> b.clearVideoSizeConstraints()
+        }
         p.trackSelectionParameters = b.build()
     }
 

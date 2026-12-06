@@ -80,6 +80,9 @@ setInterval(aplicar,2000);
     private var pronto = false
     var tocando = false
         private set
+    /** Último estado do IFrame (-1 = nenhum ainda). Estados 3 e 5 não mudam [tocando]. */
+    var estadoAtual = YtFundoDecisao.ESTADO_NAO_INICIADO
+        private set
     var posAtual = 0.0
         private set
     var durAtual = 0.0
@@ -104,6 +107,20 @@ setInterval(aplicar,2000);
 
     /** Há um vídeo carregado (tocando ou pausado)? */
     fun ativo() = web != null && playlist != null
+
+    /** Tocando agora ou carregando para tocar (o flag [tocando] sozinho mente no buffering). */
+    val tocandoOuCarregando get() = YtFundoDecisao.tocandoOuCarregando(tocando, estadoAtual)
+
+    /** O usuário pausou de propósito (estado 2). Buffering não é pausa. */
+    val pausadoPeloUsuario get() = YtFundoDecisao.pausadoPeloUsuario(estadoAtual, tocando)
+
+    /**
+     * Mantém o vídeo em segundo plano ao sair da tela? 2º plano ligado +
+     * vídeo carregado, sem pausa explícita — mesmo que [tocando] ainda
+     * esteja false (carregando ou antes do primeiro estado do IFrame).
+     */
+    fun continuarEmFundo(): Boolean =
+        YtFundoDecisao.decidirContinuar(fundo(), ativo(), estadoAtual, pausadoPeloUsuario)
 
     // ---------------------------------------------------------------- página
 
@@ -278,6 +295,8 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         val p = playlist ?: return
         val v = atual ?: return
         erroCodigo = null
+        // novo vídeo carregando: o estado do anterior (ex.: pausado) não vale mais
+        estadoAtual = YtFundoDecisao.ESTADO_NAO_INICIADO
         tela?.erro(null)
         val e = Progresso.de(ctx, YouTube.chave(v.id))
         val dur = if (e.duracao > 0) e.duracao else v.duracao * 1000L
@@ -293,9 +312,11 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
 
     private fun aoMudarEstado(s: Int) {
         when (s) {
-            1 -> { tocando = true; js("taxa($velocidade)"); aplicarQualidade(forcar = true); erroCodigo = null; tela?.erro(null) }
-            2 -> { tocando = false; guardar() }
-            0 -> { tocando = false; aoTerminar() }
+            1 -> { estadoAtual = s; tocando = true; js("taxa($velocidade)"); aplicarQualidade(forcar = true); erroCodigo = null; tela?.erro(null) }
+            2 -> { estadoAtual = s; tocando = false; guardar() }
+            0 -> { estadoAtual = s; tocando = false; aoTerminar() }
+            // carregando (3) ou na fila (5): não muda [tocando] — o vídeo não foi pausado
+            3, 5 -> { estadoAtual = s }
         }
         notificar()
         tela?.atualizar()
@@ -414,7 +435,9 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         if (!fundo()) { YtFundoService.parar(ctx); return }
         val p = playlist ?: return
         val v = atual ?: return
-        if (ligar && tocando) YtFundoService.ligar(ctx)
+        // liga o serviço em foreground quando o vídeo deve continuar fora da tela,
+        // mesmo antes do primeiro estado do IFrame (tocando ainda false)
+        if (ligar && continuarEmFundo()) YtFundoService.ligar(ctx)
         YtFundoService.atualizar(v.id, v.titulo, "${indice + 1} de ${p.videos.size}  ·  ${p.nome}", tocando,
             (posAtual * 1000).toLong(), (if (durAtual > 0) durAtual else v.duracao.toDouble()).times(1000).toLong(),
             indice > 0, indice + 1 < p.videos.size || repetir == 2, velocidade)
@@ -447,6 +470,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         web = null
         pronto = false
         tocando = false
+        estadoAtual = YtFundoDecisao.ESTADO_NAO_INICIADO
         playlist = null
         qAplicada = null; qualidadeAtual = null
         timerFim = 0; timerFimDoVideo = false

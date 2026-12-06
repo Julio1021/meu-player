@@ -192,7 +192,7 @@ class CapituloActivity : AppCompatActivity() {
                 Ui.aviso(this@CapituloActivity, "Diagnóstico copiado")
             }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
-        if (!CursoApi.ehConcursos(slug)) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        if (!CursoApi.ehConcursos(slug) && !Qc.eh(slug)) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
             text = "Investigar os nomes dos vídeos"; isAllCaps = false; textSize = 13f
             setOnClickListener { investigarNomes() }
         }, LinearLayout.LayoutParams(-1, -2))

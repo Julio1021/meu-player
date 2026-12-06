@@ -135,7 +135,8 @@ class PlaylistService : MediaSessionService() {
                     if (f == u) spec.withAdditionalHeaders(CursoApi.cabecalhosPara(this, u))
                     else spec.withUri(android.net.Uri.parse(f))
                 }
-                (spec.uri.host ?: "").endsWith("estrategia.com") -> spec.withAdditionalHeaders(CursoApi.cabecalhosPara(this, u))
+                (spec.uri.host ?: "").let { h -> h.endsWith("estrategia.com") || h.endsWith("grupoq.io") || h.endsWith("qconcursos.com") } ->
+                    spec.withAdditionalHeaders(CursoApi.cabecalhosPara(this, u))
                 else -> spec
             }
         }

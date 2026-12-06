@@ -134,6 +134,7 @@ object CursoApi {
             m["Origin"] = "https://www.estrategiaconcursos.com.br"
             m["Referer"] = "https://www.estrategiaconcursos.com.br/"
         }
+        if (host.endsWith("qconcursos.com") || host.endsWith("grupoq.io")) return Qc.cabecalhos(ctx, url, prefs(ctx).getString("ua", null))
         prefs(ctx).getString("ua", null)?.let { m["User-Agent"] = it }
         CookieManager.getInstance().getCookie(url)?.let { m["Cookie"] = it }
         return m
@@ -177,7 +178,11 @@ object CursoApi {
     fun indice(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
         val arq = File(pasta(ctx, slug), "indice.json")
         if (!atualizar) memIndice[slug]?.let { (t, ind) -> if (arq.lastModified() == t) return ind }
-        val ind = if (ehConcursos(slug)) indiceEc(ctx, slug, atualizar) else indiceCj(ctx, slug, atualizar)
+        val ind = when {
+            Qc.eh(slug) -> Qc.indice(ctx, slug, atualizar)
+            ehConcursos(slug) -> indiceEc(ctx, slug, atualizar)
+            else -> indiceCj(ctx, slug, atualizar)
+        }
         memIndice[slug] = arq.lastModified() to ind
         return ind
     }
@@ -699,6 +704,14 @@ object CursoApi {
         val log = StringBuilder()
         log.append("Capítulo: ${cap.nome} (${cap.chapterId}) · seções: ${cap.itens.size} · com vídeo pelo índice: ${cap.itensComVideo.size}\n")
         log.append("Tempo de vídeo pelo site: ${cap.estimativa / 60} min\n")
+        if (Qc.eh(slug)) {
+            val r = Qc.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, progresso = progresso, log = log)
+            val achados = r.flatMap { it.videos }
+            log.append("Resultado: ${achados.size} vídeos · ${achados.sumOf { it.duracao } / 60} min\n")
+            diagnostico = log.toString()
+            if (r.isNotEmpty()) salvarResumo(ctx, slug, cap.chapterId, r)
+            return r
+        }
         if (ehConcursos(slug)) log.append("Estratégia Concursos · aula ${cap.chapterId} · cabeçalhos salvos: ${cabecalhosPara(ctx, "$EC_API/").keys.joinToString()}\n")
         else log.append("Pedido: ${urlItem(ctx, "{id}", 1)} · cabeçalhos salvos: ${cabecalhosPara(ctx, API).keys.joinToString()}\n")
         // todas as seções (o índice às vezes não marca uma seção que tem vídeo): nenhum vídeo fica de fora
@@ -760,6 +773,8 @@ object CursoApi {
 
     /** Seções já guardadas no aparelho (sem internet; para o cartão "Continuar assistindo"). */
     fun secoesSalvas(ctx: Context, slug: String, cap: CapituloCurso): List<Secao>? {
+        if (Qc.eh(slug)) return runCatching { Qc.secoes(ctx, slug, cap, rede = false, atualizar = false, progresso = { _, _ -> }, log = StringBuilder()) }
+            .getOrNull()?.takeIf { it.isNotEmpty() }
         val ec = ehConcursos(slug)
         val dir = File(pasta(ctx, slug), "itens2")
         val duracoes = runCatching { JSONObject(ler(File(pasta(ctx, slug), "duracoes.json")) ?: "{}") }.getOrElse { JSONObject() }

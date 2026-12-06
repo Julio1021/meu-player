@@ -125,7 +125,7 @@ class PlaylistsActivity : AppCompatActivity() {
                     setOnClickListener { escolherCurso() }
                 }
             }
-            chip.addView(Ui.texto(this, (if (CursoApi.ehConcursos(slug ?: "")) "Concursos · " else "") + nomeCurso.trim(), 13.5f, R.color.mp_destaque, true).apply {
+            chip.addView(Ui.texto(this, (when { Qc.eh(slug ?: "") -> "Qconcursos · "; CursoApi.ehConcursos(slug ?: "") -> "Concursos · "; else -> "" }) + nomeCurso.trim(), 13.5f, R.color.mp_destaque, true).apply {
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(-2, -2).apply { weight = 1f })
             if (cursos.size > 1) chip.addView(ImageView(this).apply {
@@ -428,7 +428,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 completo -> "concluído"
                 qtd > 0 && feitos > 0 -> "$feitos/$qtd"
                 qtd > 0 -> "$qtd vídeos"
-                CursoApi.ehConcursos(ind.slug) -> "toque para ver os vídeos"
+                CursoApi.ehConcursos(ind.slug) || Qc.eh(ind.slug) -> "toque para ver os vídeos"
                 else -> "${cap.itensComVideo.size} seções"
             },
             when {

@@ -91,7 +91,11 @@ object BaixarCapitulo {
             val src = link(e.video, economica)
             val host = runCatching { java.net.URL(src).host }.getOrNull()
             if (host != null && !cabecalhos.has(host)) cabecalhos.put(host, JSONObject(CursoApi.cabecalhosPara(ctx, src) as Map<*, *>))
-            val referer = if (CursoApi.ehConcursos(slug)) "https://www.estrategiaconcursos.com.br/" else "https://cj.estrategia.com/"
+            val referer = when {
+                Qc.eh(slug) -> "${Qc.SITE}/"
+                CursoApi.ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/"
+                else -> "https://cj.estrategia.com/"
+            }
             val pedido = JSONObject()
                 .put("titulo", titulo(cap, e, todas.size, variasSecoes))
                 .put("src", src)

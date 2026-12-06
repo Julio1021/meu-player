@@ -246,3 +246,263 @@ object QcInvestigacao {
         }
     }
 }
+
+/**
+ * Cursos do Qconcursos (elite.qconcursos.com) como playlists:
+ *  - índice: /cursos/{curso}/central-de-preparacao.data → disciplinas (capítulos) →
+ *    assuntos (seções) → vídeos (os repetidos entre assuntos aparecem uma vez só);
+ *  - vídeo: /cursos/{curso}/videoaulas/{id}.data → código do vídeo no servidor
+ *    proteus.grupoq.io → lista HLS "levels.m3u8" (o player do app toca e mede a duração).
+ */
+object Qc {
+    const val SITE = "https://elite.qconcursos.com"
+    private const val PROTEUS = "https://proteus.grupoq.io/videos/"
+    private val UUID_RX = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+    fun eh(slug: String) = slug.startsWith("qc-")
+    fun curso(slug: String) = slug.removePrefix("qc-")
+
+    /** Cabeçalhos para o site e para o servidor de vídeo (login pelos cookies do app). */
+    fun cabecalhos(ctx: Context, url: String, ua: String?): Map<String, String> {
+        val m = LinkedHashMap<String, String>()
+        m["Origin"] = SITE
+        m["Referer"] = "$SITE/"
+        m["User-Agent"] = ua ?: runCatching { WebSettings.getDefaultUserAgent(ctx) }.getOrDefault("Mozilla/5.0")
+        CookieManager.getInstance().getCookie(url)?.let { m["Cookie"] = it }
+        return m
+    }
+
+    private fun get(ctx: Context, url: String): String {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15_000; c.readTimeout = 40_000
+            CursoApi.cabecalhosPara(ctx, url).forEach { (k, v) -> c.setRequestProperty(k, v) }
+            c.setRequestProperty("Accept", "*/*")
+            val code = c.responseCode
+            if (code == 401 || code == 403) throw SemLogin("O Qconcursos pediu login de novo (HTTP $code).")
+            if (code !in 200..299) throw java.io.IOException("HTTP $code")
+            return c.inputStream.use { String(it.readBytes()) }
+        } finally { c.disconnect() }
+    }
+
+    private fun pasta(ctx: Context, slug: String) = java.io.File(java.io.File(ctx.filesDir, "cursos"), slug).apply { mkdirs() }
+    private fun gravar(f: java.io.File, t: String) { val tmp = java.io.File(f.path + ".tmp"); tmp.writeText(t); tmp.renameTo(f) }
+
+    // ---------------------------------------------------------------- índice
+
+    /** Árvore compacta guardada: disciplinas → assuntos → vídeos. */
+    private fun arvore(ctx: Context, slug: String, atualizar: Boolean): JSONObject {
+        val f = java.io.File(pasta(ctx, slug), "indice.json")
+        if (!atualizar && f.exists()) runCatching { return JSONObject(f.readText()) }
+        val c = curso(slug)
+        val dec = TurboStream.decodificar(get(ctx, "$SITE/cursos/$c/central-de-preparacao.data"))
+            ?: throw java.io.IOException("Resposta vazia do Qconcursos")
+        val disciplinas = acharDisciplinas(dec) ?: throw java.io.IOException("Não encontrei as disciplinas do curso")
+        val saida = JSONArray()
+        for (i in 0 until disciplinas.length()) {
+            val d = disciplinas.optJSONObject(i) ?: continue
+            val vistos = HashSet<String>()
+            val assuntos = JSONArray()
+            // vídeos ligados direto à disciplina
+            val diretos = JSONArray().also { videosDe(d, it, vistos) }
+            if (diretos.length() > 0) assuntos.put(JSONObject().put("id", d.optString("id")).put("t", d.optString("title")).put("v", diretos))
+            val filhos = d.optJSONArray("children") ?: JSONArray()
+            for (j in 0 until filhos.length()) {
+                val a = filhos.optJSONObject(j) ?: continue
+                val vs = JSONArray()
+                juntar(a, vs, vistos)
+                if (vs.length() > 0) assuntos.put(JSONObject().put("id", a.optString("id")).put("t", a.optString("title").trim()).put("v", vs))
+            }
+            if (assuntos.length() > 0) saida.put(JSONObject().put("id", d.optString("id")).put("t", d.optString("title").trim()).put("a", assuntos))
+        }
+        val o = JSONObject().put("nome", nomeDoCurso(dec, c)).put("d", saida)
+        gravar(f, o.toString())
+        return o
+    }
+
+    /** A lista de disciplinas: a maior lista de itens {title, children/contents} com vídeos. */
+    private fun acharDisciplinas(raiz: Any?): JSONArray? {
+        var melhor: JSONArray? = null; var melhorN = 0
+        fun contar(x: Any?): Int = when (x) {
+            is JSONObject -> (if (x.optString("kind") == "video") 1 else 0) + x.keys().asSequence().sumOf { contar(x.opt(it)) }
+            is JSONArray -> (0 until x.length()).sumOf { contar(x.opt(it)) }
+            else -> 0
+        }
+        fun andar(x: Any?) {
+            when (x) {
+                is JSONArray -> {
+                    val objs = (0 until x.length()).mapNotNull { x.optJSONObject(it) }
+                    if (objs.isNotEmpty() && objs.all { it.has("title") && (it.has("children") || it.has("contents")) }) {
+                        val n = contar(x)
+                        if (n > melhorN) { melhorN = n; melhor = x }
+                    }
+                    objs.forEach { andar(it) }
+                }
+                is JSONObject -> x.keys().forEach { andar(x.opt(it)) }
+            }
+        }
+        andar(raiz)
+        return melhor
+    }
+
+    /** Vídeos de um nó (em ordem) e depois dos filhos, sem repetir. */
+    private fun juntar(no: JSONObject, saida: JSONArray, vistos: MutableSet<String>) {
+        videosDe(no, saida, vistos)
+        val filhos = no.optJSONArray("children") ?: return
+        for (i in 0 until filhos.length()) filhos.optJSONObject(i)?.let { juntar(it, saida, vistos) }
+    }
+
+    private fun videosDe(no: JSONObject, saida: JSONArray, vistos: MutableSet<String>) {
+        val cs = no.optJSONArray("contents") ?: return
+        val lista = (0 until cs.length()).mapNotNull { cs.optJSONObject(it) }
+            .filter { it.optString("kind") == "video" }
+            .sortedBy { it.optInt("order", 0) }
+        lista.forEach { v ->
+            val id = v.optString("id")
+            if (id.isNotBlank() && vistos.add(id)) saida.put(JSONObject().put("id", id).put("t", v.optString("name").trim()))
+        }
+    }
+
+    private fun nomeDoCurso(dec: Any?, curso: String): String {
+        var achado: String? = null
+        fun andar(x: Any?) {
+            if (achado != null) return
+            when (x) {
+                is JSONObject -> {
+                    if (x.optString("slug") == curso) (x.optString("title").ifBlank { x.optString("name") }).takeIf { it.isNotBlank() }?.let { achado = it; return }
+                    x.keys().forEach { andar(x.opt(it)) }
+                }
+                is JSONArray -> for (i in 0 until x.length()) andar(x.opt(i))
+            }
+        }
+        andar(dec)
+        return achado ?: curso.replace(Regex("-\\d+$"), "").split('-')
+            .joinToString(" ") { p -> p.replaceFirstChar { it.uppercase() } }
+    }
+
+    fun indice(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
+        val a = arvore(ctx, slug, atualizar)
+        val ds = a.optJSONArray("d") ?: JSONArray()
+        val caps = (0 until ds.length()).mapNotNull { i ->
+            val d = ds.optJSONObject(i) ?: return@mapNotNull null
+            val assuntos = d.optJSONArray("a") ?: JSONArray()
+            val itens = (0 until assuntos.length()).map { j -> assuntos.getJSONObject(j).let { it.getString("id") to it.optString("t") } }
+            val n = (0 until assuntos.length()).sumOf { j -> assuntos.getJSONObject(j).optJSONArray("v")?.length() ?: 0 }
+            CapituloCurso(d.getString("id"), d.optString("t").ifBlank { "Disciplina ${i + 1}" }, i, itens, itens.map { it.first }.toSet(),
+                emptyMap(), 0, "$n ${if (n == 1) "vídeo" else "vídeos"} · ${itens.size} ${if (itens.size == 1) "assunto" else "assuntos"}")
+        }
+        val nome = a.optString("nome")
+        CursoApi.registrarCurso(ctx, slug, nome)
+        return IndiceCurso(slug, curso(slug), nome, caps)
+    }
+
+    // ---------------------------------------------------------------- vídeos
+
+    private fun cacheVideos(ctx: Context, slug: String) = java.io.File(pasta(ctx, slug), "videos.json")
+
+    /**
+     * Seções (assuntos) do capítulo com os vídeos. Os endereços já descobertos ficam
+     * guardados; os que faltam são buscados ([rede] = pode usar a internet).
+     */
+    fun secoes(ctx: Context, slug: String, cap: CapituloCurso, rede: Boolean, atualizar: Boolean,
+               progresso: (Int, Int) -> Unit, log: StringBuilder): List<Secao> {
+        val a = arvore(ctx, slug, false)
+        val d = (0 until (a.optJSONArray("d")?.length() ?: 0)).mapNotNull { a.getJSONArray("d").optJSONObject(it) }
+            .firstOrNull { it.optString("id") == cap.chapterId } ?: return emptyList()
+        val assuntos = d.optJSONArray("a") ?: JSONArray()
+        val cache = synchronized(this) { runCatching { JSONObject(cacheVideos(ctx, slug).readText()) }.getOrElse { JSONObject() } }
+        val todos = (0 until assuntos.length()).flatMap { i ->
+            val vs = assuntos.getJSONObject(i).optJSONArray("v") ?: JSONArray()
+            (0 until vs.length()).map { vs.getJSONObject(it).getString("id") }
+        }
+        val faltam = if (!rede) emptyList() else todos.filter { atualizar || !cache.has(it) }
+        log.append("Qconcursos · ${todos.size} vídeos · guardados: ${todos.count { cache.has(it) }} · a buscar: ${faltam.size}\n")
+        if (faltam.isNotEmpty()) {
+            val feitos = java.util.concurrent.atomic.AtomicInteger(0)
+            val erros = java.util.concurrent.ConcurrentHashMap<String, String>()
+            var semLogin: SemLogin? = null
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+            try {
+                pool.invokeAll(faltam.map { id ->
+                    java.util.concurrent.Callable {
+                        try {
+                            val (u, dur) = resolver(ctx, slug, id)
+                            synchronized(cache) { cache.put(id, JSONObject().put("u", u).put("d", dur)) }
+                        } catch (e: SemLogin) { semLogin = e; erros[id] = e.message ?: "sem login" }
+                        catch (e: Exception) { erros[id] = "${e.javaClass.simpleName}: ${e.message}" }
+                        progresso(feitos.incrementAndGet(), faltam.size)
+                    }
+                }, 10, java.util.concurrent.TimeUnit.MINUTES)
+            } finally { pool.shutdownNow() }
+            synchronized(this) { gravar(cacheVideos(ctx, slug), cache.toString()) }
+            if (erros.isNotEmpty()) {
+                log.append("Falharam ${erros.size}:\n")
+                erros.entries.take(10).forEach { (k, v) -> log.append("  • $k: $v\n") }
+            }
+            if (cache.length() == 0) semLogin?.let { throw it }
+        }
+        return (0 until assuntos.length()).mapNotNull { i ->
+            val s = assuntos.getJSONObject(i)
+            val vs = s.optJSONArray("v") ?: JSONArray()
+            val videos = (0 until vs.length()).mapNotNull { j ->
+                val v = vs.getJSONObject(j)
+                val c = cache.optJSONObject(v.getString("id")) ?: return@mapNotNull null
+                VideoAula("qc-" + v.getString("id"), v.optString("t"), c.getString("u"), c.optInt("d"), 0L, null)
+            }
+            Secao(s.getString("id"), s.optString("t"), videos).takeIf { videos.isNotEmpty() }
+        }
+    }
+
+    /** Endereço HLS e duração (s) de uma videoaula. */
+    private fun resolver(ctx: Context, slug: String, conteudo: String): Pair<String, Int> {
+        val dec = TurboStream.decodificar(get(ctx, "$SITE/cursos/${curso(slug)}/videoaulas/$conteudo.data"))
+        val textos = ArrayList<Pair<String, String>>()   // (chave, valor) de todo o conteúdo
+        val numeros = ArrayList<Pair<String, Double>>()
+        fun andar(x: Any?, chave: String) {
+            when (x) {
+                is JSONObject -> x.keys().forEach { k ->
+                    if (UUID_RX.matches(k)) textos += "__chave" to k     // objetos indexados pelo código do vídeo
+                    andar(x.opt(k), k)
+                }
+                is JSONArray -> for (i in 0 until x.length()) andar(x.opt(i), chave)
+                is String -> textos += chave to x
+                is Number -> numeros += chave to x.toDouble()
+            }
+        }
+        andar(dec, "")
+        // 1) link do servidor de vídeo citado nos dados
+        var url = textos.firstNotNullOfOrNull { (_, v) ->
+            Regex("proteus\\.grupoq\\.io/videos/([0-9a-f-]{36})").find(v)?.groupValues?.get(1)?.let { "$PROTEUS$it/levels.m3u8" }
+        } ?: textos.firstOrNull { (_, v) -> v.startsWith("http") && v.substringBefore('?').endsWith(".m3u8") }?.second
+        // 2) senão, testa os códigos citados (os de nome "video/media/…" primeiro)
+        if (url == null) {
+            val prior = Regex("video|media|file|hash|extern|source|stream|asset|uuid|proteus|player|chave", RegexOption.IGNORE_CASE)
+            val cands = textos.filter { (_, v) -> UUID_RX.matches(v) && v != conteudo }
+                .sortedByDescending { (k, _) -> if (prior.containsMatchIn(k)) 1 else 0 }
+                .map { it.second }.distinct().take(8)
+            for (u in cands) {
+                val teste = "$PROTEUS$u/levels.m3u8"
+                if (runCatching { get(ctx, teste).trimStart().startsWith("#EXTM3U") }.getOrDefault(false)) { url = teste; break }
+            }
+        }
+        url ?: throw java.io.IOException("não achei o vídeo nos dados da aula")
+        // duração: informada pelo site ou medida na lista HLS
+        var dur = numeros.firstOrNull { (k, v) -> v > 0 && Regex("^(duration|durationInSeconds|duration_in_seconds|videoDuration|lengthInSeconds|seconds)$", RegexOption.IGNORE_CASE).matches(k) }
+            ?.second?.let { if (it > 36_000) it / 1000 else it }?.toInt() ?: 0
+        if (dur <= 0) dur = runCatching { duracaoHls(ctx, url) }.getOrDefault(0)
+        return url to dur
+    }
+
+    /** Soma a duração dos pedaços da primeira qualidade da lista HLS. */
+    private fun duracaoHls(ctx: Context, master: String): Int {
+        val m = get(ctx, master)
+        val linhas = m.lines()
+        if (linhas.any { it.startsWith("#EXTINF") }) return soma(m)
+        val i = linhas.indexOfFirst { it.startsWith("#EXT-X-STREAM-INF") }
+        val rel = linhas.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") } ?: return 0
+        return soma(get(ctx, URL(URL(master), rel.trim()).toString()))
+    }
+
+    private fun soma(m3u8: String) = m3u8.lines().filter { it.startsWith("#EXTINF:") }
+        .sumOf { it.removePrefix("#EXTINF:").substringBefore(',').toDoubleOrNull() ?: 0.0 }.toInt()
+}

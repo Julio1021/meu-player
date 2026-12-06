@@ -67,6 +67,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             PlaylistAtual.secoes = secoes
             // vídeos já baixados tocam do celular (lista de downloads lida uma vez só)
             val baixados = BaixarCapitulo.estados(ctx, secoes.flatMap { it.videos })
+            // notificação / tela de bloqueio: capa com o logotipo do curso e "capítulo · site"
+            val capa = ControlesNotif.capa(ctx, slug)
+            val linhaDeBaixo = listOf(nomeCapitulo, ControlesNotif.nomeSite(slug)).filter { it.isNotBlank() }.joinToString("  ·  ")
             secoes.forEach { s ->
                 s.videos.forEachIndexed { i, v ->
                     val curto = Nomes.curto(v.nome, s.titulo)
@@ -81,9 +84,12 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                             MediaMetadata.Builder()
                                 .setTitle(curto)
                                 .setDisplayTitle(curto)
-                                .setArtist(s.titulo)
+                                .setArtist(linhaDeBaixo)
+                                .setSubtitle(s.titulo)
                                 .setAlbumTitle(nomeCapitulo)
+                                .setAlbumArtist(ControlesNotif.nomeSite(slug))
                                 .setTrackNumber(num.toIntOrNull())
+                                .apply { if (capa != null) setArtworkData(capa, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
                                 .build()
                         )
                     CursoApi.legendaLocal(ctx, v)?.let { f ->
@@ -939,6 +945,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         val id = controle?.currentMediaItem?.mediaId ?: return
         val ok = !Progresso.de(this, id).concluido
         Progresso.marcar(this, id, ok)
+        PlaylistService.instancia?.aplicarControles()
         listaMontadaPara = -1
         atualizarTopo()
         Ui.aviso(this, if (ok) "Aula marcada como concluída" else "Aula marcada como não concluída")

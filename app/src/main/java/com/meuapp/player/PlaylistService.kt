@@ -189,11 +189,15 @@ class PlaylistService : MediaSessionService() {
                 anterior = item?.mediaId
                 item?.mediaId?.let { Progresso.ultimo(this@PlaylistService, PlaylistAtual.slug, PlaylistAtual.chapterId, it) }
                 adiantar(player)
+                aplicarControles()
             }
 
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) player.currentMediaItem?.mediaId?.let { Progresso.marcar(this@PlaylistService, it, true) }
             }
+
+            override fun onPlaybackParametersChanged(pp: androidx.media3.common.PlaybackParameters) { aplicarControles() }
+            override fun onRepeatModeChanged(modo: Int) { aplicarControles() }
 
             override fun onIsPlayingChanged(tocando: Boolean) {
                 salvar()
@@ -208,6 +212,23 @@ class PlaylistService : MediaSessionService() {
             .setId("playlist")
             .setSessionActivity(abrir)
             .setCallback(object : MediaSession.Callback {
+                // notificação/tela de bloqueio: botões extras escolhidos em Ajustes
+                override fun onConnect(s: MediaSession, c: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+                    if (!s.isMediaNotificationController(c)) return super.onConnect(s, c)
+                    return MediaSession.ConnectionResult.AcceptedResultBuilder(s)
+                        .setAvailableSessionCommands(comandosSessao())
+                        .setAvailablePlayerCommands(comandosPlayer())
+                        .setCustomLayout(ControlesNotif.layout(this@PlaylistService, s.player))
+                        .build()
+                }
+
+                override fun onCustomCommand(
+                    s: MediaSession, c: MediaSession.ControllerInfo, comando: androidx.media3.session.SessionCommand, args: android.os.Bundle
+                ): ListenableFuture<androidx.media3.session.SessionResult> {
+                    executar(comando.customAction)
+                    return Futures.immediateFuture(androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS))
+                }
+
                 // os itens chegam sem o endereço: completa com a playlist montada na tela
                 override fun onAddMediaItems(
                     s: MediaSession, c: MediaSession.ControllerInfo, itens: MutableList<MediaItem>
@@ -345,6 +366,55 @@ class PlaylistService : MediaSessionService() {
         p.setMediaItems(novos, idx, pos)
         p.prepare()
         p.playWhenReady = tocar
+    }
+
+    private fun comandosSessao() = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+        .apply { ControlesNotif.comandos.forEach { add(it) } }.build()
+
+    /** Sem "anterior/próximo" (escolha em Ajustes): os botões extras ocupam esses lugares. */
+    private fun comandosPlayer(): Player.Commands {
+        val base = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+        if (ControlesNotif.navegacao(this)) return base
+        return base.buildUpon().removeAll(
+            Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM
+        ).build()
+    }
+
+    /** Reaplica botões e comandos na notificação (mudou o estado ou a escolha em Ajustes). */
+    fun aplicarControles() {
+        handler.post {
+            val s = sessao ?: return@post
+            val c = s.mediaNotificationControllerInfo ?: return@post
+            runCatching {
+                s.setAvailableCommands(c, comandosSessao(), comandosPlayer())
+                s.setCustomLayout(c, ControlesNotif.layout(this, s.player))
+            }
+        }
+    }
+
+    /** Ação de um botão extra da notificação. */
+    private fun executar(acao: String) {
+        val p = sessao?.player ?: return
+        when (ControlesNotif.Botao.de(acao)) {
+            ControlesNotif.Botao.VOLTAR10 -> p.seekTo((p.currentPosition - 10_000).coerceAtLeast(0))
+            ControlesNotif.Botao.AVANCAR10 -> {
+                val d = p.duration
+                p.seekTo(if (d > 0) (p.currentPosition + 10_000).coerceAtMost(d - 500) else p.currentPosition + 10_000)
+            }
+            ControlesNotif.Botao.VELOCIDADE -> {
+                val v = ControlesNotif.proximaVelocidade(p.playbackParameters.speed)
+                p.setPlaybackSpeed(v)
+                getSharedPreferences("player", Context.MODE_PRIVATE).edit().putFloat("velocidade", v).apply()
+            }
+            ControlesNotif.Botao.CONCLUIR -> p.currentMediaItem?.mediaId?.let { id ->
+                Progresso.marcar(this, id, !Progresso.de(this, id).concluido)
+            }
+            ControlesNotif.Botao.REPETIR -> p.repeatMode = if (p.repeatMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+            ControlesNotif.Botao.FECHAR -> { salvar(); p.pause(); p.stop(); stopSelf() }
+            else -> {}
+        }
+        aplicarControles()
     }
 
     private fun salvar() {

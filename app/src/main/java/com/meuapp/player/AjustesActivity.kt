@@ -160,6 +160,13 @@ class AjustesActivity : AppCompatActivity() {
             }) { escolherIcone() }
 
         // Ferramentas
+        // Notificação e tela de bloqueio
+        val notif = secao("Notificação e tela de bloqueio")
+        linha(notif, R.drawable.ms_play, "Botões extras", ControlesNotif.nomeConjunto(this)) { escolherControles() }
+        divisor(notif)
+        linha(notif, null, "Anterior e próximo", "Sem eles, os botões extras ficam no lugar",
+            interruptor(ControlesNotif.navegacao(this), true) { ControlesNotif.definir(this, nav = it) })
+
         val ferr = secao("Ferramentas")
         linha(ferr, R.drawable.ms_check_circulo, "Sincronizar concluídas com o site",
             "Estratégia Concursos: o que você conclui no app marca no site, e vice-versa",
@@ -253,6 +260,43 @@ class AjustesActivity : AppCompatActivity() {
         }
         folha.setContentView(ScrollView(this).apply { addView(lista) })
         folha.show()
+    }
+
+    /** Conjunto de botões da notificação: os prontos ou um personalizado (dois botões). */
+    private fun escolherControles() {
+        val c = ControlesNotif.conjuntos
+        val atual = c.indexOfFirst { it.second == ControlesNotif.extra1(this) && it.third == ControlesNotif.extra2(this) }
+        val nomes = c.map { it.first } + "Personalizar…"
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Botões extras")
+            .setSingleChoiceItems(nomes.toTypedArray(), if (atual >= 0) atual else c.size) { d, i ->
+                d.dismiss()
+                if (i < c.size) {
+                    ControlesNotif.definir(this, c[i].second, c[i].third)
+                    Ui.aviso(this, "Notificação: ${c[i].first.lowercase()}")
+                    recreate()
+                } else personalizarControles(1)
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    private fun personalizarControles(qual: Int, primeiro: ControlesNotif.Botao? = null) {
+        val opcoes = ControlesNotif.Botao.values()
+        val atual = if (qual == 1) ControlesNotif.extra1(this) else ControlesNotif.extra2(this)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (qual == 1) "Primeiro botão extra" else "Segundo botão extra")
+            .setSingleChoiceItems(opcoes.map { it.nome }.toTypedArray(), opcoes.indexOf(atual)) { d, i ->
+                d.dismiss()
+                if (qual == 1) personalizarControles(2, opcoes[i])
+                else {
+                    ControlesNotif.definir(this, primeiro ?: ControlesNotif.extra1(this), opcoes[i])
+                    Ui.aviso(this, "Botões da notificação salvos")
+                    recreate()
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun escolherIcone() {

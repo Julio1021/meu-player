@@ -276,12 +276,22 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
     // ---------- sair
 
     /**
-     * Voltar: tocando (com 2º plano ligado), a tela fecha e o vídeo continua —
-     * como nas outras playlists; a notificação traz o player de volta.
-     * Pausado (ou 2º plano desligado), fecha o player.
+     * Voltar: com 2º plano ligado e vídeo carregado, a tela fecha e o vídeo
+     * continua — como nas outras playlists; a notificação traz o player de
+     * volta. Só fecha o player quando o usuário pausou de propósito, quando
+     * o 2º plano está desligado ou quando não há vídeo.
+     *
+     * Não decide pelo flag `tocando`: ele é false durante o carregamento
+     * (buffering) e antes do primeiro estado do IFrame, e nessa janela o
+     * Voltar encerrava o motor e o vídeo pausava sozinho.
      */
     private fun sair() {
-        if (m.tocando && fundoLigado()) m.guardar() else m.encerrar()
+        if (m.continuarEmFundo()) {
+            m.guardar()
+            // serviço em foreground ANTES de fechar: sem ele, nada mantém
+            // a página viva ao ser destacada da tela
+            m.notificar()
+        } else m.encerrar()
         finish()
     }
 
@@ -590,8 +600,8 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         if (montada) {
             if (vistaCheia != null) runCatching { aoSairDaTelaCheia?.onCustomViewHidden() }
             if (m.tela === this) m.tela = null
-            // tocando com 2º plano: a página continua viva no motor; senão, fecha tudo
-            if (isFinishing && !(m.tocando && fundoLigado())) m.encerrar() else m.soltar(web)
+            // 2º plano ligado e vídeo carregado: a página continua viva no motor; senão, fecha tudo
+            if (isFinishing && !m.continuarEmFundo()) m.encerrar() else m.soltar(web)
             web = null
         }
         super.onDestroy()

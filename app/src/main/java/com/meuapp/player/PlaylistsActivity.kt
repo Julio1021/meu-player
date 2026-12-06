@@ -961,117 +961,175 @@ class PlaylistsActivity : AppCompatActivity() {
                      val pct = if (t > 0) f * 100 / t else -1; val usado = CursoApi.quandoUsado(this@PlaylistsActivity, sl) }
         }
         val corpoF = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(4), dp(14), dp(26)) }
-        corpoF.addView(Ui.texto(this, "Meus cursos", 20f, R.color.mp_texto, true).apply { setPadding(dp(6), 0, 0, 0) })
-        val sites = todos.map { it.plat }.distinct().size
-        corpoF.addView(Ui.texto(this, "${todos.size} ${if (todos.size == 1) "curso" else "cursos"} em $sites ${if (sites == 1) "site" else "sites"}  ·  segure um curso para mais opções",
-            12.5f, R.color.mp_texto2).apply { setPadding(dp(6), dp(2), 0, dp(10)) })
 
-        val linhas = ArrayList<Pair<View, String>>()      // (linha, texto para busca)
-        val extras = ArrayList<View>()                      // linhas escondidas atrás do "mostrar mais"
-        val botoesMais = ArrayList<View>()
-        val cabecalhos = ArrayList<Pair<View, List<View>>>()
-
-        if (todos.size > 6) {
-            val busca = android.widget.EditText(this).apply {
-                hint = "Buscar curso"; textSize = 15f; isSingleLine = true; background = null
-                setTextColor(cor(R.color.mp_texto)); setHintTextColor(cor(R.color.mp_texto2))
-                setPadding(dp(10), dp(11), dp(10), dp(11))
-            }
-            corpoF.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                background = Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(14).toFloat() }
-                setPadding(dp(12), 0, dp(6), 0)
-                addView(ImageView(this@PlaylistsActivity).apply {
-                    setImageResource(R.drawable.ms_buscar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
-                }, LinearLayout.LayoutParams(dp(20), dp(20)))
-                addView(busca, LinearLayout.LayoutParams(0, -2, 1f))
-            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
-            busca.addTextChangedListener(object : android.text.TextWatcher {
-                override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
-                override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
-                override fun afterTextChanged(e: android.text.Editable?) {
-                    val q = semAcento(e?.toString().orEmpty().trim())
-                    linhas.forEach { (v, t) -> v.visibility = if ((q.isEmpty() && v !in extras) || (q.isNotEmpty() && t.contains(q))) View.VISIBLE else View.GONE }
-                    botoesMais.forEach { it.visibility = if (q.isEmpty() && extras.any { x -> x.visibility == View.GONE }) View.VISIBLE else View.GONE }
-                    cabecalhos.forEach { (cab, vs) -> cab.visibility = if (vs.any { it.visibility == View.VISIBLE }) View.VISIBLE else View.GONE }
-                }
-            })
+        // título + lupa (o campo de busca só aparece ao tocar na lupa)
+        val topo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, 0, dp(10)) }
+        topo.addView(Ui.texto(this, "Meus cursos", 20f, R.color.mp_texto, true), LinearLayout.LayoutParams(0, -2, 1f))
+        val lupa = ImageButton(this).apply {
+            setImageResource(R.drawable.ms_buscar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+            background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
+            contentDescription = "Buscar curso"
+        }
+        topo.addView(lupa, LinearLayout.LayoutParams(dp(40), dp(40)))
+        corpoF.addView(topo)
+        val busca = android.widget.EditText(this).apply {
+            hint = "Buscar curso ou site"; textSize = 15f; isSingleLine = true; background = null
+            setTextColor(cor(R.color.mp_texto)); setHintTextColor(cor(R.color.mp_texto2))
+            setPadding(dp(10), dp(11), dp(10), dp(11))
+        }
+        val caixaBusca = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(14).toFloat() }
+            setPadding(dp(12), 0, dp(6), 0); visibility = View.GONE
+            addView(ImageView(this@PlaylistsActivity).apply {
+                setImageResource(R.drawable.ms_buscar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+            }, LinearLayout.LayoutParams(dp(20), dp(20)))
+            addView(busca, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        corpoF.addView(caixaBusca, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        lupa.setOnClickListener {
+            val abrir = caixaBusca.visibility != View.VISIBLE
+            caixaBusca.visibility = if (abrir) View.VISIBLE else View.GONE
+            if (abrir) {
+                busca.requestFocus()
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(busca, 0)
+            } else busca.setText("")
         }
 
-        // grupos por site, do usado mais recentemente para o menos
+        fun selecionarCurso(slug: String) {
+            folha.dismiss()
+            if (slug != atual) {
+                CursoApi.selecionar(this, slug)
+                indice = null; erro = null
+                carregar(atualizar = false)
+            }
+        }
+
+        /** Um grupo por site: (cartão do site, conteúdo expansível ou null, linhas com texto de busca, abrir/fechar). */
+        class Grupo(val cartao: View, val conteudo: LinearLayout?, val seta: ImageView?, val linhas: List<Pair<View, String>>, val textoSite: String)
+        val grupos = ArrayList<Grupo>()
+
+        // sites do usado mais recentemente para o menos
         todos.groupBy { it.plat }.entries.sortedByDescending { e -> e.value.maxOf { it.usado } }.forEach { (plat, lista) ->
             val ordenados = lista.sortedByDescending { it.usado }
-            val cab = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(6), dp(14), 0, dp(7))
-                addView(Plataforma.selo(this@PlaylistsActivity, ordenados.first().slug, 18), LinearLayout.LayoutParams(dp(18), dp(18)))
-                addView(Ui.rotulo(this@PlaylistsActivity, "${plat.nome}  ·  ${lista.size}").apply { setPadding(dp(8), 0, 0, 0) })
-            }
-            corpoF.addView(cab)
+            val temAtual = ordenados.any { it.slug == atual }
+            val unico = ordenados.size == 1
             val cartao = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = Ui.cartaoLista(this@PlaylistsActivity, ordenados.any { it.slug == atual }); clipToOutline = true
+                background = Ui.cartaoLista(this@PlaylistsActivity, temAtual).apply { cornerRadius = dp(18).toFloat() }
+                clipToOutline = true
             }
-            val doGrupo = ArrayList<View>()
-            ordenados.forEachIndexed { i, c ->
-                val sel = c.slug == atual
-                val linha = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    if (sel) { setBackgroundColor(cor(R.color.mp_destaque_suave)); foreground = ripple() } else background = ripple()
-                    isClickable = true; isLongClickable = true
-                    contentDescription = "${c.nome}, ${plat.nome}" + if (sel) ", selecionado" else ""
+            // linha do site: logotipo + nome (+ quantidade e seta quando tem vários cursos)
+            val cab = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(12), dp(14), dp(12))
+                isClickable = true; background = ripple()
+            }
+            cab.addView(Plataforma.selo(this, ordenados.first().slug, 38), LinearLayout.LayoutParams(dp(38), dp(38)))
+            cab.addView(Ui.texto(this, plat.nome, 16.5f, if (temAtual) R.color.mp_destaque else R.color.mp_texto, true).apply {
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(14), 0, dp(8), 0)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (temAtual) cab.addView(ImageView(this).apply {
+                setImageResource(R.drawable.ms_check); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
+                contentDescription = "Curso aberto agora"
+            }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(8) })
+            cartao.addView(cab)
+
+            if (unico) {
+                // um curso só: um toque abre direto; segurar mostra as opções
+                val c = ordenados.first()
+                cab.addView(ImageView(this).apply {
+                    setImageResource(R.drawable.ms_chevron); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+                }, LinearLayout.LayoutParams(dp(20), dp(20)))
+                cab.contentDescription = "${plat.nome}: ${c.nome}" + if (temAtual) ", aberto agora" else ""
+                cab.setOnClickListener { selecionarCurso(c.slug) }
+                cab.setOnLongClickListener { opcoesCurso(c.slug, c.nome) { folha.dismiss() }; true }
+                grupos += Grupo(cartao, null, null, listOf(cartao to semAcento(c.nome)), semAcento(plat.nome + " " + plat.sigla))
+            } else {
+                cab.addView(Ui.texto(this, "${ordenados.size}", 12.5f, R.color.mp_destaque, true).apply {
+                    background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(10).toFloat()); setPadding(dp(8), dp(2), dp(8), dp(2))
+                }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
+                val seta = ImageView(this).apply {
+                    setImageResource(R.drawable.ms_expandir); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
+                    rotation = if (temAtual) 180f else 0f
                 }
-                if (i > 0) linha.addView(Ui.divisorLista(this))
-                val l = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(12), dp(11), dp(12), dp(11))
-                }
-                l.addView(Plataforma.selo(this, c.slug, 34), LinearLayout.LayoutParams(dp(34), dp(34)))
-                val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0) }
-                tx.addView(Ui.texto(this, c.nome, 14.5f, if (sel) R.color.mp_destaque else R.color.mp_texto, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
-                tx.addView(Ui.texto(this, (if (c.pct >= 0) "${c.pct}% concluído  ·  " else "") + quando(c.usado), 12f, R.color.mp_texto2))
-                if (c.pct > 0) tx.addView(LinearProgressIndicator(this).apply {
-                    max = 100; progress = c.pct; trackThickness = dp(4); trackCornerRadius = dp(2)
-                    setIndicatorColor(cor(R.color.mp_destaque)); trackColor = cor(R.color.mp_superficie2)
-                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
-                l.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
-                if (sel) l.addView(ImageView(this).apply {
-                    setImageResource(R.drawable.ms_check); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
-                }, LinearLayout.LayoutParams(dp(22), dp(22)))
-                linha.addView(l)
-                linha.setOnClickListener {
-                    folha.dismiss()
-                    if (!sel) {
-                        CursoApi.selecionar(this, c.slug)
-                        indice = null; erro = null
-                        carregar(atualizar = false)
+                cab.addView(seta, LinearLayout.LayoutParams(dp(22), dp(22)))
+                val conteudo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = if (temAtual) View.VISIBLE else View.GONE }
+                val linhas = ArrayList<Pair<View, String>>()
+                ordenados.forEach { c ->
+                    val sel = c.slug == atual
+                    val linha = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        if (sel) { setBackgroundColor(cor(R.color.mp_destaque_suave)); foreground = ripple() } else background = ripple()
+                        isClickable = true; isLongClickable = true
+                        contentDescription = c.nome + if (sel) ", aberto agora" else ""
                     }
+                    linha.addView(Ui.divisorLista(this))
+                    val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(11), dp(14), dp(11)) }
+                    val l1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    l1.addView(Ui.texto(this, c.nome, 14.5f, if (sel) R.color.mp_destaque else R.color.mp_texto, true).apply {
+                        maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    if (sel) l1.addView(ImageView(this).apply {
+                        setImageResource(R.drawable.ms_check); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
+                    }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { leftMargin = dp(8) })
+                    tx.addView(l1)
+                    tx.addView(Ui.texto(this, (if (c.pct >= 0) "${c.pct}% concluído  ·  " else "") + quando(c.usado), 12f, R.color.mp_texto2).apply {
+                        setPadding(0, dp(2), 0, 0)
+                    })
+                    if (c.pct > 0) tx.addView(LinearProgressIndicator(this).apply {
+                        max = 100; progress = c.pct; trackThickness = dp(4); trackCornerRadius = dp(2)
+                        setIndicatorColor(cor(R.color.mp_destaque)); trackColor = cor(R.color.mp_superficie2)
+                    }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+                    linha.addView(tx)
+                    linha.setOnClickListener { selecionarCurso(c.slug) }
+                    linha.setOnLongClickListener { opcoesCurso(c.slug, c.nome) { folha.dismiss() }; true }
+                    conteudo.addView(linha)
+                    linhas += linha to semAcento(c.nome)
                 }
-                linha.setOnLongClickListener { opcoesCurso(c.slug, c.nome) { folha.dismiss() }; true }
-                cartao.addView(linha)
-                linhas += linha to semAcento(c.nome + " " + plat.nome + " " + plat.sigla)
-                doGrupo += linha
-                // até 3 por site (o selecionado sempre aparece)
-                if (i >= 3 && !sel) { linha.visibility = View.GONE; extras += linha }
-            }
-            val escondidas = doGrupo.filter { it in extras }
-            if (escondidas.isNotEmpty()) {
-                val mais = TextView(this).apply {
-                    text = "Mostrar mais ${escondidas.size}"
-                    textSize = 13.5f; gravity = Gravity.CENTER
-                    setTextColor(cor(R.color.mp_destaque)); setTypeface(typeface, android.graphics.Typeface.BOLD)
-                    setPadding(dp(12), dp(12), dp(12), dp(12)); background = ripple()
+                cartao.addView(conteudo)
+                cab.contentDescription = "${plat.nome}, ${ordenados.size} cursos. Toque para ${if (temAtual) "recolher" else "ver"}"
+                cab.setOnClickListener {
+                    val abrir = conteudo.visibility != View.VISIBLE
+                    conteudo.visibility = if (abrir) View.VISIBLE else View.GONE
+                    seta.animate().rotation(if (abrir) 180f else 0f).setDuration(180).start()
                 }
-                mais.setOnClickListener { escondidas.forEach { it.visibility = View.VISIBLE; extras -= it }; mais.visibility = View.GONE }
-                cartao.addView(Ui.divisorLista(this))
-                cartao.addView(mais)
-                botoesMais += mais
+                grupos += Grupo(cartao, conteudo, seta, linhas, semAcento(plat.nome + " " + plat.sigla))
             }
-            corpoF.addView(cartao)
-            cabecalhos += cab to doGrupo
+            corpoF.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         }
+
+        // buscando: os sites se abrem e mostram só o que combina
+        val abertosAntes = grupos.associateWith { it.conteudo?.visibility == View.VISIBLE }
+        busca.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+            override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) {
+                val q = semAcento(e?.toString().orEmpty().trim())
+                grupos.forEach { g ->
+                    if (q.isEmpty()) {
+                        g.cartao.visibility = View.VISIBLE
+                        g.linhas.forEach { (v, _) -> if (v !== g.cartao) v.visibility = View.VISIBLE }
+                        val abrir = abertosAntes[g] == true
+                        g.conteudo?.visibility = if (abrir) View.VISIBLE else View.GONE
+                        g.seta?.rotation = if (abrir) 180f else 0f
+                        return@forEach
+                    }
+                    val doSite = g.textoSite.contains(q)
+                    var algum = false
+                    g.linhas.forEach { (v, t) ->
+                        val ok = doSite || t.contains(q)
+                        if (ok) algum = true
+                        if (v !== g.cartao) v.visibility = if (ok) View.VISIBLE else View.GONE
+                    }
+                    g.cartao.visibility = if (algum) View.VISIBLE else View.GONE
+                    if (algum) { g.conteudo?.visibility = View.VISIBLE; g.seta?.rotation = 180f }
+                }
+            }
+        })
+
         corpoF.addView(Ui.texto(this, "Para adicionar um curso, abra-o no site pela aba Site.", 12.5f, R.color.mp_texto2).apply {
-            gravity = Gravity.CENTER; setPadding(dp(8), dp(16), dp(8), 0)
+            gravity = Gravity.CENTER; setPadding(dp(8), dp(10), dp(8), 0)
         })
         folha.setContentView(android.widget.ScrollView(this).apply { addView(corpoF) })
         folha.setOnShowListener {

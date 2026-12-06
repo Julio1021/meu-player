@@ -208,7 +208,64 @@ object TemasVidro {
         heroi = HEROI_BRANCO
     )
 
+    /** Qconcursos — vidro branco sobre laranja e pêssego, laranja do logotipo (claro). */
+    val QCONCURSOS = TemaVidro(
+        escuro = false, estilo = R.style.Theme_MeuPlayer_T_Qconcursos, estiloVideo = R.style.Theme_MeuPlayer_T_Qconcursos_Video,
+        solido = c("FFF1E8"), superficieSolida = Color.WHITE,
+        cores = claro(c("C4470A"), c("24160E"), c("7A5E4F"), 0xCCFFF0E6.toInt(), 0x24A84A12,
+            c("FFE6D6"), c("FF8A3D"), c("E04E00"), c("1D8752"), c("C42F2F"), c("9A6400")),
+        base = intArrayOf(c("FFFAF6"), c("FFF0E5"), c("FFDDC7")),
+        brilhos = listOf(
+            TemaVidro.Luz(0xA6FF6512.toInt(), 1.0f, 0.0f, 0.58f),
+            TemaVidro.Luz(0x73FFB27A, 0.0f, 0.95f, 0.55f),
+            TemaVidro.Luz(0x40FF8A3D, 0.0f, 0.18f, 0.34f),
+            TemaVidro.Luz(0x8CFFFFFF.toInt(), 0.78f, 0.58f, 0.30f)
+        ),
+        vidro = VIDRO_CLARO, bordaVidro = 0xF2FFFFFF.toInt(),
+        destaque = intArrayOf(c("FF8A3D"), c("FF6512"), c("D94800")), bordaDestaque = 0x59FFFFFF,
+        heroi = HEROI_BRANCO
+    )
+
+    /** Carreiras Jurídicas — vidro branco sobre mel e bronze, dourado do logotipo (claro). */
+    val CARREIRAS = TemaVidro(
+        escuro = false, estilo = R.style.Theme_MeuPlayer_T_Carreiras, estiloVideo = R.style.Theme_MeuPlayer_T_Carreiras_Video,
+        solido = c("FBF1E4"), superficieSolida = Color.WHITE,
+        cores = claro(c("8E5419"), c("261A0E"), c("6F5B45"), 0xCCFBF0E1.toInt(), 0x24734A1F,
+            c("F3E3CC"), c("E3A35A"), c("8A4F1C"), c("1D8752"), c("C2402F"), c("8E5419")),
+        base = intArrayOf(c("FFFCF7"), c("FBF1E3"), c("F1DCBE")),
+        brilhos = listOf(
+            TemaVidro.Luz(0xA6E0A257.toInt(), 1.0f, 0.0f, 0.58f),
+            TemaVidro.Luz(0x6BB7762F, 0.0f, 0.93f, 0.54f),
+            TemaVidro.Luz(0x40F3CB8A, 0.0f, 0.18f, 0.34f),
+            TemaVidro.Luz(0x8CFFFFFF.toInt(), 0.78f, 0.58f, 0.30f)
+        ),
+        vidro = VIDRO_CLARO, bordaVidro = 0xF2FFFFFF.toInt(),
+        destaque = intArrayOf(c("E2A75E"), c("BE7A35"), c("85501E")), bordaDestaque = 0x59FFFFFF,
+        heroi = HEROI_BRANCO
+    )
+
+    /** Estratégia Concursos — vidro branco sobre lilás e violeta, roxos do logotipo (claro). */
+    val ESTRATEGIA = TemaVidro(
+        escuro = false, estilo = R.style.Theme_MeuPlayer_T_Estrategia, estiloVideo = R.style.Theme_MeuPlayer_T_Estrategia_Video,
+        solido = c("F2EFFF"), superficieSolida = Color.WHITE,
+        cores = claro(c("5640C4"), c("1C1638"), c("625A85"), 0xCCEEEAFE.toInt(), 0x24402FA0,
+            c("E7E1FC"), c("9C86F0"), c("4A3FBF"), c("1D8752"), c("C73A2E"), c("9A6400")),
+        base = intArrayOf(c("FAF8FF"), c("EFEBFE"), c("DCD3FB")),
+        brilhos = listOf(
+            TemaVidro.Luz(0xA68C74DB.toInt(), 1.0f, 0.0f, 0.58f),
+            TemaVidro.Luz(0x6B4A3FBF, 0.0f, 0.93f, 0.54f),
+            TemaVidro.Luz(0x40BCA8FF, 0.0f, 0.18f, 0.34f),
+            TemaVidro.Luz(0x8CFFFFFF.toInt(), 0.78f, 0.58f, 0.30f)
+        ),
+        vidro = VIDRO_CLARO, bordaVidro = 0xF2FFFFFF.toInt(),
+        destaque = intArrayOf(c("A08AF2"), c("7A62E0"), c("4A3FBF")), bordaDestaque = 0x59FFFFFF,
+        heroi = HEROI_BRANCO
+    )
+
     fun de(id: Int): TemaVidro = when (id) {
+        App.TEMA_QCONCURSOS -> QCONCURSOS
+        App.TEMA_CARREIRAS -> CARREIRAS
+        App.TEMA_ESTRATEGIA -> ESTRATEGIA
         App.TEMA_VIDRO -> VIDRO
         App.TEMA_SAFIRA -> SAFIRA
         App.TEMA_ESMERALDA -> ESMERALDA

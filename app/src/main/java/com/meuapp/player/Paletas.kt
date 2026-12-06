@@ -8,7 +8,8 @@ import android.widget.FrameLayout
 
 /** Lista dos temas (para a escolha em Ajustes), com as cores da amostra. */
 object Temas {
-    class Tema(val id: Int, val nome: String, val desc: String, val fundo: Int, val destaque: Int, val fundo2: Int? = null, val claro: Boolean = true)
+    class Tema(val id: Int, val nome: String, val desc: String, val fundo: Int, val destaque: Int, val fundo2: Int? = null,
+               val claro: Boolean = true, val logo: Int? = null)
 
     val lista: List<Tema> by lazy {
         listOf(
@@ -16,13 +17,27 @@ object Temas {
             Tema(App.TEMA_SAFIRA, "Safira", "Azul-noite e azul elétrico", 0xFF0B1124.toInt(), 0xFF5B9BFF.toInt(), fundo2 = 0xFF1E3F8F.toInt(), claro = false),
             Tema(App.TEMA_ESMERALDA, "Esmeralda", "Vidro sobre verde forte", 0xFFF1FBF6.toInt(), 0xFF087A56.toInt(), fundo2 = 0xFF6FD3A8.toInt()),
             Tema(App.TEMA_RUBI, "Rubi", "Vermelho-rubi, coral e damasco", 0xFFFFF4EF.toInt(), 0xFFC42638.toInt(), fundo2 = 0xFFF5A07F.toInt()),
-            Tema(App.TEMA_LAVANDA, "Lavanda", "Índigo, lilás e azul-céu", 0xFFF5F3FF.toInt(), 0xFF5A48D8.toInt(), fundo2 = 0xFFB3AAF7.toInt())
+            Tema(App.TEMA_LAVANDA, "Lavanda", "Índigo, lilás e azul-céu", 0xFFF5F3FF.toInt(), 0xFF5A48D8.toInt(), fundo2 = 0xFFB3AAF7.toInt()),
+            Tema(App.TEMA_QCONCURSOS, "Qconcursos", "Laranja e pêssego", 0xFFFFF4EC.toInt(), 0xFFFF6512.toInt(), fundo2 = 0xFFFFB27A.toInt(), logo = R.drawable.logo_qc),
+            Tema(App.TEMA_CARREIRAS, "Carreiras Jurídicas", "Mel, bronze e dourado", 0xFFFBF3E7.toInt(), 0xFFB7762F.toInt(), fundo2 = 0xFFE3A35A.toInt(), logo = R.drawable.logo_cj),
+            Tema(App.TEMA_ESTRATEGIA, "Estratégia Concursos", "Lilás e violeta", 0xFFF3F0FF.toInt(), 0xFF7A62E0.toInt(), fundo2 = 0xFFB9A2FF.toInt(), logo = R.drawable.logo_ec)
         )
     }
 
     /** Bolinha com o fundo do tema (base e brilho) e um ponto na cor principal. */
     fun amostra(ctx: Context, t: Tema, tamanhoDp: Int): View {
         val tam = Ui.dp(ctx, tamanhoDp.toFloat())
+        // temas dos sites: a amostra é o próprio logotipo, em círculo
+        t.logo?.let { logo ->
+            return FrameLayout(ctx).apply {
+                addView(android.widget.ImageView(ctx).apply {
+                    setImageResource(logo); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                    outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(t.destaque) }
+                    clipToOutline = true
+                }, FrameLayout.LayoutParams(tam, tam))
+            }
+        }
         val fundo = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(t.fundo, t.fundo, t.fundo2 ?: t.fundo))
         fundo.shape = GradientDrawable.OVAL
         fundo.setStroke(Ui.dp(ctx, 1f), 0x33808080)

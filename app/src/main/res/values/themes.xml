@@ -215,4 +215,92 @@
         <item name="android:windowLightNavigationBar">false</item>
     </style>
 
+
+    <!-- ===== Temas dos sites (cores dos logotipos) ===== -->
+    <style name="Theme.MeuPlayer.T.Qconcursos" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#C4470A</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#C4470A</item>
+        <item name="colorSecondaryContainer">#24C4470A</item>
+        <item name="colorOnSecondaryContainer">#8A3207</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#24160E</item>
+        <item name="colorOnSurfaceVariant">#7A5E4F</item>
+        <item name="colorSurfaceContainer">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFFFFF</item>
+        <item name="colorSurfaceContainerHigh">#FFF8F3</item>
+        <item name="colorSurfaceContainerHighest">#FFF0E6</item>
+        <item name="colorOutline">#F2D3BF</item>
+        <item name="colorOutlineVariant">#F8E4D6</item>
+        <item name="android:colorBackground">#FFF1E8</item>
+        <item name="android:windowBackground">#FFF1E8</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="materialAlertDialogTheme">@style/Sobreposicao.Dialogo</item>
+        <item name="bottomSheetDialogTheme">@style/Sobreposicao.Folha</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.T.Qconcursos.Video" parent="Theme.MeuPlayer.T.Qconcursos">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.T.Carreiras" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#8E5419</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#8E5419</item>
+        <item name="colorSecondaryContainer">#248E5419</item>
+        <item name="colorOnSecondaryContainer">#6A3E12</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#261A0E</item>
+        <item name="colorOnSurfaceVariant">#6F5B45</item>
+        <item name="colorSurfaceContainer">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFFFFF</item>
+        <item name="colorSurfaceContainerHigh">#FFFAF3</item>
+        <item name="colorSurfaceContainerHighest">#FBF0E1</item>
+        <item name="colorOutline">#E9D5B8</item>
+        <item name="colorOutlineVariant">#F3E6D2</item>
+        <item name="android:colorBackground">#FBF1E4</item>
+        <item name="android:windowBackground">#FBF1E4</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="materialAlertDialogTheme">@style/Sobreposicao.Dialogo</item>
+        <item name="bottomSheetDialogTheme">@style/Sobreposicao.Folha</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.T.Carreiras.Video" parent="Theme.MeuPlayer.T.Carreiras">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.T.Estrategia" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#5640C4</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#5640C4</item>
+        <item name="colorSecondaryContainer">#245640C4</item>
+        <item name="colorOnSecondaryContainer">#3F2F99</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#1C1638</item>
+        <item name="colorOnSurfaceVariant">#625A85</item>
+        <item name="colorSurfaceContainer">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFFFFF</item>
+        <item name="colorSurfaceContainerHigh">#FAF8FF</item>
+        <item name="colorSurfaceContainerHighest">#EEEAFE</item>
+        <item name="colorOutline">#D9D1F7</item>
+        <item name="colorOutlineVariant">#E8E3FB</item>
+        <item name="android:colorBackground">#F2EFFF</item>
+        <item name="android:windowBackground">#F2EFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="materialAlertDialogTheme">@style/Sobreposicao.Dialogo</item>
+        <item name="bottomSheetDialogTheme">@style/Sobreposicao.Folha</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.T.Estrategia.Video" parent="Theme.MeuPlayer.T.Estrategia">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
 </resources>

@@ -65,6 +65,10 @@ class App : Application() {
         const val TEMA_VIDRO = 3
         const val TEMA_ESMERALDA = 5
         const val TEMA_RUBI = 6
+        // temas dos sites (cores dos logotipos)
+        const val TEMA_QCONCURSOS = 15
+        const val TEMA_CARREIRAS = 16
+        const val TEMA_ESTRATEGIA = 17
 
         @Volatile var temaAtual = TEMA_LAVANDA
             private set
@@ -80,7 +84,8 @@ class App : Application() {
 
         /** Converte os temas antigos (eram 15) para um dos cinco atuais. */
         private fun normalizar(t: Int) = when (t) {
-            TEMA_LAVANDA, TEMA_SAFIRA, TEMA_VIDRO, TEMA_ESMERALDA, TEMA_RUBI -> t
+            TEMA_LAVANDA, TEMA_SAFIRA, TEMA_VIDRO, TEMA_ESMERALDA, TEMA_RUBI,
+            TEMA_QCONCURSOS, TEMA_CARREIRAS, TEMA_ESTRATEGIA -> t
             4, 14 -> TEMA_ESMERALDA                // Floresta, Eclipse claro
             7, 11, 12 -> TEMA_SAFIRA               // Oceano, Neblina, Aurora
             8 -> TEMA_RUBI                         // Pêssego

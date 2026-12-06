@@ -34,12 +34,21 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
  * mantém as funções do app — lista em cartões, concluídos, "parou em", sequência
  * automática, repetir, velocidade, timer e 2º plano. O vídeo vive no [YtMotor]:
  * ao voltar para as playlists ele continua tocando, e esta tela só o exibe.
+ *
+ * v10.5: ao voltar com 2º plano ligado, esta tela NÃO é finalizada nem a WebView
+ * é destacada. A tela fica viva na pilha, parada mas não destruída, com a WebView
+ * ainda anexada à sua janela, e a lista vem para frente por cima dela. Na v10.4
+ * o Voltar dava finish() e destacava a WebView (soltar()), e no aparelho real o
+ * Chromium pausava a mídia sem janela — mesmo com 2º plano ligado e com o serviço
+ * em foreground. A notificação traz o player de volta; fechar pela notificação
+ * encerra o motor.
  */
 class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
 
     companion object {
         fun abrir(ctx: Context, listaId: String, videoId: String? = null) {
             ctx.startActivity(Intent(ctx, YtPlayerActivity::class.java).putExtra("lista", listaId).putExtra("video", videoId)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                 .apply { if (ctx !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
         }
 
@@ -90,6 +99,9 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
     private var listaDe: String? = null      // "lista:vídeo" da última montagem (evita remontar à toa)
     private var concluidosDaLista = -1
     private var montada = false
+    // v10.5: voltei para a lista com o vídeo tocando — esta tela ficou viva
+    // abaixo da lista, parada mas não destruída
+    private var emFundo = false
 
     private fun dp(v: Int) = Ui.dp(this, v.toFloat())
     private fun cor(id: Int) = Ui.cor(this, id)
@@ -276,23 +288,41 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
     // ---------- sair
 
     /**
-     * Voltar: com 2º plano ligado e vídeo carregado, a tela fecha e o vídeo
-     * continua — como nas outras playlists; a notificação traz o player de
-     * volta. Só fecha o player quando o usuário pausou de propósito, quando
+     * Voltar — v10.5: com 2º plano ligado e vídeo carregado, a tela NÃO fecha e
+     * o vídeo continua, como nas outras playlists; a notificação traz o player
+     * de volta. Só fecha o player quando o usuário pausou de propósito, quando
      * o 2º plano está desligado ou quando não há vídeo.
      *
+     * Por que não dar finish() aqui: na v10.4 o Voltar dava finish() e destacava
+     * a WebView do motor (soltar()), e no aparelho real o Chromium pausava a
+     * mídia sem janela — mesmo com 2º plano ligado (provado por prints na 10.4)
+     * e mesmo com o serviço em foreground, que só mantém o processo, não a
+     * WebView. Agora a tela fica viva na pilha, parada mas não destruída, com a
+     * WebView ainda anexada à sua janela, e a lista vem para frente por cima
+     * dela (YoutubeActivity é singleTop + REORDER_TO_FRONT, então não cria
+     * cópia nem destrói o player). Voltar da lista traz o player de volta;
+     * para fechar de vez, use o X da notificação ou pause + Voltar no player.
+     *
      * Não decide pelo flag `tocando`: ele é false durante o carregamento
-     * (buffering) e antes do primeiro estado do IFrame, e nessa janela o
-     * Voltar encerrava o motor e o vídeo pausava sozinho.
+     * (buffering) e antes do primeiro estado do IFrame.
      */
     private fun sair() {
-        if (m.continuarEmFundo()) {
+        val continuar = m.continuarEmFundo()
+        if (continuar) {
             m.guardar()
-            // serviço em foreground ANTES de fechar: sem ele, nada mantém
-            // a página viva ao ser destacada da tela
+            // serviço em foreground ANTES de sair da tela
             m.notificar()
-        } else m.encerrar()
-        finish()
+            YtFundoLog.registrar(this, "voltar", m.estadoAtual, m.tocando, fundoLigado(), true, m.ativo(), YtFundoService.estaLigado())
+            m.tela = null
+            emFundo = true
+            // sem finish(), sem soltar(web), sem web.onPause(): a tela fica viva
+            // abaixo da lista, com a WebView anexada à sua janela
+            startActivity(Intent(this, YoutubeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        } else {
+            YtFundoLog.registrar(this, "voltar-fechar", m.estadoAtual, m.tocando, fundoLigado(), false, m.ativo(), YtFundoService.estaLigado())
+            m.encerrar()
+            finish()
+        }
     }
 
     private fun abrirNoYoutube() {
@@ -312,7 +342,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         montarLista(forcar = true); atualizarAcoes()
     }
 
-    private fun nomeVelocidade(v: Float) = (if (v % 1f == 0f) v.toInt().toString() else v.toString().replace('.', ',')) + "x"
+    private fun nomeVelocidade(v: Float) = (if (v % 1f == 0f) v.toInt().toString() else v.toString().replace(., ,)) + "x"
 
     private fun escolherVelocidade() {
         MaterialAlertDialogBuilder(this)
@@ -581,7 +611,13 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
     override fun onResume() {
         super.onResume()
         if (!montada) return
+        // voltei para o player (pela notificação ou pela lista) depois de estar em 2º plano
+        val estavaEmFundo = emFundo
+        emFundo = false
         m.tela = this
+        // o motor foi encerrado enquanto eu estava em fundo (ex.: X da notificação):
+        // não há mais vídeo para mostrar, então fecho esta tela em vez de mostrar um player vazio
+        if (estavaEmFundo && !m.ativo()) { finish(); return }
         web?.onResume()
         atualizar()
         erro(m.erroCodigo)
@@ -600,8 +636,20 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         if (montada) {
             if (vistaCheia != null) runCatching { aoSairDaTelaCheia?.onCustomViewHidden() }
             if (m.tela === this) m.tela = null
-            // 2º plano ligado e vídeo carregado: a página continua viva no motor; senão, fecha tudo
-            if (isFinishing && !m.continuarEmFundo()) m.encerrar() else m.soltar(web)
+            // v10.5: o Voltar não dá mais finish(), então chegar aqui com o vídeo em
+            // 2º plano significa que o sistema está destruindo a tela (ou o usuário
+            // fechou o app). Não destacar a WebView aqui: destacar foi o que pausava
+            // na v10.4. Só encerra quando a tela está mesmo terminando e a decisão
+            // é fechar; no resto, registra para diagnosticar.
+            if (isFinishing) {
+                if (!m.continuarEmFundo()) m.encerrar()
+                else {
+                    YtFundoLog.registrar(this, "finish-com-continuar", m.estadoAtual, m.tocando, fundoLigado(), true, m.ativo(), YtFundoService.estaLigado())
+                    m.encerrar()
+                }
+            } else {
+                YtFundoLog.registrar(this, "destruida-pelo-sistema", m.estadoAtual, m.tocando, fundoLigado(), m.continuarEmFundo(), m.ativo(), YtFundoService.estaLigado())
+            }
             web = null
         }
         super.onDestroy()

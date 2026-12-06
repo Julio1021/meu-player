@@ -222,7 +222,7 @@ object TemasVidro {
             TemaVidro.Luz(0x8CFFFFFF.toInt(), 0.78f, 0.58f, 0.30f)
         ),
         vidro = VIDRO_CLARO, bordaVidro = 0xF2FFFFFF.toInt(),
-        destaque = intArrayOf(c("FF8A3D"), c("FF6512"), c("D94800")), bordaDestaque = 0x59FFFFFF,
+        destaque = intArrayOf(c("FF7A2B"), c("EE5A0A"), c("C24000")), bordaDestaque = 0x59FFFFFF,
         heroi = HEROI_BRANCO
     )
 
@@ -240,7 +240,7 @@ object TemasVidro {
             TemaVidro.Luz(0x8CFFFFFF.toInt(), 0.78f, 0.58f, 0.30f)
         ),
         vidro = VIDRO_CLARO, bordaVidro = 0xF2FFFFFF.toInt(),
-        destaque = intArrayOf(c("E2A75E"), c("BE7A35"), c("85501E")), bordaDestaque = 0x59FFFFFF,
+        destaque = intArrayOf(c("D39650"), c("AD6B2B"), c("7A4618")), bordaDestaque = 0x59FFFFFF,
         heroi = HEROI_BRANCO
     )
 

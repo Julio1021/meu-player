@@ -1402,6 +1402,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 principal.postDelayed({ guardarAcesso(webView.url) }, 4000)
+                principal.postDelayed({ MenuSite.registrar(this@MainActivity, webView.url, webView.title) }, 1500)
                 view?.evaluateJavascript(injectJs, null)
             }
 
@@ -1536,24 +1537,9 @@ class MainActivity : AppCompatActivity() {
         Ui.aviso(this, "Página inicial do Estratégia")
     }
 
-    /** Menu da aba Site (tocar de novo em "Site"). */
+    /** Menu da aba Site (tocar de novo em "Site"): endereço, navegação, atalhos, favoritos e recentes. */
     fun menuSite() {
-        val opcoes = arrayOf("Página inicial do Estratégia", "Recarregar esta página", "Copiar o link desta página")
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("Site")
-            .setItems(opcoes) { _, i ->
-                when (i) {
-                    0 -> irParaInicio()
-                    1 -> webView.reload()
-                    2 -> {
-                        getSystemService(android.content.ClipboardManager::class.java)
-                            .setPrimaryClip(android.content.ClipData.newPlainText("Link", webView.url ?: URL_INICIAL))
-                        Ui.aviso(this, "Link copiado")
-                    }
-                }
-            }
-            .setNegativeButton("Fechar", null)
-            .show()
+        MenuSite(this, webView).mostrar()
     }
 
     /** Ações pedidas por outras telas (ex.: aba Baixar, Ajustes > Investigar). */

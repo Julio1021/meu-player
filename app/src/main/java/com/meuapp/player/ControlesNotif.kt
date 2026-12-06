@@ -102,6 +102,7 @@ object ControlesNotif {
             Plataforma.CJ -> Triple(0xFFE6AE66.toInt(), 0xFFB7762F.toInt(), 0xFF5E3410.toInt())
             Plataforma.EC -> Triple(0xFFA996F5.toInt(), 0xFF7A62E0.toInt(), 0xFF332A8F.toInt())
             Plataforma.VK -> Triple(0xFFFF6B7C.toInt(), 0xFFFF2B42.toInt(), 0xFF9C0F24.toInt())
+            Plataforma.YT -> Triple(0xFFFF5C6E.toInt(), 0xFFFF0033.toInt(), 0xFF8A0019.toInt())
         }
         val t = 600
         val bmp = Bitmap.createBitmap(t, t, Bitmap.Config.ARGB_8888)
@@ -137,6 +138,7 @@ object ControlesNotif {
         Plataforma.CJ -> "Carreiras Jurídicas"
         Plataforma.EC -> "Estratégia Concursos"
         Plataforma.VK -> "VK Vídeo"
+        Plataforma.YT -> "YouTube"
     }
 
     fun nomeVelocidade(v: Float) = (if (v % 1f == 0f) v.toInt().toString() else "%.2f".format(v).trimEnd('0').trimEnd(',', '.').replace('.', ',')) + "x"

@@ -127,7 +127,8 @@ object YouTube {
 
         // último recurso: o feed RSS (até 15 vídeos)
         if (videos.isEmpty()) runCatching { rss(listaId, videos) }
-        if (videos.isEmpty()) throw Falha("Não encontrei vídeos nessa playlist. Confira se ela está pública ou não listada (privada não funciona).")
+        if (videos.isEmpty()) throw Falha(if (logado()) "Não encontrei vídeos nessa playlist." else
+            "Não encontrei vídeos nessa playlist. Se ela for privada, entre no YouTube pela aba Site e tente de novo.")
         return YtPlaylist(listaId, nome, videos.values.toList(), System.currentTimeMillis())
     }
 
@@ -231,11 +232,62 @@ object YouTube {
         return null
     }
 
+    /** Cookies do login do YouTube feito na aba Site (vazio se não entrou). */
+    private fun cookiesLogin(): String = runCatching {
+        android.webkit.CookieManager.getInstance().getCookie("https://www.youtube.com").orEmpty()
+    }.getOrDefault("")
+
+    /** Entrou no YouTube pela aba Site? */
+    fun logado(): Boolean = Regex("(^|;\\s*)(SAPISID|__Secure-3PAPISID)=").containsMatchIn(cookiesLogin())
+
+    /** Assinatura que o YouTube exige nos pedidos logados (SAPISIDHASH). */
+    private fun autorizacao(cookies: String): String? {
+        val sap = Regex("(?:^|;\\s*)(?:SAPISID|__Secure-3PAPISID)=([^;]+)").find(cookies)?.groupValues?.get(1) ?: return null
+        val ts = System.currentTimeMillis() / 1000
+        val h = java.security.MessageDigest.getInstance("SHA-1").digest("$ts $sap https://www.youtube.com".toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return "SAPISIDHASH ${ts}_$h"
+    }
+
     private fun conexao(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 15000; readTimeout = 20000
         setRequestProperty("User-Agent", UA)
         setRequestProperty("Accept-Language", "pt-BR,pt;q=0.9")
-        setRequestProperty("Cookie", "CONSENT=YES+cb; SOCS=CAI")
+        // com o login da aba Site, as playlists privadas e as da conta também abrem
+        val login = cookiesLogin()
+        val nomes = login.split(';').map { it.trim().substringBefore('=') }.toSet()
+        val extra = listOfNotNull(if ("CONSENT" !in nomes) "CONSENT=YES+cb" else null, if ("SOCS" !in nomes) "SOCS=CAI" else null)
+        setRequestProperty("Cookie", (listOf(login).filter { it.isNotBlank() } + extra).joinToString("; "))
+        autorizacao(login)?.let {
+            setRequestProperty("Authorization", it)
+            setRequestProperty("X-Origin", "https://www.youtube.com")
+            setRequestProperty("X-Goog-AuthUser", "0")
+        }
+    }
+
+    /** Playlists da conta logada (id, nome) — inclui "Assistir mais tarde". Rede: fora da thread principal. */
+    fun minhasPlaylists(): List<Pair<String, String>> {
+        if (!logado()) return emptyList()
+        val html = get("https://www.youtube.com/feed/playlists?hl=pt-BR&gl=BR")
+        val dados = jsonApos(html, "ytInitialData")?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return emptyList()
+        val r = LinkedHashMap<String, String>()
+        andar(dados) { o ->
+            o.optJSONObject("lockupViewModel")?.let { l ->
+                val id = l.optString("contentId")
+                if (l.optString("contentType").contains("PLAYLIST") && id.isNotBlank() && id !in r) {
+                    val t = l.optJSONObject("metadata")?.optJSONObject("lockupMetadataViewModel")?.optJSONObject("title")?.optString("content").orEmpty()
+                    r[id] = t.ifBlank { "Playlist" }
+                }
+            }
+            for (k in listOf("gridPlaylistRenderer", "playlistRenderer", "compactPlaylistRenderer")) {
+                o.optJSONObject(k)?.let { p ->
+                    val id = p.optString("playlistId")
+                    if (id.isNotBlank() && id !in r) r[id] = texto(p.opt("title")).ifBlank { "Playlist" }
+                }
+            }
+        }
+        // "Vídeos marcados com gostei" costuma ser enorme e cheio de música: fica de fora
+        return r.filterKeys { it != "LL" }.map { it.key to it.value }
     }
 
     private fun get(url: String): String {

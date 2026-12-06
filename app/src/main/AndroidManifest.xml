@@ -136,6 +136,11 @@
         </service>
 
         <service
+            android:name=".YtFundoService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
             android:name=".PlayerService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />

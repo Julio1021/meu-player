@@ -63,6 +63,8 @@ class PlaylistsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         barra.aoVoltar()
+        // YouTube: entra em "Meus cursos" quando há playlists na aba YouTube
+        YtSite.garantir(this)
         // da internet só quando falta o índice, o login falhou ou ele tem mais de 6 h
         val slug = CursoApi.cursoAtual(this)
         val idade = slug?.let { CursoApi.idadeIndice(this, it) }
@@ -879,7 +881,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 completo -> "concluído"
                 qtd > 0 && feitos > 0 -> "$feitos/$qtd"
                 qtd > 0 -> "$qtd vídeos"
-                CursoApi.ehConcursos(ind.slug) || Qc.eh(ind.slug) || Vk.eh(ind.slug) -> "toque para ver os vídeos"
+                CursoApi.ehConcursos(ind.slug) || Qc.eh(ind.slug) || Vk.eh(ind.slug) || YtSite.eh(ind.slug) -> "toque para ver os vídeos"
                 else -> "${cap.itensComVideo.size} seções"
             },
             when {
@@ -928,6 +930,7 @@ class PlaylistsActivity : AppCompatActivity() {
         return when (Plataforma.de(slug)) {
             Plataforma.EC -> "Curso ${slug.removePrefix("ec-")}"
             Plataforma.VK -> "VK Vídeo"
+            Plataforma.YT -> "YouTube"
             else -> Qc.curso(slug).replace(Regex("-\\d+$"), "").split('-').filter { it.isNotBlank() }
                 .joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
         }

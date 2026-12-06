@@ -47,6 +47,10 @@ object Cena {
     }
 
     private fun ler(ctx: Context, slug: String, capitulo: String, v: VideoAula, posicaoMs: Long): Bitmap? {
+        // YouTube: a capa do vídeo (o arquivo do vídeo não é acessível)
+        if (v.id.startsWith("yt:")) return runCatching {
+            java.net.URL("https://i.ytimg.com/vi/${v.id.removePrefix("yt:")}/hqdefault.jpg").openStream().use { BitmapFactory.decodeStream(it) }
+        }.getOrNull()
         val r = MediaMetadataRetriever()
         try {
             val local = BaixarCapitulo.estados(ctx, listOf(v))[v.id]

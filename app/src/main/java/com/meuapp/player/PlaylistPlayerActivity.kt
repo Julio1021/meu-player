@@ -57,6 +57,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
          * (de onde parou, se ainda não terminou).
          */
         fun tocar(ctx: Context, slug: String, chapterId: String, nomeCapitulo: String, secoes: List<Secao>, videoId: String?) {
+            // YouTube: toca no player do YouTube do app (o mesmo progresso)
+            if (YtSite.eh(slug)) { YtPlayerActivity.abrir(ctx, chapterId, videoId?.let { YtSite.idVideo(it) }); return }
             PlaylistAtual.slug = slug
             PlaylistAtual.chapterId = chapterId
             PlaylistAtual.nomeCapitulo = nomeCapitulo

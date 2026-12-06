@@ -108,6 +108,7 @@ object CursoApi {
     fun urlDoCurso(slug: String): String = when {
         Qc.eh(slug) -> "${Qc.SITE}/cursos/${Qc.curso(slug)}/central-de-preparacao"
         Vk.eh(slug) -> "${Vk.SITE}/my_albums"
+        YtSite.eh(slug) -> "${YtSite.SITE}/feed/playlists"
         ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/app/dashboard/cursos/${slug.removePrefix("ec-")}"
         else -> "https://cj.estrategia.com/ldi/$slug"
     }
@@ -218,6 +219,7 @@ object CursoApi {
         val ind = when {
             Qc.eh(slug) -> Qc.indice(ctx, slug, atualizar)
             Vk.eh(slug) -> Vk.indice(ctx, slug, atualizar)
+            YtSite.eh(slug) -> YtSite.indice(ctx, slug, atualizar)
             ehConcursos(slug) -> indiceEc(ctx, slug, atualizar)
             else -> indiceCj(ctx, slug, atualizar)
         }
@@ -441,6 +443,7 @@ object CursoApi {
      * apareceu). Devolve as seções atualizadas, ou null se nada mudou.
      */
     fun completarDuracoesDoCapitulo(ctx: Context, slug: String, secoes: List<Secao>): List<Secao>? {
+        if (YtSite.eh(slug)) return null   // a duração do YouTube vem da página / do player
         if (secoes.none { s -> s.videos.any { it.duracao == 0 } }) return null
         val novas = secoes.map { s -> s.copy(videos = completarDuracoes(ctx, slug, s.videos)) }
         return novas.takeIf { it != secoes }
@@ -749,9 +752,12 @@ object CursoApi {
         val log = StringBuilder()
         log.append("Capítulo: ${cap.nome} (${cap.chapterId}) · seções: ${cap.itens.size} · com vídeo pelo índice: ${cap.itensComVideo.size}\n")
         log.append("Tempo de vídeo pelo site: ${cap.estimativa / 60} min\n")
-        if (Qc.eh(slug) || Vk.eh(slug)) {
-            val r = if (Vk.eh(slug)) Vk.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, progresso = progresso, log = log)
-                else Qc.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, progresso = progresso, log = log)
+        if (Qc.eh(slug) || Vk.eh(slug) || YtSite.eh(slug)) {
+            val r = when {
+                Vk.eh(slug) -> Vk.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, progresso = progresso, log = log)
+                YtSite.eh(slug) -> YtSite.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, log = log)
+                else -> Qc.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, progresso = progresso, log = log)
+            }
             val achados = r.flatMap { it.videos }
             log.append("Resultado: ${achados.size} vídeos · ${achados.sumOf { it.duracao } / 60} min\n")
             diagnostico = log.toString()
@@ -819,6 +825,8 @@ object CursoApi {
 
     /** Seções já guardadas no aparelho (sem internet; para o cartão "Continuar assistindo"). */
     fun secoesSalvas(ctx: Context, slug: String, cap: CapituloCurso): List<Secao>? {
+        if (YtSite.eh(slug)) return runCatching { YtSite.secoes(ctx, slug, cap, rede = false, atualizar = false, log = StringBuilder()) }
+            .getOrNull()?.takeIf { it.isNotEmpty() }
         if (Vk.eh(slug)) return runCatching { Vk.secoes(ctx, slug, cap, rede = false, atualizar = false, progresso = { _, _ -> }, log = StringBuilder()) }
             .getOrNull()?.takeIf { it.isNotEmpty() }
         if (Qc.eh(slug)) return runCatching { Qc.secoes(ctx, slug, cap, rede = false, atualizar = false, progresso = { _, _ -> }, log = StringBuilder()) }

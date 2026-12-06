@@ -60,6 +60,23 @@ class YtPlayerActivity : AppCompatActivity() {
 
         private val velocidades = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
         private const val BASE = "https://com.meuapp.player/"
+
+        /**
+         * Roda antes dos scripts de cada página/quadro (inclusive o player do YouTube):
+         * a página sempre se vê "visível", para o player não pausar quando o app vai
+         * para segundo plano ou a tela desliga.
+         */
+        private const val SEMPRE_VISIVEL = """(function(){try{
+var P=Document.prototype;
+Object.defineProperty(P,'hidden',{get:function(){return false},configurable:true});
+Object.defineProperty(P,'webkitHidden',{get:function(){return false},configurable:true});
+Object.defineProperty(P,'visibilityState',{get:function(){return 'visible'},configurable:true});
+Object.defineProperty(P,'webkitVisibilityState',{get:function(){return 'visible'},configurable:true});
+P.hasFocus=function(){return true};
+var b=function(e){e.stopImmediatePropagation()};
+['visibilitychange','webkitvisibilitychange'].forEach(function(t){document.addEventListener(t,b,true);window.addEventListener(t,b,true)});
+['blur','pagehide','freeze'].forEach(function(t){window.addEventListener(t,b,true)});
+}catch(e){}})();"""
     }
 
     private lateinit var playlist: YtPlaylist
@@ -98,6 +115,11 @@ class YtPlayerActivity : AppCompatActivity() {
     private var timerFimDoVideo = false
     private var linhaAtual: View? = null
     private var rolouParaAtual = false
+    private lateinit var aFundo: Acao
+
+    /** Continua tocando ao sair do app / com a tela desligada (escolha salva; padrão: ligado). */
+    private fun fundoLigado() = prefs().getBoolean("yt_fundo", true)
+    private var emPrimeiroPlano = true
 
     private fun dp(v: Int) = Ui.dp(this, v.toFloat())
     private fun cor(id: Int) = Ui.cor(this, id)
@@ -130,7 +152,12 @@ class YtPlayerActivity : AppCompatActivity() {
 
         // ---- vídeo (player oficial do YouTube)
         areaVideo = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        web = WebView(this).apply {
+        web = object : WebView(this) {
+            // em segundo plano, a página continua se vendo na tela (senão o player para)
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                super.onWindowVisibilityChanged(if (fundoLigado()) View.VISIBLE else visibility)
+            }
+        }.apply {
             setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -150,6 +177,8 @@ class YtPlayerActivity : AppCompatActivity() {
                 override fun onHideCustomView() = sairTelaCheia()
             }
         }
+        if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
+            runCatching { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(web, SEMPRE_VISIVEL, setOf("*")) }
         areaVideo.addView(web, FrameLayout.LayoutParams(-1, -1))
         areaVideo.addView(ImageButton(this).apply {
             setImageResource(R.drawable.ms_voltar)
@@ -212,7 +241,8 @@ class YtPlayerActivity : AppCompatActivity() {
         aVelocidade = acao(R.drawable.ms_velocidade, "1x") { escolherVelocidade() }
         aRepetir = acao(R.drawable.ms_repetir, "Repetir") { alternarRepetir() }
         aTimer = acao(R.drawable.ms_timer, "Timer") { escolherTimer() }
-        acao(R.drawable.ms_youtube, "YouTube") { abrirNoYoutube() }
+        aFundo = acao(R.drawable.ms_segundo_plano, "2º plano") { alternarFundo() }
+        acao(R.drawable.ms_youtube, "App YouTube") { abrirNoYoutube() }
         conteudo.addView(acoes)
         listaView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, 0) }
         conteudo.addView(listaView)
@@ -238,6 +268,8 @@ class YtPlayerActivity : AppCompatActivity() {
             }
         })
         handler.post(relogio)
+        // botões da notificação (segundo plano / tela de bloqueio)
+        YtFundoService.comando = { a -> handler.post { comandoNotificacao(a) } }
 
         web.loadDataWithBaseURL(BASE, html(), "text/html", "UTF-8", null)
         atualizarTextos()
@@ -299,6 +331,8 @@ function irPara(s){try{player.seekTo(s,true);player.playVideo()}catch(x){}}
         val ini = if (!e.concluido && e.posicao > 5000 && (dur == 0L || e.posicao < dur * 95 / 100)) e.posicao / 1000 else 0
         posAtual = ini.toDouble(); durAtual = v.duracao.toDouble(); tiques = 0
         YouTube.marcarUltimo(this, playlist.id, v.id)
+        // "Continuar assistindo" das Playlists (YouTube como curso)
+        Progresso.ultimo(this, YtSite.SLUG, playlist.id, YouTube.chave(v.id))
         if (pronto) js("carregar('${v.id}',$ini)")
         atualizarTextos(); montarLista(); atualizarAcoes()
     }
@@ -313,6 +347,36 @@ function irPara(s){try{player.seekTo(s,true);player.playVideo()}catch(x){}}
             2 -> { tocando = false; guardar() }
             0 -> { tocando = false; aoTerminar() }
         }
+        notificar()
+    }
+
+    /** Notificação de segundo plano: liga ao tocar (com a tela aberta) e acompanha o estado. */
+    private fun notificar() {
+        if (!fundoLigado()) { YtFundoService.parar(this); return }
+        val v = atual ?: return
+        YtFundoService.mostrar(this, v.titulo, "${indice + 1} de ${playlist.videos.size}  ·  ${playlist.nome}", tocando)
+    }
+
+    private fun comandoNotificacao(a: String) {
+        when (a) {
+            YtFundoService.TOCAR -> js("retomar()")
+            YtFundoService.PAUSAR -> { js("pausar()"); guardar() }
+            YtFundoService.PROXIMO -> { guardar(); proximo(manual = true) }
+            YtFundoService.ANTERIOR -> {
+                guardar()
+                if (posAtual > 5) js("irPara(0)") else { indice = (indice - 1).coerceAtLeast(0); tocarAtual() }
+            }
+            YtFundoService.FECHAR -> { js("pausar()"); guardar(); YtFundoService.parar(this); if (!emPrimeiroPlano) finish() }
+        }
+    }
+
+    private fun alternarFundo() {
+        val ligar = !fundoLigado()
+        prefs().edit().putBoolean("yt_fundo", ligar).apply()
+        Ui.aviso(this, if (ligar) "Ao sair do app, o vídeo continua tocando (também com a tela desligada)"
+            else "Ao sair do app, o vídeo pausa")
+        if (ligar) notificar() else YtFundoService.parar(this)
+        atualizarAcoes()
     }
 
     private fun aoTempo(pos: Double, dur: Double) {
@@ -467,6 +531,7 @@ function irPara(s){try{player.seekTo(s,true);player.playVideo()}catch(x){}}
         aConcluir.icone.setImageResource(if (feito) R.drawable.ms_check_circulo else R.drawable.ms_check)
         pinte(aVelocidade, nomeVelocidade(velocidade), velocidade != 1f)
         pinte(aRepetir, when (repetir) { 1 -> "Este vídeo"; 2 -> "Playlist"; else -> "Repetir" }, repetir != 0)
+        pinte(aFundo, if (fundoLigado()) "2º plano" else "Pausa ao sair", fundoLigado())
         val resta = if (timerFim > 0) ((timerFim - System.currentTimeMillis()) / 1000).coerceAtLeast(0) else -1
         pinte(aTimer, when {
             timerFimDoVideo -> "Fim do vídeo"
@@ -479,6 +544,7 @@ function irPara(s){try{player.seekTo(s,true);player.playVideo()}catch(x){}}
         val v = atual ?: return
         titulo.text = v.titulo
         sub.text = "${indice + 1} de ${playlist.videos.size}  ·  ${playlist.nome}"
+        if (::aFundo.isInitialized) notificar()
     }
 
     // ---------- lista (mesmo visual da lista do player)
@@ -627,19 +693,24 @@ function irPara(s){try{player.seekTo(s,true);player.playVideo()}catch(x){}}
 
     override fun onResume() {
         super.onResume()
-        if (::web.isInitialized) web.onResume()
+        emPrimeiroPlano = true
+        if (::web.isInitialized) { web.onResume(); web.resumeTimers() }
     }
 
     override fun onPause() {
-        // o YouTube não permite tocar em segundo plano: pausa ao sair da tela
-        if (::web.isInitialized) {
-            if (!isChangingConfigurations) { guardar(); js("pausar()") }
-            web.onPause()
+        emPrimeiroPlano = false
+        if (::web.isInitialized && !isChangingConfigurations) {
+            guardar()
+            // 2º plano ligado: continua tocando (a notificação controla); desligado: pausa ao sair
+            if (!fundoLigado()) { js("pausar()"); web.onPause() }
         }
         super.onPause()
     }
 
     override fun onDestroy() {
+        if (::web.isInitialized && !isChangingConfigurations) guardar()
+        YtFundoService.comando = null
+        YtFundoService.parar(this)
         handler.removeCallbacksAndMessages(null)
         if (::web.isInitialized) {
             (web.parent as? android.view.ViewGroup)?.removeView(web)

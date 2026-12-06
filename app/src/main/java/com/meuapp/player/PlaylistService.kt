@@ -170,8 +170,9 @@ class PlaylistService : MediaSessionService() {
     private val retomar = Runnable {
         val p = sessao?.player ?: return@Runnable
         if (p.playerError == null) return@Runnable
-        // link novo do VK (o anterior pode ter vencido ou ser de outra rede)
-        p.currentMediaItem?.let { Vk.esquecer(it.mediaId); Vk.esquecer(it.localConfiguration?.uri?.toString()) }
+        // 1ª tentativa: o mesmo link (queda de conexão). Da 2ª em diante: link novo do VK
+        // (trocar de rede já pede outro sozinho, pois o link vale só para o IP de quem pediu)
+        if (tentativas >= 2) p.currentMediaItem?.let { Vk.esquecer(it.mediaId); Vk.esquecer(it.localConfiguration?.uri?.toString()) }
         p.prepare()   // continua do mesmo ponto, tocando se estava tocando
     }
     private val zerarTentativas = Runnable { tentativas = 0 }

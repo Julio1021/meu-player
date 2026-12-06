@@ -180,8 +180,30 @@ class PlaylistsActivity : AppCompatActivity() {
         resumoCurso(caps, dados)
         continuar(ind, caps)
 
-        corpo.addView(Ui.rotulo(this, "Capítulos").apply { setPadding(dp(4), dp(20), 0, dp(8)) })
-        listaCapitulos(ind, caps, dados)
+        val cfg = OrdemCaps.ler(this, ind.slug)
+        val linhaCap = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(14), 0, dp(6))
+        }
+        linhaCap.addView(Ui.rotulo(this, "Capítulos").apply { setPadding(dp(4), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (caps.size > 1) linhaCap.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = Ui.fundo(if (cfg.modo == OrdemCaps.ORIGINAL) cor(R.color.mp_superficie2) else cor(R.color.mp_destaque_suave), dp(16).toFloat())
+            setPadding(dp(10), dp(6), dp(12), dp(6))
+            isClickable = true; foreground = ripple()
+            contentDescription = "Ordem dos capítulos: ${OrdemCaps.nome(cfg.modo)}. Toque para mudar"
+            addView(ImageView(this@PlaylistsActivity).apply {
+                setImageResource(R.drawable.ms_ordem); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
+            }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(6) })
+            addView(Ui.texto(this@PlaylistsActivity, OrdemCaps.curto(cfg.modo), 13f, R.color.mp_destaque, true))
+            setOnClickListener { escolherOrdem(ind, caps) }
+        })
+        corpo.addView(linhaCap)
+        val recencia = if (cfg.modo == OrdemCaps.RECENTES) caps.associate { c ->
+            c.chapterId to (dados[c.chapterId]?.first?.third.orEmpty().maxOfOrNull { Progresso.de(this, it).quando } ?: 0L)
+        } else emptyMap()
+        capsDoCurso = caps
+        listaCapitulos(ind, caps, dados, cfg, recencia)
         if (caps.isEmpty()) corpo.addView(Ui.texto(this, "Este curso não tem vídeos.", 14f, R.color.mp_texto2))
     }
 
@@ -196,8 +218,18 @@ class PlaylistsActivity : AppCompatActivity() {
      * disciplina (ex.: Qconcursos) ficam num grupo recolhível — só o grupo do
      * capítulo que você está assistindo começa aberto.
      */
-    private fun listaCapitulos(ind: IndiceCurso, caps: List<CapituloCurso>, dados: Map<String, Triple<Triple<Int, Int, List<String>>?, Int, Int>>) {
+    private fun listaCapitulos(ind: IndiceCurso, todos: List<CapituloCurso>, dados: Map<String, Triple<Triple<Int, Int, List<String>>?, Int, Int>>,
+                               cfg: OrdemCaps.Config, recencia: Map<String, Long>) {
         val atualCap = Progresso.ultimo(this, ind.slug)?.first
+        // número de cada capítulo = posição no site (não muda com a ordem escolhida)
+        val numero = todos.withIndex().associate { it.value.chapterId to it.index + 1 }
+        val porId = todos.associateBy { it.chapterId }
+        val fixadas = cfg.fixadas.mapNotNull { porId[it] }.distinctBy { it.chapterId }
+        val idsFixadas = fixadas.map { it.chapterId }.toSet()
+        val ocultas = todos.filter { it.chapterId in cfg.ocultas && it.chapterId !in idsFixadas }
+        val caps = OrdemCaps.ordenar(todos, cfg, recencia).filter { it.chapterId !in idsFixadas && it.chapterId !in cfg.ocultas }
+        var ocultasConteudo: LinearLayout? = null
+        var ocultasSeta: ImageView? = null
         fun grupoDe(c: CapituloCurso): String {
             val d = c.descricao.substringBefore(" · ", "")
             return if (c.descricao.contains(" · ") && d.isNotBlank() && !d.first().isDigit()) d else ""
@@ -208,7 +240,7 @@ class PlaylistsActivity : AppCompatActivity() {
         fun abertoPadrao(g: String, temAtual: Boolean) = gruposAbertos[g] ?: temAtual
 
         // busca (cursos com muitos capítulos)
-        if (caps.size > 10) {
+        if (todos.size > 10) {
             val busca = android.widget.EditText(this).apply {
                 hint = "Buscar capítulo ou disciplina"
                 textSize = 15f; isSingleLine = true
@@ -233,6 +265,12 @@ class PlaylistsActivity : AppCompatActivity() {
                 override fun afterTextChanged(e: android.text.Editable?) {
                     val q = semAcento(e?.toString().orEmpty().trim())
                     cartoes.forEach { (v, t) -> v.visibility = if (q.isEmpty() || t.contains(q)) View.VISIBLE else View.GONE }
+                    // buscando: as ocultas também aparecem
+                    ocultasConteudo?.let { oc ->
+                        val abrir = q.isNotEmpty() || ocultasAbertas
+                        oc.visibility = if (abrir) View.VISIBLE else View.GONE
+                        ocultasSeta?.rotation = if (abrir) 180f else 0f
+                    }
                     grupos.forEach { (g, x) ->
                         val (cab, conteudo, seta) = x
                         val algum = membros[g].orEmpty().any { it.visibility == View.VISIBLE }
@@ -246,9 +284,27 @@ class PlaylistsActivity : AppCompatActivity() {
             })
         }
 
-        caps.forEachIndexed { i, cap ->
-            val g = grupoDe(cap)
-            val cartao = cartaoCapitulo(ind, cap, i + 1, dados[cap.chapterId])
+        // fixadas: sempre no topo, na ordem em que foram fixadas
+        if (fixadas.isNotEmpty()) {
+            corpo.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(2), 0, dp(8))
+                addView(ImageView(this@PlaylistsActivity).apply {
+                    setImageResource(R.drawable.ms_fixar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
+                }, LinearLayout.LayoutParams(dp(16), dp(16)).apply { rightMargin = dp(6) })
+                addView(Ui.texto(this@PlaylistsActivity, "Fixadas", 13f, R.color.mp_destaque, true))
+            })
+            fixadas.forEach { cap ->
+                val cartao = cartaoCapitulo(ind, cap, numero[cap.chapterId] ?: 0, dados[cap.chapterId], fixada = true)
+                cartoes += cartao to semAcento(cap.nome + " " + cap.descricao)
+                corpo.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+            }
+            if (caps.isNotEmpty()) corpo.addView(Ui.divisorLista(this), LinearLayout.LayoutParams(-1, dp(2)).apply { topMargin = dp(4); bottomMargin = dp(14) })
+        }
+
+        caps.forEachIndexed { _, cap ->
+            val g = if (cfg.modo == OrdemCaps.ORIGINAL) grupoDe(cap) else ""   // fora da ordem do site, sem agrupar
+            val cartao = cartaoCapitulo(ind, cap, numero[cap.chapterId] ?: 0, dados[cap.chapterId])
             cartoes += cartao to semAcento(cap.nome + " " + cap.descricao)
             val lp = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
             if (g.isEmpty()) { corpo.addView(cartao, lp); return@forEachIndexed }
@@ -294,6 +350,255 @@ class PlaylistsActivity : AppCompatActivity() {
             grupo.second.addView(cartao, lp)
             membros.getOrPut(g) { mutableListOf() } += cartao
         }
+
+        // ocultas: no fim, recolhidas
+        if (ocultas.isNotEmpty()) {
+            val conteudo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = if (ocultasAbertas) View.VISIBLE else View.GONE }
+            val seta = ImageView(this).apply {
+                setImageResource(R.drawable.ms_expandir); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+                rotation = if (ocultasAbertas) 180f else 0f
+            }
+            corpo.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(12), dp(8), dp(12))
+                isClickable = true; foreground = ripple()
+                addView(Ui.texto(this@PlaylistsActivity, "Ocultas (${ocultas.size})", 14f, R.color.mp_texto2, true), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(seta, LinearLayout.LayoutParams(dp(22), dp(22)))
+                setOnClickListener {
+                    ocultasAbertas = conteudo.visibility != View.VISIBLE
+                    conteudo.visibility = if (ocultasAbertas) View.VISIBLE else View.GONE
+                    seta.animate().rotation(if (ocultasAbertas) 180f else 0f).setDuration(180).start()
+                }
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+            ocultas.forEach { cap ->
+                val cartao = cartaoCapitulo(ind, cap, numero[cap.chapterId] ?: 0, dados[cap.chapterId]).apply { alpha = 0.6f }
+                cartoes += cartao to semAcento(cap.nome + " " + cap.descricao)
+                conteudo.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+            }
+            corpo.addView(conteudo)
+            ocultasConteudo = conteudo; ocultasSeta = seta
+        }
+    }
+
+    /** Lista "Ocultas" aberta (enquanto a tela estiver aberta). */
+    private var ocultasAbertas = false
+
+    /** Capítulos do curso aberto (para mover/organizar). */
+    private var capsDoCurso: List<CapituloCurso> = emptyList()
+
+    /** Remonta a tela mantendo a posição da rolagem. */
+    private fun remontar() {
+        val y = rolagem.scrollY
+        montar()
+        rolagem.post { rolagem.scrollTo(0, y) }
+    }
+
+    // ------------------------------------------------------------ ordem dos capítulos
+
+    private fun escolherOrdem(ind: IndiceCurso, caps: List<CapituloCurso>) {
+        val cfg = OrdemCaps.ler(this, ind.slug)
+        val nomes = arrayOf(
+            "Original do site",
+            "Minha ordem — você organiza (segure um capítulo ou use Organizar)",
+            "Assistidas recentemente — a última que você viu primeiro",
+            "A–Z — pelo nome"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Ordem dos capítulos")
+            .setSingleChoiceItems(nomes, OrdemCaps.modos.indexOf(cfg.modo)) { d, i ->
+                cfg.modo = OrdemCaps.modos[i]
+                OrdemCaps.salvar(this, ind.slug, cfg)
+                d.dismiss()
+                montar()
+                if (cfg.modo == OrdemCaps.MANUAL && cfg.manual.isEmpty())
+                    Ui.aviso(this, "Toque e segure um capítulo para mover, ou use Organizar")
+            }
+            .setNeutralButton("Organizar…") { _, _ -> organizar(ind, caps) }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    /** Opções ao tocar e segurar um capítulo. */
+    private fun opcoesCapitulo(ind: IndiceCurso, cap: CapituloCurso) {
+        val caps = capsDoCurso
+        val cfg = OrdemCaps.ler(this, ind.slug)
+        val id = cap.chapterId
+        val fixada = id in cfg.fixadas
+        val oculta = id in cfg.ocultas
+        val acoes = ArrayList<Pair<String, () -> Unit>>()
+        acoes += "Abrir" to { abrirCapitulo(ind, cap) }
+        acoes += (if (fixada) "Desafixar do topo" else "Fixar no topo") to {
+            if (fixada) cfg.fixadas.remove(id) else { cfg.fixadas.remove(id); cfg.fixadas.add(0, id); cfg.ocultas.remove(id) }
+            OrdemCaps.salvar(this, ind.slug, cfg)
+            Ui.aviso(this, if (fixada) "Desafixado" else "Fixado no topo")
+            remontar()
+        }
+        if (fixada) {
+            val i = cfg.fixadas.indexOf(id)
+            if (i > 0) acoes += "Subir entre as fixadas" to { cfg.fixadas.removeAt(i); cfg.fixadas.add(i - 1, id); OrdemCaps.salvar(this, ind.slug, cfg); remontar() }
+            if (i in 0 until cfg.fixadas.size - 1) acoes += "Descer entre as fixadas" to { cfg.fixadas.removeAt(i); cfg.fixadas.add(i + 1, id); OrdemCaps.salvar(this, ind.slug, cfg); remontar() }
+        } else if (!oculta) {
+            acoes += "Mover para o topo" to { mover(ind, caps, id, 1) }
+            acoes += "Mover para o fim" to { mover(ind, caps, id, Int.MAX_VALUE) }
+            acoes += "Mover para a posição…" to { moverPosicao(ind, caps, id) }
+        }
+        acoes += "Organizar a ordem…" to { organizar(ind, caps) }
+        acoes += (if (oculta) "Voltar a mostrar" else "Ocultar desta lista") to {
+            if (oculta) cfg.ocultas.remove(id) else { cfg.ocultas.add(id); cfg.fixadas.remove(id) }
+            OrdemCaps.salvar(this, ind.slug, cfg)
+            Ui.aviso(this, if (oculta) "Voltou para a lista" else "Ocultado — fica em \"Ocultas\", no fim da lista")
+            remontar()
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(cap.nome)
+            .setItems(acoes.map { it.first }.toTypedArray()) { _, i -> acoes[i].second() }
+            .show()
+    }
+
+    /** Capítulos que aparecem na lista principal (sem fixadas e ocultas), na ordem manual atual. */
+    private fun visiveisManual(cfg: OrdemCaps.Config, caps: List<CapituloCurso>, baseAtual: List<String>): MutableList<String> =
+        baseAtual.filter { it !in cfg.fixadas && it !in cfg.ocultas }.toMutableList()
+
+    /**
+     * Move [id] para a [pos]ição (1 = topo) da lista principal. Fora da "Minha ordem",
+     * parte da ordem que está na tela e passa para "Minha ordem".
+     */
+    private fun mover(ind: IndiceCurso, caps: List<CapituloCurso>, id: String, pos: Int) {
+        val cfg = OrdemCaps.ler(this, ind.slug)
+        val recencia = if (cfg.modo == OrdemCaps.RECENTES) caps.associate { c ->
+            c.chapterId to (CursoApi.resumo(this, ind.slug, c.chapterId)?.third.orEmpty().maxOfOrNull { Progresso.de(this, it).quando } ?: 0L)
+        } else emptyMap()
+        val base = OrdemCaps.ordenar(caps, cfg, recencia).map { it.chapterId }
+        val v = visiveisManual(cfg, caps, base)
+        v.remove(id)
+        v.add((pos - 1).coerceIn(0, v.size), id)
+        val resto = base.filter { it !in v }
+        val mudouModo = cfg.modo != OrdemCaps.MANUAL
+        cfg.manual.clear(); cfg.manual.addAll(v + resto)
+        cfg.modo = OrdemCaps.MANUAL
+        OrdemCaps.salvar(this, ind.slug, cfg)
+        Ui.aviso(this, (if (pos <= 1) "Movido para o topo" else if (pos == Int.MAX_VALUE) "Movido para o fim" else "Movido para a posição ${minOf(pos, v.size)}") +
+            if (mudouModo) " · ordem: Minha ordem" else "")
+        if (pos <= 1) montar() else remontar()
+    }
+
+    private fun moverPosicao(ind: IndiceCurso, caps: List<CapituloCurso>, id: String) {
+        val cfg = OrdemCaps.ler(this, ind.slug)
+        val total = caps.count { it.chapterId !in cfg.fixadas && it.chapterId !in cfg.ocultas }
+        val campo = android.widget.EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = "1 a $total"
+            setTextColor(cor(R.color.mp_texto)); setHintTextColor(cor(R.color.mp_texto2))
+        }
+        val caixa = FrameLayout(this).apply { setPadding(dp(22), dp(8), dp(22), 0); addView(campo) }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Mover para a posição")
+            .setMessage("A lista tem $total capítulos. 1 = topo.")
+            .setView(caixa)
+            .setPositiveButton("Mover") { _, _ ->
+                val n = campo.text.toString().trim().toIntOrNull()
+                if (n == null || n < 1) Ui.aviso(this, "Digite um número de 1 a $total")
+                else mover(ind, caps, id, n.coerceAtMost(total))
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+        campo.requestFocus()
+    }
+
+    /** Tela de arrastar para organizar toda a ordem (vira "Minha ordem" ao salvar). */
+    private fun organizar(ind: IndiceCurso, caps: List<CapituloCurso>) {
+        val cfg = OrdemCaps.ler(this, ind.slug)
+        val porId = caps.associateBy { it.chapterId }
+        val numero = caps.withIndex().associate { it.value.chapterId to it.index + 1 }
+        val recencia = if (cfg.modo == OrdemCaps.RECENTES) caps.associate { c ->
+            c.chapterId to (CursoApi.resumo(this, ind.slug, c.chapterId)?.third.orEmpty().maxOfOrNull { Progresso.de(this, it).quando } ?: 0L)
+        } else emptyMap()
+        val base = OrdemCaps.ordenar(caps, cfg, recencia).map { it.chapterId }
+        val itens = visiveisManual(cfg, caps, base)
+        if (itens.size < 2) { Ui.aviso(this, "Não há capítulos suficientes para organizar"); return }
+
+        lateinit var toque: androidx.recyclerview.widget.ItemTouchHelper
+        val adaptador = object : androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
+            override fun getItemCount() = itens.size
+            override fun onCreateViewHolder(p: android.view.ViewGroup, t: Int): androidx.recyclerview.widget.RecyclerView.ViewHolder {
+                val linha = LinearLayout(this@PlaylistsActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(14), dp(12), dp(8), dp(12))
+                    background = Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(14).toFloat() }
+                    layoutParams = androidx.recyclerview.widget.RecyclerView.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
+                }
+                linha.addView(Ui.texto(this@PlaylistsActivity, "", 13f, R.color.mp_destaque, true).apply { minWidth = dp(30); tag = "n" })
+                linha.addView(Ui.texto(this@PlaylistsActivity, "", 14.5f, R.color.mp_texto, true).apply {
+                    maxLines = 2; ellipsize = TextUtils.TruncateAt.END; tag = "t"
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                linha.addView(ImageView(this@PlaylistsActivity).apply {
+                    setImageResource(R.drawable.ms_arrastar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+                    setPadding(dp(8), dp(8), dp(8), dp(8)); tag = "a"
+                    contentDescription = "Arrastar"
+                }, LinearLayout.LayoutParams(dp(40), dp(40)))
+                return object : androidx.recyclerview.widget.RecyclerView.ViewHolder(linha) {}
+            }
+            override fun onBindViewHolder(h: androidx.recyclerview.widget.RecyclerView.ViewHolder, pos: Int) {
+                val cap = porId[itens[pos]]
+                h.itemView.findViewWithTag<TextView>("n").text = "${pos + 1}"
+                h.itemView.findViewWithTag<TextView>("t").text = cap?.nome ?: itens[pos]
+                h.itemView.findViewWithTag<ImageView>("a").setOnTouchListener { _, e ->
+                    if (e.actionMasked == MotionEvent.ACTION_DOWN) toque.startDrag(h)
+                    false
+                }
+            }
+        }
+        val lista = androidx.recyclerview.widget.RecyclerView(this).apply {
+            layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this@PlaylistsActivity)
+            adapter = adaptador
+            setPadding(dp(16), dp(4), dp(16), dp(4)); clipToPadding = false
+        }
+        toque = androidx.recyclerview.widget.ItemTouchHelper(object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
+            androidx.recyclerview.widget.ItemTouchHelper.UP or androidx.recyclerview.widget.ItemTouchHelper.DOWN, 0) {
+            override fun onMove(rv: androidx.recyclerview.widget.RecyclerView, de: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+                                para: androidx.recyclerview.widget.RecyclerView.ViewHolder): Boolean {
+                val a = de.bindingAdapterPosition; val b = para.bindingAdapterPosition
+                if (a < 0 || b < 0) return false
+                itens.add(b, itens.removeAt(a))
+                adaptador.notifyItemMoved(a, b)
+                return true
+            }
+            override fun onSwiped(vh: androidx.recyclerview.widget.RecyclerView.ViewHolder, direcao: Int) {}
+            override fun clearView(rv: androidx.recyclerview.widget.RecyclerView, vh: androidx.recyclerview.widget.RecyclerView.ViewHolder) {
+                super.clearView(rv, vh)
+                adaptador.notifyItemRangeChanged(0, itens.size)   // renumera
+            }
+        })
+        toque.attachToRecyclerView(lista)
+        val altura = (resources.displayMetrics.heightPixels * 0.62f).toInt()
+        val caixa = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(Ui.texto(this@PlaylistsActivity, "Arraste pelo ☰ ou segure um item. Fixadas e ocultas ficam de fora.", 13f, R.color.mp_texto2).apply {
+                setPadding(dp(22), dp(2), dp(22), dp(8))
+            })
+            addView(lista, LinearLayout.LayoutParams(-1, altura))
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Organizar capítulos")
+            .setView(caixa)
+            .setPositiveButton("Salvar") { _, _ ->
+                val c = OrdemCaps.ler(this, ind.slug)
+                val resto = base.filter { it !in itens }
+                c.manual.clear(); c.manual.addAll(itens + resto)
+                c.modo = OrdemCaps.MANUAL
+                OrdemCaps.salvar(this, ind.slug, c)
+                Ui.aviso(this, "Ordem salva · Minha ordem")
+                montar()
+            }
+            .setNeutralButton("Ordem do site") { _, _ ->
+                val c = OrdemCaps.ler(this, ind.slug)
+                c.manual.clear(); c.modo = OrdemCaps.ORIGINAL
+                OrdemCaps.salvar(this, ind.slug, c)
+                Ui.aviso(this, "Voltou para a ordem original do site")
+                montar()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     /**
@@ -406,6 +711,8 @@ class PlaylistsActivity : AppCompatActivity() {
             foreground = ripple()
             contentDescription = "Continuar assistindo"
             setOnClickListener { abrirCapitulo(ind, cap) }
+            // segurar: fixar, mover, organizar, ocultar
+            setOnLongClickListener { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); opcoesCapitulo(ind, cap); true }
         }
         Ui.afundar(c)
         // imagem 16:9 (degradê até a cena do vídeo chegar)
@@ -489,7 +796,7 @@ class PlaylistsActivity : AppCompatActivity() {
     }
 
     /** Capítulo: anel de progresso, nome, quanto falta e se já está baixado; concluídos ficam discretos. */
-    private fun cartaoCapitulo(ind: IndiceCurso, cap: CapituloCurso, n: Int, d: Triple<Triple<Int, Int, List<String>>?, Int, Int>?): View {
+    private fun cartaoCapitulo(ind: IndiceCurso, cap: CapituloCurso, n: Int, d: Triple<Triple<Int, Int, List<String>>?, Int, Int>?, fixada: Boolean = false): View {
         val resumo = d?.first
         val qtd = resumo?.first ?: 0
         val feitos = d?.second ?: 0
@@ -563,6 +870,10 @@ class PlaylistsActivity : AppCompatActivity() {
         if (qtd > 0 && baixados == qtd) c.addView(ImageView(this).apply {
             setImageResource(R.drawable.ms_baixar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
             contentDescription = "Baixado"
+        }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { leftMargin = dp(8) })
+        if (fixada) c.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ms_fixar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
+            contentDescription = "Fixado no topo"
         }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { leftMargin = dp(8) })
         if (completo) c.alpha = 0.72f
         return c

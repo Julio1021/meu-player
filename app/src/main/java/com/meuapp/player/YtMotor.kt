@@ -1,0 +1,409 @@
+package com.meuapp.player
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.content.MutableContextWrapper
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+
+/**
+ * O "motor" do player do YouTube: a página com o player oficial e toda a lógica
+ * (playlist, sequência, repetir, timer, velocidade, progresso, notificação).
+ * Fica vivo fora da tela: ao voltar para as playlists o vídeo continua, e a tela
+ * do player só se conecta a ele de novo quando é aberta.
+ */
+@SuppressLint("StaticFieldLeak")
+object YtMotor {
+    private const val BASE = "https://com.meuapp.player/"
+
+    /**
+     * Roda antes dos scripts de cada página/quadro (inclusive o player do YouTube):
+     * a página sempre se vê "visível", para o player não pausar fora da tela.
+     */
+    private const val SEMPRE_VISIVEL = """(function(){try{
+var P=Document.prototype;
+Object.defineProperty(P,'hidden',{get:function(){return false},configurable:true});
+Object.defineProperty(P,'webkitHidden',{get:function(){return false},configurable:true});
+Object.defineProperty(P,'visibilityState',{get:function(){return 'visible'},configurable:true});
+Object.defineProperty(P,'webkitVisibilityState',{get:function(){return 'visible'},configurable:true});
+P.hasFocus=function(){return true};
+var b=function(e){e.stopImmediatePropagation()};
+['visibilitychange','webkitvisibilitychange'].forEach(function(t){document.addEventListener(t,b,true);window.addEventListener(t,b,true)});
+['blur','pagehide','freeze'].forEach(function(t){window.addEventListener(t,b,true)});
+}catch(e){}})();"""
+
+    /** A tela do player (quando aberta). */
+    interface Tela {
+        fun atualizar()                                   // textos, ações e lista
+        fun erro(codigo: Int?)                            // null = esconde o aviso
+        fun aviso(msg: String)
+        fun telaCheia(v: View?, cb: WebChromeClient.CustomViewCallback?)
+    }
+
+    @Volatile var tela: Tela? = null
+    private var app: Context? = null
+    private var envolto: MutableContextWrapper? = null
+    var web: WebView? = null
+        private set
+
+    var playlist: YtPlaylist? = null
+        private set
+    var indice = 0
+        private set
+    val atual get() = playlist?.videos?.getOrNull(indice)
+
+    private var pronto = false
+    var tocando = false
+        private set
+    var posAtual = 0.0
+        private set
+    var durAtual = 0.0
+        private set
+    private var tiques = 0
+    var velocidade = 1f
+        private set
+    var repetir = 0                  // 0 desligado · 1 este vídeo · 2 a playlist
+        private set
+    var timerFim = 0L                // hora em que o timer pausa (0 = desligado)
+        private set
+    var timerFimDoVideo = false
+        private set
+    var erroCodigo: Int? = null
+        private set
+
+    private val handler = Handler(Looper.getMainLooper())
+
+    private fun prefs() = app!!.getSharedPreferences("player", Context.MODE_PRIVATE)
+    fun fundoLigado(ctx: Context) = ctx.getSharedPreferences("player", Context.MODE_PRIVATE).getBoolean("yt_fundo", true)
+    private fun fundo() = app?.let { fundoLigado(it) } ?: true
+
+    /** Há um vídeo carregado (tocando ou pausado)? */
+    fun ativo() = web != null && playlist != null
+
+    // ---------------------------------------------------------------- página
+
+    /** A página do player, pronta para pôr na tela [ctx] (criada na primeira vez). */
+    fun webPara(ctx: Context): WebView {
+        val w = web ?: criar(ctx)
+        envolto?.setBaseContext(ctx)
+        (w.parent as? ViewGroup)?.removeView(w)
+        return w
+    }
+
+    /** A tela fechou: a página continua viva (sem prender a tela antiga). */
+    fun soltar(w: WebView?) {
+        (w?.parent as? ViewGroup)?.removeView(w)
+        app?.let { envolto?.setBaseContext(it) }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+    private fun criar(ctx: Context): WebView {
+        app = ctx.applicationContext
+        velocidade = prefs().getFloat("yt_velocidade", 1f)
+        repetir = prefs().getInt("yt_repetir", 0)
+        val e = MutableContextWrapper(ctx)
+        envolto = e
+        val w = object : WebView(e) {
+            // fora da tela, a página continua se vendo visível (senão o player para)
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                super.onWindowVisibilityChanged(if (fundo()) View.VISIBLE else visibility)
+            }
+        }.apply {
+            setBackgroundColor(Color.BLACK)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            addJavascriptInterface(Ponte(), "Android")
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+                    val u = r.url.toString()
+                    if (u.startsWith(BASE)) return false
+                    // toque no logo/título do YouTube: abre fora, sem sair da playlist
+                    if (r.isForMainFrame) { runCatching { app?.startActivity(Intent(Intent.ACTION_VIEW, r.url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; return true }
+                    return false
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                    tela?.telaCheia(view, callback) ?: callback.onCustomViewHidden()
+                }
+                override fun onHideCustomView() { tela?.telaCheia(null, null) }
+            }
+        }
+        if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
+            runCatching { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(w, SEMPRE_VISIVEL, setOf("*")) }
+        web = w
+        pronto = false
+        w.loadDataWithBaseURL(BASE, html(), "text/html", "UTF-8", null)
+        handler.removeCallbacks(relogio)
+        handler.post(relogio)
+        // botões da notificação (segundo plano / tela de bloqueio)
+        YtFundoService.comando = { a -> handler.post { comando(a) } }
+        return w
+    }
+
+    private fun html() = """
+<!DOCTYPE html><html><head>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<style>html,body{margin:0;padding:0;height:100%;background:#000;overflow:hidden}#p{position:absolute;top:0;left:0;width:100%;height:100%}</style>
+</head><body><div id="p"></div>
+<script>
+var player=null;
+function onYouTubeIframeAPIReady(){
+  player=new YT.Player('p',{width:'100%',height:'100%',
+    playerVars:{playsinline:1,rel:0,fs:1,autoplay:1,iv_load_policy:3,origin:'${BASE.trimEnd('/')}',hl:'pt-BR',cc_lang_pref:'pt'},
+    events:{
+      onReady:function(){Android.pronto()},
+      onStateChange:function(e){Android.estado(e.data)},
+      onError:function(e){Android.erro(e.data)},
+      onPlaybackRateChange:function(e){Android.taxa(e.data)}
+    }});
+  setInterval(function(){try{if(player&&player.getCurrentTime){Android.tempo(player.getCurrentTime()||0,player.getDuration()||0)}}catch(x){}},1000);
+}
+function carregar(id,ini){player.loadVideoById({videoId:id,startSeconds:ini})}
+function taxa(t){try{player.setPlaybackRate(t)}catch(x){}}
+function pausar(){try{player.pauseVideo()}catch(x){}}
+function retomar(){try{player.playVideo()}catch(x){}}
+function irPara(s){try{player.seekTo(s,true);player.playVideo()}catch(x){}}
+function posicionar(s){try{player.seekTo(s,true)}catch(x){}}
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body></html>
+""".trimIndent()
+
+    fun js(c: String) { web?.evaluateJavascript(c, null) }
+
+    /** Chamadas do player (vêm de outra thread: tudo é repassado para a principal). */
+    private class Ponte {
+        @JavascriptInterface fun pronto() { handler.post { YtMotor.pronto = true; tocarAtual() } }
+        @JavascriptInterface fun estado(s: Int) { handler.post { aoMudarEstado(s) } }
+        @JavascriptInterface fun erro(c: Int) { handler.post { aoErro(c) } }
+        @JavascriptInterface fun taxa(t: Double) {
+            handler.post {
+                val v = t.toFloat()
+                if (v > 0 && v != velocidade) { velocidade = v; prefs().edit().putFloat("yt_velocidade", v).apply(); tela?.atualizar() }
+            }
+        }
+        @JavascriptInterface fun tempo(pos: Double, dur: Double) { handler.post { aoTempo(pos, dur) } }
+    }
+
+    // ---------------------------------------------------------------- reprodução
+
+    /**
+     * Abre [p] no vídeo [videoId] (ou de onde parou). Se já é o vídeo que está
+     * carregado, não recomeça. Devolve false se a playlist estiver vazia.
+     */
+    fun abrir(ctx: Context, p: YtPlaylist, videoId: String?): Boolean {
+        if (p.videos.isEmpty()) return false
+        app = ctx.applicationContext
+        val idAtual = atual?.id
+        val mesmo = playlist?.id == p.id && web != null && idAtual != null && (videoId == null || videoId == idAtual)
+        if (mesmo) {
+            // mesmo vídeo já carregado: só atualiza a lista (pode ter mudado) sem recomeçar
+            val i = p.videos.indexOfFirst { it.id == idAtual }
+            if (i >= 0) { playlist = p; indice = i; return true }
+        }
+        guardar()
+        playlist = p
+        val alvo = videoId?.let { id -> p.videos.firstOrNull { it.id == id } } ?: YtPlayerActivity.inicio(ctx, p)
+        indice = p.videos.indexOf(alvo).coerceAtLeast(0)
+        if (web != null) tocarAtual()
+        return true
+    }
+
+    fun irPara(i: Int) {
+        val p = playlist ?: return
+        if (i !in p.videos.indices) return
+        if (i == indice) { js("retomar()"); return }
+        guardar()
+        indice = i
+        tocarAtual()
+    }
+
+    private fun tocarAtual() {
+        val ctx = app ?: return
+        val p = playlist ?: return
+        val v = atual ?: return
+        erroCodigo = null
+        tela?.erro(null)
+        val e = Progresso.de(ctx, YouTube.chave(v.id))
+        val dur = if (e.duracao > 0) e.duracao else v.duracao * 1000L
+        val ini = if (!e.concluido && e.posicao > 5000 && (dur == 0L || e.posicao < dur * 95 / 100)) e.posicao / 1000 else 0
+        posAtual = ini.toDouble(); durAtual = v.duracao.toDouble(); tiques = 0
+        YouTube.marcarUltimo(ctx, p.id, v.id)
+        // "Continuar assistindo" das Playlists (YouTube como curso)
+        Progresso.ultimo(ctx, YtSite.SLUG, p.id, YouTube.chave(v.id))
+        if (pronto) js("carregar('${v.id}',$ini)")
+        tela?.atualizar()
+        notificar()
+    }
+
+    private fun aoMudarEstado(s: Int) {
+        when (s) {
+            1 -> { tocando = true; js("taxa($velocidade)"); erroCodigo = null; tela?.erro(null) }
+            2 -> { tocando = false; guardar() }
+            0 -> { tocando = false; aoTerminar() }
+        }
+        notificar()
+        tela?.atualizar()
+    }
+
+    private fun aoTempo(pos: Double, dur: Double) {
+        if (pos <= 0 && dur <= 0) return
+        val ctx = app ?: return
+        posAtual = pos
+        if (dur > 0 && durAtual.toInt() != dur.toInt()) {
+            durAtual = dur
+            val p = playlist
+            atual?.let { if (p != null) YouTube.anotarDuracao(ctx, p.id, it.id, dur.toInt()); it.duracao = dur.toInt() }
+        }
+        if (tocando && ++tiques % 5 == 0) guardar()
+        if (fundo()) notificar(ligar = false)
+    }
+
+    fun guardar() {
+        val ctx = app ?: return
+        val v = atual ?: return
+        if (durAtual <= 0 || posAtual <= 0) return
+        val chave = YouTube.chave(v.id)
+        val antes = Progresso.de(ctx, chave).concluido
+        Progresso.posicao(ctx, chave, (posAtual * 1000).toLong(), (durAtual * 1000).toLong())
+        if (!antes && Progresso.de(ctx, chave).concluido) tela?.atualizar()
+    }
+
+    private fun aoTerminar() {
+        val ctx = app ?: return
+        val v = atual ?: return
+        Progresso.marcar(ctx, YouTube.chave(v.id), true)
+        if (durAtual > 0) Progresso.posicao(ctx, YouTube.chave(v.id), (durAtual * 1000).toLong(), (durAtual * 1000).toLong())
+        if (timerFimDoVideo) {
+            timerFimDoVideo = false
+            tela?.aviso("Timer: pausado no fim do vídeo")
+            tela?.atualizar()
+            return
+        }
+        if (repetir == 1) { js("irPara(0)"); return }
+        proximo(manual = false)
+    }
+
+    fun proximo(manual: Boolean) {
+        val p = playlist ?: return
+        val n = p.videos.size
+        val prox = when {
+            indice + 1 < n -> indice + 1
+            repetir == 2 || manual -> 0
+            else -> -1
+        }
+        if (prox < 0) { tela?.atualizar(); tela?.aviso("Fim da playlist"); return }
+        guardar()
+        indice = prox
+        if (!manual) tela?.aviso("A seguir: ${atual?.titulo}")
+        tocarAtual()
+    }
+
+    fun anterior() {
+        guardar()
+        if (posAtual > 5) js("irPara(0)") else { indice = (indice - 1).coerceAtLeast(0); tocarAtual() }
+    }
+
+    private fun aoErro(codigo: Int) {
+        guardar()
+        erroCodigo = codigo
+        tela?.erro(codigo)
+    }
+
+    // ---------------------------------------------------------------- ajustes
+
+    fun definirVelocidade(v: Float) {
+        velocidade = v
+        prefs().edit().putFloat("yt_velocidade", v).apply()
+        js("taxa($v)")
+        notificar(ligar = false)
+    }
+
+    fun alternarRepetir(): Int {
+        repetir = (repetir + 1) % 3
+        prefs().edit().putInt("yt_repetir", repetir).apply()
+        notificar(ligar = false)
+        return repetir
+    }
+
+    /** -2 desliga · -1 fim deste vídeo · minutos. */
+    fun definirTimer(v: Int) {
+        when (v) {
+            -2 -> { timerFim = 0; timerFimDoVideo = false }
+            -1 -> { timerFim = 0; timerFimDoVideo = true }
+            else -> { timerFimDoVideo = false; timerFim = System.currentTimeMillis() + v * 60_000L }
+        }
+    }
+
+    private val relogio = object : Runnable {
+        override fun run() {
+            if (timerFim > 0) {
+                if (System.currentTimeMillis() >= timerFim) {
+                    timerFim = 0
+                    js("pausar()")
+                    tela?.aviso("Timer: vídeo pausado")
+                }
+                tela?.atualizar()
+            }
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    // ---------------------------------------------------------------- notificação
+
+    /** Notificação e tela de bloqueio: acompanha vídeo, estado e posição. */
+    fun notificar(ligar: Boolean = true) {
+        val ctx = app ?: return
+        if (!fundo()) { YtFundoService.parar(ctx); return }
+        val p = playlist ?: return
+        val v = atual ?: return
+        if (ligar && tocando) YtFundoService.ligar(ctx)
+        YtFundoService.atualizar(v.id, v.titulo, "${indice + 1} de ${p.videos.size}  ·  ${p.nome}", tocando,
+            (posAtual * 1000).toLong(), (if (durAtual > 0) durAtual else v.duracao.toDouble()).times(1000).toLong(),
+            indice > 0, indice + 1 < p.videos.size || repetir == 2, velocidade)
+    }
+
+    private fun comando(a: String) {
+        when (a) {
+            YtFundoService.TOCAR -> js("retomar()")
+            YtFundoService.PAUSAR -> { js("pausar()"); guardar() }
+            YtFundoService.PROXIMO -> proximo(manual = true)
+            YtFundoService.ANTERIOR -> anterior()
+            YtFundoService.FECHAR -> if (tela != null) { js("pausar()"); guardar() } else encerrar()
+            else -> if (a.startsWith(YtFundoService.IR_PARA)) a.removePrefix(YtFundoService.IR_PARA).toLongOrNull()?.let { s ->
+                js(if (tocando) "irPara($s)" else "posicionar($s)")
+                posAtual = s.toDouble()
+            }
+        }
+    }
+
+    /** Fecha tudo: guarda a posição, para o vídeo, tira a notificação e libera a página. */
+    fun encerrar() {
+        guardar()
+        handler.removeCallbacks(relogio)
+        app?.let { YtFundoService.parar(it) }
+        YtFundoService.comando = null
+        web?.let { w ->
+            (w.parent as? ViewGroup)?.removeView(w)
+            runCatching { w.stopLoading(); w.loadUrl("about:blank"); w.destroy() }
+        }
+        web = null
+        pronto = false
+        tocando = false
+        playlist = null
+        timerFim = 0; timerFimDoVideo = false
+        erroCodigo = null
+    }
+}

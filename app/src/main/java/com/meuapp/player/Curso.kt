@@ -56,15 +56,41 @@ object CursoApi {
     // ------------------------------------------------------------ cursos e login
 
     /** Guarda o curso visitado no site (o mais recente fica primeiro). */
+    @Synchronized
     fun registrarCurso(ctx: Context, slug: String, nome: String? = null) {
-        val atual = cursos(ctx).toMutableList()
-        val existente = atual.firstOrNull { it.first == slug }
-        atual.removeAll { it.first == slug }
-        atual.add(0, slug to (nome ?: existente?.second ?: slug))
-        val arr = JSONArray()
-        atual.take(20).forEach { arr.put(JSONObject().put("slug", it.first).put("nome", it.second)) }
-        prefs(ctx).edit().putString("cursos", arr.toString()).apply()
+        val a = runCatching { JSONArray(prefs(ctx).getString("cursos", "[]")) }.getOrElse { JSONArray() }
+        val lista = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.toMutableList()
+        val existente = lista.firstOrNull { it.optString("slug") == slug }
+        lista.removeAll { it.optString("slug") == slug }
+        lista.add(0, JSONObject().put("slug", slug).put("nome", nome?.takeIf { it.isNotBlank() } ?: existente?.optString("nome")?.takeIf { it.isNotBlank() } ?: slug)
+            .put("t", System.currentTimeMillis()))
+        prefs(ctx).edit().putString("cursos", JSONArray().apply { lista.take(30).forEach { put(it) } }.toString()).apply()
     }
+
+    /** Quando o curso foi usado por último (0 = desconhecido). */
+    fun quandoUsado(ctx: Context, slug: String): Long = runCatching {
+        val a = JSONArray(prefs(ctx).getString("cursos", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("slug") == slug }?.optLong("t") ?: 0L
+    }.getOrDefault(0L)
+
+    /** Tira o curso da lista (os dados guardados ficam; abrir de novo no site o traz de volta). */
+    @Synchronized
+    fun removerCurso(ctx: Context, slug: String) {
+        val a = runCatching { JSONArray(prefs(ctx).getString("cursos", "[]")) }.getOrElse { JSONArray() }
+        val lista = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("slug") != slug }
+        val e = prefs(ctx).edit().putString("cursos", JSONArray().apply { lista.forEach { put(it) } }.toString())
+        if (prefs(ctx).getString("selecionado", null) == slug) e.remove("selecionado")
+        e.apply()
+    }
+
+    /** Progresso do curso pelos capítulos já abertos: (concluídos, vídeos conhecidos). */
+    fun progressoCurso(ctx: Context, slug: String): Pair<Int, Int> = runCatching {
+        val ids = HashSet<String>()
+        pasta(ctx, slug).listFiles { f -> f.name.startsWith("resumo2_") }?.forEach { f ->
+            runCatching { JSONObject(f.readText()).optJSONArray("ids") }.getOrNull()?.let { a -> for (i in 0 until a.length()) ids += a.getString(i) }
+        }
+        ids.count { Progresso.de(ctx, it).concluido } to ids.size
+    }.getOrDefault(0 to 0)
 
     fun cursos(ctx: Context): List<Pair<String, String>> = runCatching {
         val a = JSONArray(prefs(ctx).getString("cursos", "[]"))
@@ -75,6 +101,13 @@ object CursoApi {
         ?: cursos(ctx).firstOrNull()?.first
 
     fun selecionar(ctx: Context, slug: String) = prefs(ctx).edit().putString("selecionado", slug).apply()
+
+    /** Endereço do curso no site (para "Abrir no site"). */
+    fun urlDoCurso(slug: String): String = when {
+        Qc.eh(slug) -> "${Qc.SITE}/cursos/${Qc.curso(slug)}/central-de-preparacao"
+        ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/app/dashboard/cursos/${slug.removePrefix("ec-")}"
+        else -> "https://cj.estrategia.com/ldi/$slug"
+    }
 
     /** Cabeçalhos de acesso que o site usa na API (salvos quando o site é aberto). */
     fun salvarCabecalhos(ctx: Context, novos: Map<String, String>, ua: String?, chave: String = "cab") {

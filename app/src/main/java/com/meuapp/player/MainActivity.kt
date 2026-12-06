@@ -1556,6 +1556,7 @@ class MainActivity : AppCompatActivity() {
             when (acao) {
                 "baixar" -> acaoBaixar()
                 "inicio" -> irParaInicio()
+                "abrir" -> i.getStringExtra("url")?.let { u -> if (playerAberto) webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null); webView.loadUrl(u) }
                 "investigar" -> iniciarInvestigacao()
                 "investigar_curso" -> investigarCurso()
                 "investigar_concluir" -> iniciarInvestigacaoConcluir()

@@ -110,28 +110,35 @@ class PlaylistsActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
         corpo.addView(cab)
 
-        // curso: um "chip" (toque para trocar, quando há mais de um)
+        // curso atual: cartão com o selo do site, nome e progresso (toque para trocar)
         val cursos = CursoApi.cursos(this)
-        val nomeCurso = indice?.nome ?: cursos.firstOrNull { it.first == slug }?.second ?: ""
-        if (nomeCurso.isNotBlank() && !nomeCurso.startsWith("ec-")) {
+        if (slug != null) {
+            val nomeCurso = nomeExibido(slug, indice?.nome ?: cursos.firstOrNull { it.first == slug }?.second)
+            val plat = Plataforma.de(slug)
+            val (feitos, conhecidos) = CursoApi.progressoCurso(this, slug)
             val chip = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(16).toFloat())
-                setPadding(dp(12), dp(6), dp(if (cursos.size > 1) 6 else 12), dp(6))
-                if (cursos.size > 1) {
-                    isClickable = true; foreground = ripple()
-                    contentDescription = "Trocar de curso"
-                    setOnClickListener { escolherCurso() }
-                }
+                background = Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(18).toFloat() }
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                isClickable = true; foreground = ripple()
+                contentDescription = "Curso: $nomeCurso, ${plat.nome}. Toque para ver seus cursos"
+                setOnClickListener { escolherCurso() }
             }
-            chip.addView(Ui.texto(this, (when { Qc.eh(slug ?: "") -> "Qconcursos · "; CursoApi.ehConcursos(slug ?: "") -> "Concursos · "; else -> "" }) + nomeCurso.trim(), 13.5f, R.color.mp_destaque, true).apply {
-                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(-2, -2).apply { weight = 1f })
-            if (cursos.size > 1) chip.addView(ImageView(this).apply {
+            chip.addView(Plataforma.selo(this, slug, 36), LinearLayout.LayoutParams(dp(36), dp(36)))
+            val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, dp(6), 0) }
+            tx.addView(Ui.texto(this, nomeCurso, 14.5f, R.color.mp_texto, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+            tx.addView(Ui.texto(this, plat.nome.removePrefix("Estratégia ").let { if (plat == Plataforma.EC) "Estratégia Concursos" else if (plat == Plataforma.CJ) "Carreiras Jurídicas" else it } +
+                (if (conhecidos > 0) "  ·  ${feitos * 100 / conhecidos}% concluído" else ""), 12f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+            chip.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
+            if (cursos.size > 1) chip.addView(Ui.texto(this, "${cursos.size}", 12f, R.color.mp_destaque, true).apply {
+                background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(10).toFloat()); setPadding(dp(7), dp(2), dp(7), dp(2))
+            })
+            chip.addView(ImageView(this).apply {
                 setImageResource(R.drawable.ms_expandir); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
-            }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { leftMargin = dp(4) })
-            corpo.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4); bottomMargin = dp(14) })
+            }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { leftMargin = dp(4) })
+            Ui.afundar(chip)
+            corpo.addView(chip, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(14) })
         } else corpo.addView(View(this), LinearLayout.LayoutParams(1, dp(10)))
 
         if (slug == null) { vazio(); return }
@@ -566,15 +573,191 @@ class PlaylistsActivity : AppCompatActivity() {
             .putExtra("slug", ind.slug).putExtra("capitulo", cap.chapterId))
     }
 
+    /** Nome para mostrar (cursos ainda sem nome usam o código de forma legível). */
+    private fun nomeExibido(slug: String, nome: String?): String {
+        val n = nome?.trim().orEmpty()
+        if (n.isNotBlank() && n != slug && !n.startsWith("ec-") && !n.startsWith("qc-")) return n
+        return when (Plataforma.de(slug)) {
+            Plataforma.EC -> "Curso ${slug.removePrefix("ec-")}"
+            else -> Qc.curso(slug).replace(Regex("-\\d+$"), "").split('-').filter { it.isNotBlank() }
+                .joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+        }
+    }
+
+    private fun quando(t: Long): String {
+        if (t <= 0) return "sem data"
+        val dias = ((System.currentTimeMillis() - t) / 86_400_000L).toInt()
+        val hoje = java.util.Calendar.getInstance()
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = t }
+        return when {
+            hoje.get(java.util.Calendar.YEAR) == c.get(java.util.Calendar.YEAR) && hoje.get(java.util.Calendar.DAY_OF_YEAR) == c.get(java.util.Calendar.DAY_OF_YEAR) -> "hoje"
+            dias <= 1 -> "ontem"
+            dias < 7 -> "há $dias dias"
+            dias < 14 -> "semana passada"
+            dias < 60 -> "há ${dias / 7} semanas"
+            else -> "há ${dias / 30} meses"
+        }
+    }
+
+    /** Folha "Meus cursos": agrupados por site, com selo, progresso e último uso. */
     private fun escolherCurso() {
-        val cursos = CursoApi.cursos(this)
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Curso")
-            .setItems(cursos.map { it.second }.toTypedArray()) { _, i ->
-                CursoApi.selecionar(this, cursos[i].first)
-                indice = null; erro = null
-                carregar(atualizar = false)
+        val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val atual = CursoApi.cursoAtual(this)
+        val todos = CursoApi.cursos(this).map { (sl, nome) ->
+            val (f, t) = CursoApi.progressoCurso(this, sl)
+            object { val slug = sl; val nome = nomeExibido(sl, nome); val plat = Plataforma.de(sl)
+                     val pct = if (t > 0) f * 100 / t else -1; val usado = CursoApi.quandoUsado(this@PlaylistsActivity, sl) }
+        }
+        val corpoF = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(4), dp(14), dp(26)) }
+        corpoF.addView(Ui.texto(this, "Meus cursos", 20f, R.color.mp_texto, true).apply { setPadding(dp(6), 0, 0, 0) })
+        val sites = todos.map { it.plat }.distinct().size
+        corpoF.addView(Ui.texto(this, "${todos.size} ${if (todos.size == 1) "curso" else "cursos"} em $sites ${if (sites == 1) "site" else "sites"}  ·  segure um curso para mais opções",
+            12.5f, R.color.mp_texto2).apply { setPadding(dp(6), dp(2), 0, dp(10)) })
+
+        val linhas = ArrayList<Pair<View, String>>()      // (linha, texto para busca)
+        val extras = ArrayList<View>()                      // linhas escondidas atrás do "mostrar mais"
+        val botoesMais = ArrayList<View>()
+        val cabecalhos = ArrayList<Pair<View, List<View>>>()
+
+        if (todos.size > 6) {
+            val busca = android.widget.EditText(this).apply {
+                hint = "Buscar curso"; textSize = 15f; isSingleLine = true; background = null
+                setTextColor(cor(R.color.mp_texto)); setHintTextColor(cor(R.color.mp_texto2))
+                setPadding(dp(10), dp(11), dp(10), dp(11))
             }
+            corpoF.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(14).toFloat() }
+                setPadding(dp(12), 0, dp(6), 0)
+                addView(ImageView(this@PlaylistsActivity).apply {
+                    setImageResource(R.drawable.ms_buscar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+                }, LinearLayout.LayoutParams(dp(20), dp(20)))
+                addView(busca, LinearLayout.LayoutParams(0, -2, 1f))
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            busca.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+                override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+                override fun afterTextChanged(e: android.text.Editable?) {
+                    val q = semAcento(e?.toString().orEmpty().trim())
+                    linhas.forEach { (v, t) -> v.visibility = if ((q.isEmpty() && v !in extras) || (q.isNotEmpty() && t.contains(q))) View.VISIBLE else View.GONE }
+                    botoesMais.forEach { it.visibility = if (q.isEmpty() && extras.any { x -> x.visibility == View.GONE }) View.VISIBLE else View.GONE }
+                    cabecalhos.forEach { (cab, vs) -> cab.visibility = if (vs.any { it.visibility == View.VISIBLE }) View.VISIBLE else View.GONE }
+                }
+            })
+        }
+
+        // grupos por site, do usado mais recentemente para o menos
+        todos.groupBy { it.plat }.entries.sortedByDescending { e -> e.value.maxOf { it.usado } }.forEach { (plat, lista) ->
+            val ordenados = lista.sortedByDescending { it.usado }
+            val cab = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(6), dp(14), 0, dp(7))
+                addView(View(this@PlaylistsActivity).apply { background = Ui.fundo(plat.cor, dp(5).toFloat()) }, LinearLayout.LayoutParams(dp(10), dp(10)))
+                addView(Ui.rotulo(this@PlaylistsActivity, "${plat.nome}  ·  ${lista.size}").apply { setPadding(dp(8), 0, 0, 0) })
+            }
+            corpoF.addView(cab)
+            val cartao = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.cartaoLista(this@PlaylistsActivity, ordenados.any { it.slug == atual }); clipToOutline = true
+            }
+            val doGrupo = ArrayList<View>()
+            ordenados.forEachIndexed { i, c ->
+                val sel = c.slug == atual
+                val linha = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    if (sel) { setBackgroundColor(cor(R.color.mp_destaque_suave)); foreground = ripple() } else background = ripple()
+                    isClickable = true; isLongClickable = true
+                    contentDescription = "${c.nome}, ${plat.nome}" + if (sel) ", selecionado" else ""
+                }
+                if (i > 0) linha.addView(Ui.divisorLista(this))
+                val l = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(11), dp(12), dp(11))
+                }
+                l.addView(Plataforma.selo(this, c.slug, 34), LinearLayout.LayoutParams(dp(34), dp(34)))
+                val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0) }
+                tx.addView(Ui.texto(this, c.nome, 14.5f, if (sel) R.color.mp_destaque else R.color.mp_texto, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+                tx.addView(Ui.texto(this, (if (c.pct >= 0) "${c.pct}% concluído  ·  " else "") + quando(c.usado), 12f, R.color.mp_texto2))
+                if (c.pct > 0) tx.addView(LinearProgressIndicator(this).apply {
+                    max = 100; progress = c.pct; trackThickness = dp(4); trackCornerRadius = dp(2)
+                    setIndicatorColor(cor(R.color.mp_destaque)); trackColor = cor(R.color.mp_superficie2)
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+                l.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
+                if (sel) l.addView(ImageView(this).apply {
+                    setImageResource(R.drawable.ms_check); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
+                }, LinearLayout.LayoutParams(dp(22), dp(22)))
+                linha.addView(l)
+                linha.setOnClickListener {
+                    folha.dismiss()
+                    if (!sel) {
+                        CursoApi.selecionar(this, c.slug)
+                        indice = null; erro = null
+                        carregar(atualizar = false)
+                    }
+                }
+                linha.setOnLongClickListener { opcoesCurso(c.slug, c.nome) { folha.dismiss() }; true }
+                cartao.addView(linha)
+                linhas += linha to semAcento(c.nome + " " + plat.nome + " " + plat.sigla)
+                doGrupo += linha
+                // até 3 por site (o selecionado sempre aparece)
+                if (i >= 3 && !sel) { linha.visibility = View.GONE; extras += linha }
+            }
+            val escondidas = doGrupo.filter { it in extras }
+            if (escondidas.isNotEmpty()) {
+                val mais = TextView(this).apply {
+                    text = "Mostrar mais ${escondidas.size}"
+                    textSize = 13.5f; gravity = Gravity.CENTER
+                    setTextColor(cor(R.color.mp_destaque)); setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setPadding(dp(12), dp(12), dp(12), dp(12)); background = ripple()
+                }
+                mais.setOnClickListener { escondidas.forEach { it.visibility = View.VISIBLE; extras -= it }; mais.visibility = View.GONE }
+                cartao.addView(Ui.divisorLista(this))
+                cartao.addView(mais)
+                botoesMais += mais
+            }
+            corpoF.addView(cartao)
+            cabecalhos += cab to doGrupo
+        }
+        corpoF.addView(Ui.texto(this, "Para adicionar um curso, abra-o no site pela aba Site.", 12.5f, R.color.mp_texto2).apply {
+            gravity = Gravity.CENTER; setPadding(dp(8), dp(16), dp(8), 0)
+        })
+        folha.setContentView(android.widget.ScrollView(this).apply { addView(corpoF) })
+        folha.setOnShowListener {
+            folha.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+            folha.behavior.skipCollapsed = true
+        }
+        folha.show()
+    }
+
+    /** Opções de um curso (segurar na lista de cursos). */
+    private fun opcoesCurso(slug: String, nome: String, fecharLista: () -> Unit) {
+        val acoes = listOf<Pair<String, () -> Unit>>(
+            "Atualizar os capítulos" to {
+                fecharLista(); CursoApi.selecionar(this, slug); indice = null; erro = null; carregar(atualizar = true)
+            },
+            "Abrir no site" to {
+                fecharLista()
+                startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "abrir").putExtra("url", CursoApi.urlDoCurso(slug))
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            },
+            "Remover da lista" to {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Remover \"$nome\"?")
+                    .setMessage("O curso sai da lista. O progresso e os downloads continuam guardados; abrir o curso no site o traz de volta.")
+                    .setPositiveButton("Remover") { _, _ ->
+                        fecharLista()
+                        CursoApi.removerCurso(this, slug)
+                        indice = null; erro = null
+                        carregar(atualizar = false)
+                        Ui.aviso(this, "Curso removido da lista")
+                    }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            }
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(nome)
+            .setItems(acoes.map { it.first }.toTypedArray()) { _, i -> acoes[i].second() }
             .show()
     }
 

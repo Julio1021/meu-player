@@ -164,6 +164,10 @@ class PlaylistService : MediaSessionService() {
     private val handler = Handler(Looper.getMainLooper())
     private var anterior: String? = null
 
+    /** Margem de pré-carregamento em uso (lida na thread do player; muda com a rede e os Ajustes). */
+    @Volatile private var alvoPrecargaMs = 120_000L
+    fun atualizarPrecarga() { alvoPrecargaMs = Precarga.atualMs(this) }
+
     // ---- retomada automática depois de uma falha de rede/servidor (link vencido, troca de rede…)
     private var tentativas = 0
     private val esperas = longArrayOf(1_500, 3_000, 6_000, 12_000, 20_000, 30_000)
@@ -220,11 +224,11 @@ class PlaylistService : MediaSessionService() {
         }
         val fonte = DefaultDataSource.Factory(this, comLogin)
 
-        // buffer maior: o vídeo atual termina de carregar antes e o próximo já vem
-        // sendo carregado; começa a tocar com menos espera
-        val carga = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(30_000, 120_000, 1_500, 3_000)
-            .build()
+        // margem de pré-carregamento ajustável (Ajustes): carrega até 2, 5 ou 10 min à frente
+        // e volta a carregar quando cai à metade; perto do fim, o começo do próximo vídeo
+        // já vem junto. Começa a tocar com 1,5 s carregado.
+        atualizarPrecarga()
+        val carga = CargaAjustavel { alvoPrecargaMs }
         val player = ExoPlayer.Builder(this)
             .setLoadControl(carga)
             .setMediaSourceFactory(DefaultMediaSourceFactory(fonte))
@@ -342,8 +346,8 @@ class PlaylistService : MediaSessionService() {
         // trocou de Wi-Fi para dados móveis (ou o contrário): ajusta a qualidade no modo automático
         runCatching {
             val cb = object : ConnectivityManager.NetworkCallback() {
-                override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) { handler.post { aplicarQualidade() } }
-                override fun onLost(n: Network) { handler.post { aplicarQualidade() } }
+                override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) { handler.post { aplicarQualidade(); atualizarPrecarga() } }
+                override fun onLost(n: Network) { handler.post { aplicarQualidade(); atualizarPrecarga() } }
                 // a internet voltou: se o vídeo parou por falta de rede, retoma já
                 override fun onAvailable(n: Network) {
                     handler.post {

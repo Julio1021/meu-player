@@ -144,6 +144,20 @@ class AjustesActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun escolherPrecarga(dadosMoveis: Boolean) {
+        val atual = if (dadosMoveis) Precarga.dados(this) else Precarga.wifi(this)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (dadosMoveis) "Pré-carregar nos dados móveis" else "Pré-carregar no Wi-Fi")
+            .setSingleChoiceItems(Precarga.descricoes, Precarga.opcoes.indexOf(atual)) { d, i ->
+                Precarga.definir(this, dadosMoveis, Precarga.opcoes[i])
+                PlaylistService.instancia?.atualizarPrecarga()
+                d.dismiss()
+                montar()
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
     private fun escolherParaBaixar() {
         val niveis = arrayOf(Qualidade.MAX, Qualidade.ECO, Qualidade.MIN)
         MaterialAlertDialogBuilder(this)
@@ -214,6 +228,10 @@ class AjustesActivity : AppCompatActivity() {
             if (Qualidade.nosDados(this) == Qualidade.MIN) "  ·  144p" else "  ·  até 480p") {
             Qualidade.escolherNosDados(this) { PlaylistService.instancia?.aplicarQualidade(); montar() }
         }
+        divisor(video)
+        linha(video, R.drawable.ms_avancar, "Pré-carregar no Wi-Fi", Precarga.nome(Precarga.wifi(this)) + " à frente") { escolherPrecarga(false) }
+        divisor(video)
+        linha(video, null, "Pré-carregar nos dados móveis", Precarga.nome(Precarga.dados(this)) + " à frente") { escolherPrecarga(true) }
         divisor(video)
         val nb = Qualidade.paraBaixar(this)
         linha(video, R.drawable.ms_baixar, "Ao baixar", (if (nb == Qualidade.MAX) "Melhor qualidade" else Qualidade.nome(nb)) +

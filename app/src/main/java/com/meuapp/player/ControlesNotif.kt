@@ -101,7 +101,7 @@ object ControlesNotif {
             Plataforma.QC -> Triple(0xFFFF8A3D.toInt(), 0xFFFF6512.toInt(), 0xFFB83C00.toInt())
             Plataforma.CJ -> Triple(0xFFE6AE66.toInt(), 0xFFB7762F.toInt(), 0xFF5E3410.toInt())
             Plataforma.EC -> Triple(0xFFA996F5.toInt(), 0xFF7A62E0.toInt(), 0xFF332A8F.toInt())
-            Plataforma.VK -> Triple(0xFF4DA3FF.toInt(), 0xFF0077FF.toInt(), 0xFF003C99.toInt())
+            Plataforma.VK -> Triple(0xFFFF6B7C.toInt(), 0xFFFF2B42.toInt(), 0xFF9C0F24.toInt())
         }
         val t = 600
         val bmp = Bitmap.createBitmap(t, t, Bitmap.Config.ARGB_8888)

@@ -538,6 +538,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                     atualizarTopo()
                 }
                 override fun onIsPlayingChanged(isPlaying: Boolean) = atualizarPip()
+                // resolução que está tocando de verdade (aparece no botão de qualidade)
+                override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) = atualizarQualidade()
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                     var causa: Throwable? = error.cause
                     val partes = mutableListOf(error.errorCodeName)
@@ -920,10 +922,15 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     }
 
     private fun atualizarQualidade() {
+        val vs = controle?.videoSize
+        val altura = if (vs != null && vs.width > 0 && vs.height > 0) minOf(vs.width, vs.height) else 0
         val sigla = Qualidade.sigla(Qualidade.efetiva(this))
         val auto = Qualidade.modo(this) == Qualidade.AUTO
-        pinte(pQualidade, (if (auto) "Auto " else "") + sigla, R.drawable.ms_qualidade, !auto)
-        chipQualidade.text = (if (auto) "Auto · " else "") + sigla
+        // botão (estreito): "Auto 720p" / "720p"; sem vídeo ainda: "Auto HD" / "HD"
+        pinte(pQualidade, (if (auto) "Auto " else "") + (if (altura > 0) "${altura}p" else sigla), R.drawable.ms_qualidade, !auto)
+        // tela cheia: "Auto · HD · 720p"
+        chipQualidade.text = (if (auto) "Auto · " else "") + sigla + if (altura > 0) " · ${altura}p" else ""
+        pQualidade.caixa.contentDescription = "Qualidade: ${Qualidade.rotulo(this)}" + if (altura > 0) ", tocando em ${altura}p" else ""
     }
 
     /** Escolha da qualidade: automática (Wi-Fi/dados móveis), máxima, econômica ou economia máxima. */

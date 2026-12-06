@@ -14,7 +14,7 @@ enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val log
     CJ("CJ", "Estratégia Carreiras Jurídicas", 0xFFB7762F.toInt(), R.drawable.logo_cj),
     EC("EC", "Estratégia Concursos", 0xFF8C74DB.toInt(), R.drawable.logo_ec),
     QC("QC", "Qconcursos", 0xFFFF6512.toInt(), R.drawable.logo_qc),
-    VK("VK", "VK Vídeo", 0xFF0077FF.toInt(), R.drawable.logo_vk);
+    VK("VK", "VK Vídeo", 0xFFFF2B42.toInt(), R.drawable.logo_vk);
 
     companion object {
         fun de(slug: String) = when {

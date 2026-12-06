@@ -449,9 +449,10 @@ class PlaylistService : MediaSessionService() {
     private fun limitarResolucao(p: Player, modo: String) {
         val b = p.trackSelectionParameters.buildUpon()
         when (modo) {
-            Qualidade.ECO -> b.setMaxVideoSize(854, 480)
-            Qualidade.MIN -> b.setMaxVideoSize(256, 144)
-            else -> b.clearVideoSizeConstraints()
+            Qualidade.ECO -> b.setMaxVideoSize(854, 480).setForceHighestSupportedBitrate(false)
+            Qualidade.MIN -> b.setMaxVideoSize(256, 144).setForceHighestSupportedBitrate(false)
+            // máxima: sempre a maior qualidade, sem descer quando a internet oscila
+            else -> b.clearVideoSizeConstraints().setForceHighestSupportedBitrate(true)
         }
         p.trackSelectionParameters = b.build()
     }

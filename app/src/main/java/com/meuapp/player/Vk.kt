@@ -1,0 +1,288 @@
+package com.meuapp.player
+
+import android.content.Context
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/**
+ * VK Vídeo (vkvideo.ru): as "listas de gravação" da conta viram capítulos das Playlists.
+ *
+ * Acesso: a mesma API que o site usa (api.vkvideo.ru/method/...). O código de acesso
+ * é pedido com o login do site (cookies da aba Site) e dura ~15 min; é renovado sozinho.
+ *
+ * Vídeos: o VK entrega cada vídeo em arquivo .mp4 único (várias qualidades) com link
+ * assinado que vence e vale só para o IP de quem pediu. Por isso a playlist guarda um
+ * endereço fixo do app (https://vkvideo.ru/mp/{dono}_{id}/max.mp4) que é trocado pelo
+ * link atual na hora de tocar ou baixar (troca de Wi-Fi/4G não quebra nada).
+ */
+object Vk {
+    private const val API = "https://api.vkvideo.ru/method"
+    private const val APP = "52649896"
+    private const val V = "5.291"
+    const val SITE = "https://m.vkvideo.ru"
+
+    fun eh(slug: String) = slug.startsWith("vk-")
+    fun dono(slug: String) = slug.removePrefix("vk-")
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("vk", Context.MODE_PRIVATE)
+    private fun ua(ctx: Context) = ctx.getSharedPreferences("curso", Context.MODE_PRIVATE).getString("ua", null)
+        ?: runCatching { WebSettings.getDefaultUserAgent(ctx) }.getOrDefault("Mozilla/5.0")
+
+    // ---------------------------------------------------------------- login
+
+    /** Guarda o código de acesso visto na página (aba Site). [ttl] = validade em segundos desde 1970. */
+    fun guardarToken(ctx: Context, token: String, ttl: Long, uid: String?) {
+        if (token.length < 20) return
+        val e = prefs(ctx).edit().putString("tok", token).putLong("ttl", if (ttl > 0) ttl else System.currentTimeMillis() / 1000 + 600)
+        if (!uid.isNullOrBlank() && uid != "0") e.putString("uid", uid)
+        e.apply()
+    }
+
+    fun usuario(ctx: Context): String? = prefs(ctx).getString("uid", null)
+
+    @Volatile private var falhouNovo = 0L
+
+    /** Código de acesso válido (renovado com o login do site quando vence). */
+    @Synchronized
+    private fun token(ctx: Context, forcar: Boolean = false): String {
+        val p = prefs(ctx)
+        val agora = System.currentTimeMillis() / 1000
+        if (!forcar) p.getString("tok", null)?.takeIf { p.getLong("ttl", 0) > agora + 60 }?.let { return it }
+        // novo código com o login do site (cookies da aba Site)
+        val r = runCatching { chamarCru(ctx, "video.getWebToken", mapOf("app_id" to APP), null, comCookies = true) }.getOrNull()
+        val resp = r?.optJSONObject("response")
+        val tok = resp?.optString("token").orEmpty()
+        if (tok.length >= 20) {
+            guardarToken(ctx, tok, resp!!.optLong("ttl"), resp.optLong("user_id").takeIf { it > 0 }?.toString())
+            return tok
+        }
+        falhouNovo = System.currentTimeMillis()
+        throw SemLogin("Abra o VK Vídeo na aba Site (com login) e tente de novo.")
+    }
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun chamarCru(ctx: Context, metodo: String, params: Map<String, String>, tok: String?, comCookies: Boolean = false, base: String = API): JSONObject {
+        val c = URL("$base/$metodo?v=$V&client_id=$APP&vk_platform=mvkvideo_android").openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15_000; c.readTimeout = 40_000
+            c.requestMethod = "POST"; c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            c.setRequestProperty("Origin", SITE)
+            c.setRequestProperty("Referer", "$SITE/")
+            c.setRequestProperty("User-Agent", ua(ctx))
+            c.setRequestProperty("Accept", "*/*")
+            if (comCookies) {
+                val ck = listOfNotNull(CookieManager.getInstance().getCookie(base), CookieManager.getInstance().getCookie(SITE))
+                    .flatMap { it.split(';') }.map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.substringBefore('=') }
+                if (ck.isNotEmpty()) c.setRequestProperty("Cookie", ck.joinToString("; "))
+            }
+            val corpo = (params + (if (tok != null) mapOf("access_token" to tok) else emptyMap()))
+                .entries.joinToString("&") { "${enc(it.key)}=${enc(it.value)}" }
+            c.outputStream.use { it.write(corpo.toByteArray()) }
+            val code = c.responseCode
+            if (code !in 200..299) throw IOException("VK: HTTP $code")
+            return JSONObject(c.inputStream.use { String(it.readBytes()) })
+        } finally { c.disconnect() }
+    }
+
+    /** Chama um método da API (renova o código e espera quando o VK pede calma). */
+    fun chamar(ctx: Context, metodo: String, params: Map<String, String>, base: String = API): JSONObject {
+        var forcar = false
+        repeat(5) { tentativa ->
+            val r = chamarCru(ctx, metodo, params, token(ctx, forcar), base = base)
+            val erro = r.optJSONObject("error") ?: return r
+            when (erro.optInt("error_code")) {
+                5 -> { if (forcar) throw SemLogin("O VK pediu login de novo. Abra o VK Vídeo na aba Site."); forcar = true }
+                6, 9, 10 -> Thread.sleep(400L * (tentativa + 1))
+                else -> throw IOException("VK: ${erro.optInt("error_code")} ${erro.optString("error_msg")}")
+            }
+        }
+        throw IOException("VK não respondeu ($metodo).")
+    }
+
+    // ---------------------------------------------------------------- cache
+
+    private fun pasta(ctx: Context, slug: String) = File(File(ctx.filesDir, "cursos"), slug).apply { mkdirs() }
+    private fun gravar(f: File, t: String) { f.parentFile?.mkdirs(); val tmp = File(f.path + ".tmp"); tmp.writeText(t); tmp.renameTo(f) }
+    private fun lerJson(f: File) = if (f.exists()) runCatching { JSONObject(f.readText()) }.getOrNull() else null
+
+    // ---------------------------------------------------------------- listas (capítulos)
+
+    private fun listaDe(a: JSONObject) = JSONObject()
+        .put("id", a.optLong("id").toString()).put("t", a.optString("title").trim())
+        .put("n", a.optInt("count")).put("u", a.optLong("updated_time"))
+
+    /** Todas as listas de gravação da conta. */
+    private fun baixarListas(ctx: Context, dono: String): JSONArray {
+        val saida = JSONArray()
+        val vistos = HashSet<String>()
+        fun add(a: JSONObject) { val id = a.optLong("id"); if (id > 0 && a.optLong("owner_id").toString() == dono && vistos.add("$id")) saida.put(listaDe(a)) }
+        // 1) método clássico, de 100 em 100
+        val classico = runCatching {
+            var off = 0
+            while (true) {
+                val r = chamar(ctx, "video.getAlbums", mapOf("owner_id" to dono, "count" to "100", "offset" to "$off", "need_system" to "0", "extended" to "1"))
+                    .optJSONObject("response") ?: break
+                val its = r.optJSONArray("items") ?: break
+                for (i in 0 until its.length()) its.optJSONObject(i)?.let { x -> add(x) }
+                off += its.length()
+                if (its.length() == 0 || off >= r.optInt("count")) break
+            }
+            saida.length() > 0
+        }.getOrDefault(false)
+        if (classico) return saida
+        // 2) o caminho do site (catálogo "Listas de gravação", página a página)
+        val r = chamar(ctx, "catalog.getVideo", mapOf("owner_id" to "0", "need_blocks" to "1", "url" to "/my_albums")).optJSONObject("response")
+            ?: throw IOException("VK: lista de gravações vazia.")
+        r.optJSONArray("albums")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { x -> add(x) } }
+        val sec = r.optJSONObject("catalog")?.optJSONArray("sections")?.optJSONObject(0)
+        val secId = sec?.optString("id").orEmpty()
+        var bloco = (0 until (sec?.optJSONArray("blocks")?.length() ?: 0)).mapNotNull { sec!!.getJSONArray("blocks").optJSONObject(it) }
+            .firstOrNull { it.optString("data_type") == "albums" }
+        var voltas = 0
+        while (bloco != null && bloco.optString("next_from").isNotBlank() && voltas++ < 60) {
+            val s = chamar(ctx, "catalog.getSection", mapOf("section_id" to secId,
+                "start_from" to "${bloco.optString("next_from")} ${bloco.optString("id")}", "count" to "")).optJSONObject("response") ?: break
+            val antes = saida.length()
+            s.optJSONArray("albums")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { x -> add(x) } }
+            val bs = s.optJSONObject("section")?.optJSONArray("blocks")
+            bloco = (0 until (bs?.length() ?: 0)).mapNotNull { bs!!.optJSONObject(it) }.firstOrNull { it.optString("data_type") == "albums" }
+            if (saida.length() == antes) break
+        }
+        if (saida.length() == 0) throw IOException("VK: nenhuma lista de gravação encontrada.")
+        return saida
+    }
+
+    fun indice(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
+        val f = File(pasta(ctx, slug), "indice.json")
+        var o = if (atualizar) null else lerJson(f)
+        if (o == null) {
+            o = JSONObject().put("listas", baixarListas(ctx, dono(slug)))
+            gravar(f, o.toString())
+        }
+        val ls = o.optJSONArray("listas") ?: JSONArray()
+        val caps = (0 until ls.length()).mapNotNull { i ->
+            val l = ls.optJSONObject(i) ?: return@mapNotNull null
+            val n = l.optInt("n")
+            CapituloCurso(l.getString("id"), l.optString("t").ifBlank { "Lista ${i + 1}" }, i,
+                listOf(l.getString("id") to "Vídeos"), setOf(l.getString("id")), emptyMap(), 0,
+                "$n ${if (n == 1) "vídeo" else "vídeos"}")
+        }
+        CursoApi.registrarCurso(ctx, slug, "VK Vídeo")
+        return IndiceCurso(slug, dono(slug), "VK Vídeo", caps)
+    }
+
+    // ---------------------------------------------------------------- vídeos
+
+    /** Arquivos (qualidade → link) por vídeo "dono_id", com o momento em que foram lidos. */
+    private val arquivos = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, JSONObject>>()
+
+    private fun guardarArquivos(v: JSONObject) {
+        val f = v.optJSONObject("files") ?: return
+        arquivos["${v.optLong("owner_id")}_${v.optLong("id")}"] = System.currentTimeMillis() to f
+    }
+
+    private fun mp4s(f: JSONObject) = f.keys().asSequence().filter { it.startsWith("mp4_") && f.optString(it).startsWith("http") }
+        .sortedBy { it.removePrefix("mp4_").toIntOrNull() ?: 0 }.toList()
+
+    /** Endereço fixo do app para o vídeo (trocado pelo link atual ao tocar/baixar). */
+    private fun pseudo(chave: String, q: String) = "https://vkvideo.ru/mp/$chave/$q.mp4"
+    fun ehPseudo(u: String) = u.startsWith("https://vkvideo.ru/mp/")
+
+    private fun baixarLista(ctx: Context, dono: String, lista: String, progresso: (Int, Int) -> Unit): JSONArray {
+        val saida = JSONArray()
+        val vistos = HashSet<String>()
+        var off = 0
+        var total = -1
+        while (true) {
+            val r = chamar(ctx, "video.getFromAlbum", mapOf("owner_id" to dono, "album_id" to lista, "count" to "50",
+                "offset" to "$off", "extended" to "0")).optJSONObject("response") ?: break
+            total = r.optInt("count", total)
+            val its = r.optJSONArray("items") ?: break
+            for (i in 0 until its.length()) {
+                val it = its.optJSONObject(i) ?: continue
+                val v = it.optJSONObject("video") ?: it
+                val chave = "${v.optLong("owner_id")}_${v.optLong("id")}"
+                if (v.optLong("id") == 0L || !vistos.add(chave)) continue
+                guardarArquivos(v)
+                val f = v.optJSONObject("files")
+                val qs = if (f != null) mp4s(f) else emptyList()
+                val hls = f?.optString("hls")?.takeIf { it.startsWith("http") } ?: f?.optString("hls_ondemand")?.takeIf { it.startsWith("http") }
+                saida.put(JSONObject().put("k", chave).put("t", v.optString("title").trim()).put("d", v.optInt("duration"))
+                    .put("q", JSONArray(qs)).put("h", hls ?: ""))
+            }
+            off += its.length()
+            progresso(off.coerceAtMost(maxOf(total, off)), maxOf(total, off))
+            if (its.length() == 0 || (total in 0..off)) break
+        }
+        return saida
+    }
+
+    fun secoes(ctx: Context, slug: String, cap: CapituloCurso, rede: Boolean, atualizar: Boolean,
+               progresso: (Int, Int) -> Unit, log: StringBuilder): List<Secao> {
+        val f = File(pasta(ctx, slug), "lista_${cap.chapterId}.json")
+        var o = if (atualizar) null else lerJson(f)
+        val velho = o == null || System.currentTimeMillis() - f.lastModified() > 6 * 3600_000L
+        if (rede && (o == null || velho)) {
+            o = try {
+                JSONObject().put("v", baixarLista(ctx, dono(slug), cap.chapterId, progresso)).also { gravar(f, it.toString()) }
+            } catch (e: Exception) {
+                log.append("VK: ${e.javaClass.simpleName}: ${e.message}\n")
+                o ?: throw e
+            }
+        }
+        val vs = o?.optJSONArray("v") ?: return emptyList()
+        log.append("VK Vídeo · lista ${cap.chapterId} · ${vs.length()} vídeos\n")
+        val videos = (0 until vs.length()).mapNotNull { i ->
+            val v = vs.optJSONObject(i) ?: return@mapNotNull null
+            val k = v.getString("k")
+            val qs = v.optJSONArray("q")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+            val url = if (qs.isNotEmpty()) pseudo(k, "max") else v.optString("h").takeIf { it.startsWith("http") } ?: return@mapNotNull null
+            val eco = if (qs.size > 1) pseudo(k, "eco") else null
+            VideoAula("vk-$k", v.optString("t"), url, v.optInt("d"), 0L, null, eco)
+        }
+        return if (videos.isEmpty()) emptyList() else listOf(Secao(cap.chapterId, "Vídeos", videos))
+    }
+
+    /**
+     * Troca o endereço fixo do app pelo link atual do VK (lê de novo quando
+     * o link venceu, está perto de vencer ou foi lido há mais de 1 h).
+     */
+    fun resolver(ctx: Context, pseudo: String): String {
+        val partes = pseudo.removePrefix("https://vkvideo.ru/mp/").split('/')
+        val chave = partes.getOrNull(0) ?: return pseudo
+        val q = partes.getOrNull(1)?.removeSuffix(".mp4") ?: "max"
+        fun escolher(f: JSONObject): String? {
+            val qs = mp4s(f)
+            if (qs.isEmpty()) return null
+            // econômica: a melhor até 480p (ou a menor que houver)
+            val k = if (q == "eco") qs.lastOrNull { (it.removePrefix("mp4_").toIntOrNull() ?: 0) <= 480 } ?: qs.first() else qs.last()
+            return f.optString(k)
+        }
+        fun valido(u: String?) = u != null && (Regex("[?&/]expires[=/](\\d+)").find(u)?.groupValues?.get(1)?.toLongOrNull()
+            ?.let { e -> (if (e > 10_000_000_000L) e else e * 1000) > System.currentTimeMillis() + 10 * 60_000L } ?: true)
+        arquivos[chave]?.let { (t, f) ->
+            if (System.currentTimeMillis() - t < 3600_000L) escolher(f)?.takeIf { valido(it) }?.let { return it }
+        }
+        val r = runCatching {
+            chamar(ctx, "video.getByIds", mapOf("videos" to chave, "video_fields" to "files"), base = "https://api.vk.ru/method")
+        }.getOrNull()?.optJSONObject("response")?.optJSONArray("items")
+            ?: chamar(ctx, "video.get", mapOf("videos" to chave)).optJSONObject("response")?.optJSONArray("items")
+        val v = r?.optJSONObject(0) ?: throw IOException("VK: vídeo $chave não encontrado.")
+        guardarArquivos(v)
+        return v.optJSONObject("files")?.let { escolher(it) } ?: throw IOException("VK: vídeo sem arquivo .mp4.")
+    }
+
+    /** Cabeçalhos para o servidor de vídeo do VK. */
+    fun cabecalhos(ctx: Context): Map<String, String> = mapOf("User-Agent" to ua(ctx), "Referer" to "$SITE/", "Origin" to SITE)
+
+    fun ehHostVideo(host: String) = host.endsWith("okcdn.ru") || host.endsWith("vkuser.net") || host.endsWith("userapi.com") || host.endsWith("vk-cdn.net")
+}

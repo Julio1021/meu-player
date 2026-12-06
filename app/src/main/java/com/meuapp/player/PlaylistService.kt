@@ -125,6 +125,9 @@ class PlaylistService : MediaSessionService() {
             val u = spec.uri.toString()
             when {
                 !u.startsWith("http") -> spec
+                // VK Vídeo: endereço fixo do app → link atual do vídeo (vence e vale só para o IP atual)
+                Vk.ehPseudo(u) -> spec.withUri(android.net.Uri.parse(Vk.resolver(this, u))).withAdditionalHeaders(Vk.cabecalhos(this))
+                Vk.ehHostVideo(spec.uri.host ?: "") -> spec.withAdditionalHeaders(Vk.cabecalhos(this))
                 // Concursos: link assinado que vence; renova se preciso (sem login no arquivo)
                 u.contains("cdn.estrategiaconcursos.com.br") -> {
                     val f = runCatching { CursoApi.urlFresca(this, u) }.getOrDefault(u)

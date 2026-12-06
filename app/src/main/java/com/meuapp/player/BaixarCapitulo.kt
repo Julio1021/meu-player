@@ -93,6 +93,7 @@ object BaixarCapitulo {
             if (host != null && !cabecalhos.has(host)) cabecalhos.put(host, JSONObject(CursoApi.cabecalhosPara(ctx, src) as Map<*, *>))
             val referer = when {
                 Qc.eh(slug) -> "${Qc.SITE}/"
+                Vk.eh(slug) -> "${Vk.SITE}/"
                 CursoApi.ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/"
                 else -> "https://cj.estrategia.com/"
             }

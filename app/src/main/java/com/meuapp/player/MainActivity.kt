@@ -207,6 +207,25 @@ class MainActivity : AppCompatActivity() {
             CursoApi.registrarCurso(this, "ec-$id")
             CursoApi.selecionar(this, "ec-$id")
         }
+        // VK Vídeo: login da página (para as listas de gravação nas Playlists)
+        if (VkInvestigacao.eh(url ?: "")) {
+            val u = url ?: ""
+            CursoApi.salvarCabecalhos(this, emptyMap(), webView.settings.userAgentString)
+            webView.evaluateJavascript("JSON.stringify(window.__mpVkTok||{})") { bruto ->
+                runCatching {
+                    val o = JSONObject(JSONTokener(bruto).nextValue() as String)
+                    val tok = o.optString("t")
+                    val uid = o.optString("uid").ifBlank { Vk.usuario(this) ?: "" }
+                    if (tok.isNotBlank()) Vk.guardarToken(this, tok, o.optLong("ttl"), uid)
+                    if (uid.isNotBlank() && uid != "0") {
+                        val slug = "vk-$uid"
+                        val novo = CursoApi.cursos(this).none { it.first == slug }
+                        CursoApi.registrarCurso(this, slug, "VK Vídeo")
+                        if (novo || u.contains("/playlist/") || u.contains("my_albums")) CursoApi.selecionar(this, slug)
+                    }
+                }
+            }
+        }
         webView.evaluateJavascript("JSON.stringify({cj:window.__mpCab||{},ec:window.__mpCabEc||{}})") { bruto ->
             runCatching {
                 val o = JSONObject(JSONTokener(bruto).nextValue() as String)

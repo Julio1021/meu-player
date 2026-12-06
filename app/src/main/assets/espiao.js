@@ -61,6 +61,22 @@
       if (!/\/method\/|\/al_|act=|\.php/i.test(u)) return;
       var nome = (u.match(/\/method\/([A-Za-z0-9_.]+)/) || u.match(/\/(al_[a-z_]+\.php)/i) || [, u.split('?')[0].split('/').pop()])[1];
       txt = String(txt || '');
+      // login para as playlists do app (fica só na memória da página; o relatório nunca o mostra)
+      try {
+        var tk = window.__mpVkTok = window.__mpVkTok || {};
+        if (nome === 'video.getWebToken') {
+          var w = JSON.parse(txt).response;
+          if (w && w.token) { tk.t = w.token; tk.ttl = w.ttl || 0; if (w.user_id) tk.uid = String(w.user_id); }
+        } else {
+          var mt = String(corpo || '').match(/(?:^|&)access_token=([^&]+)/);
+          if (mt && status === 200 && !/"error"/.test(txt.slice(0, 40))) {
+            var dec = decodeURIComponent(mt[1]);
+            if (dec !== tk.t) { tk.t = dec; tk.ttl = 0; }
+          }
+          var mu = String(corpo || '').match(/(?:^|&)viewer_id=(\d+)/);
+          if (mu && !tk.uid) tk.uid = mu[1];
+        }
+      } catch (e) {}
       VK.push({ quando: Date.now(), nome: nome, metodo: metodo, url: semSegredo(u), corpo: semSegredo(limpar(corpo, 6000)), status: status,
         tamanho: txt.length, texto: semSegredo(txt.length > 1500000 ? txt.slice(0, 1500000) : txt) });
       if (VK.length > 80) VK.shift();

@@ -285,6 +285,10 @@ class BaixarService : Service() {
             val novo = CursoApi.renovarLink(this, ecSlug, t.p.optString("playlist_capitulo"), src)
             if (novo != src) { t.anota("Link do vídeo renovado"); src = novo; t.p.put("src", novo) }
         }
+        // VK Vídeo: o endereço do app vira o link atual do arquivo .mp4
+        if (Vk.ehPseudo(src)) {
+            src = Vk.resolver(this, src); t.anota("Link do VK obtido")
+        }
         t.anota("Fonte do <video>: " + if (src.isEmpty()) "(vazia)" else h.curto(src))
         t.anota("Playlists HLS vistas: ${h.lista("m3u8").size} · DASH vistas: ${h.lista("mpd").size}")
         val hosts = t.p.optJSONObject("cabecalhos")?.keys()?.asSequence()?.joinToString()

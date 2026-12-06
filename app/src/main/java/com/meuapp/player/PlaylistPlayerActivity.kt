@@ -124,6 +124,29 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private lateinit var pSub: TextView
     /** Botão da fileira de ações abaixo do vídeo: ícone + nome curto. */
     private class Acao(val caixa: LinearLayout, val icone: ImageView, val rotulo: TextView)
+    private lateinit var pFlutuar: Acao
+
+    /** Ao sair do app: janela flutuante (true) ou só continuar tocando em segundo plano (false). */
+    private fun flutuarAoSair() = getSharedPreferences("player", MODE_PRIVATE).getBoolean("flutuar_ao_sair", true)
+
+    private fun pintarFlutuar() {
+        if (!::pFlutuar.isInitialized) return
+        val ligado = flutuarAoSair()
+        pFlutuar.icone.setImageResource(if (ligado) R.drawable.ms_flutuar else R.drawable.ms_segundo_plano)
+        pFlutuar.rotulo.text = if (ligado) "Flutuante" else "2º plano"
+        pFlutuar.icone.imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone))
+        pFlutuar.caixa.contentDescription = if (ligado) "Ao sair: janela flutuante. Toque para só tocar em segundo plano"
+            else "Ao sair: continua tocando em segundo plano. Toque para usar a janela flutuante"
+    }
+
+    private fun alternarFlutuar() {
+        val novo = !flutuarAoSair()
+        getSharedPreferences("player", MODE_PRIVATE).edit().putBoolean("flutuar_ao_sair", novo).apply()
+        pintarFlutuar()
+        atualizarPip()
+        Ui.aviso(this, if (novo) "Ao sair do app, o vídeo vira uma janela flutuante"
+            else "Ao sair do app, a aula continua tocando em segundo plano (controles na notificação)")
+    }
     private lateinit var pConcluir: Acao
     private lateinit var pVelocidade: Acao
     private lateinit var pQualidade: Acao
@@ -333,6 +356,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         pQualidade = acao(R.drawable.ms_qualidade, "Qualidade") { escolherQualidade() }
         pTimer = acao(R.drawable.ms_timer, "Timer") { escolherTimer() }
         pBaixar = acao(R.drawable.ms_baixar, "Baixar") { baixarEste() }
+        pFlutuar = acao(R.drawable.ms_flutuar, "Flutuante") { alternarFlutuar() }
+        pintarFlutuar()
         conteudo.addView(acoes)
         avisoNotif = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -428,7 +453,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private fun parametrosPip(): PictureInPictureParams? {
         if (Build.VERSION.SDK_INT < 26) return null
         val b = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
-        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(controle?.isPlaying == true).setSeamlessResizeEnabled(true)
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(controle?.isPlaying == true && flutuarAoSair()).setSeamlessResizeEnabled(true)
         return b.build()
     }
 
@@ -439,7 +464,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         // Android 12+ entra sozinho (auto-enter); antes disso, entra aqui
-        if (Build.VERSION.SDK_INT in 26..30 && controle?.isPlaying == true) runCatching { parametrosPip()?.let { enterPictureInPictureMode(it) } }
+        if (Build.VERSION.SDK_INT in 26..30 && controle?.isPlaying == true && flutuarAoSair()) runCatching { parametrosPip()?.let { enterPictureInPictureMode(it) } }
     }
 
     override fun onStart() {

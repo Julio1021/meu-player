@@ -40,10 +40,18 @@ class YtFundoService : MediaSessionService() {
         @Volatile var comando: ((String) -> Unit)? = null
         @Volatile private var instancia: YtFundoService? = null
 
+        /** O serviço de fundo está ligado? (para o registro de diagnóstico). */
+        fun estaLigado() = instancia != null
+
         /** Liga o serviço (chame com o player na tela). */
         fun ligar(ctx: Context) {
             if (instancia != null) return
-            runCatching { ctx.startService(Intent(ctx, YtFundoService::class.java)) }
+            runCatching {
+                val i = Intent(ctx, YtFundoService::class.java)
+                // v10.5: foreground de verdade ao sair da tela — startService()
+                // não bastava quando a tela estava para ser parada
+                if (android.os.Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
+            }
         }
 
         /** Estado do vídeo para a notificação (thread principal). */

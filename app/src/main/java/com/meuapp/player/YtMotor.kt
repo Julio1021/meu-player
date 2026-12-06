@@ -39,6 +39,22 @@ P.hasFocus=function(){return true};
 var b=function(e){e.stopImmediatePropagation()};
 ['visibilitychange','webkitvisibilitychange'].forEach(function(t){document.addEventListener(t,b,true);window.addEventListener(t,b,true)});
 ['blur','pagehide','freeze'].forEach(function(t){window.addEventListener(t,b,true)});
+}catch(e){}})();
+(function(){try{
+if(!/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname))return;
+var alvo=null,ultima='',ordem=['tiny','small','medium','large','hd720','hd1080','hd1440','hd2160','highres'];
+function niveis(p){try{return(p.getAvailableQualityLevels()||[]).filter(function(q){return q&&q!=='auto'})}catch(e){return[]}}
+function escolher(p){var n=niveis(p);if(!n.length)return null;
+ if(alvo==='max')return n[0];
+ if(alvo==='min')return n[n.length-1];
+ if(alvo==='eco'){for(var i=0;i<n.length;i++){if(ordem.indexOf(n[i])<=ordem.indexOf('large'))return n[i]}return n[n.length-1]}
+ return null}
+function aplicar(){var p=document.getElementById('movie_player');if(!p||!p.getPlaybackQuality)return;
+ var q=escolher(p);
+ try{if(q&&p.getPlaybackQuality()!==q){if(p.setPlaybackQualityRange)p.setPlaybackQualityRange(q,q);if(p.setPlaybackQuality)p.setPlaybackQuality(q)}}catch(e){}
+ try{var at=p.getPlaybackQuality();if(at&&at!==ultima){ultima=at;if(window.Android&&Android.qualidade)Android.qualidade(at)}}catch(e){}}
+window.addEventListener('message',function(e){try{var d=e.data;if(typeof d==='string'&&d.indexOf('mpQ:')===0){alvo=d.slice(4);aplicar()}}catch(x){}});
+setInterval(aplicar,2000);
 }catch(e){}})();"""
 
     /** A tela do player (quando aberta). */
@@ -176,6 +192,7 @@ function pausar(){try{player.pauseVideo()}catch(x){}}
 function retomar(){try{player.playVideo()}catch(x){}}
 function irPara(s){try{player.seekTo(s,true);player.playVideo()}catch(x){}}
 function posicionar(s){try{player.seekTo(s,true)}catch(x){}}
+function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWindow)f.contentWindow.postMessage('mpQ:'+q,'*')}catch(x){}}
 </script>
 <script src="https://www.youtube.com/iframe_api"></script>
 </body></html>
@@ -185,7 +202,7 @@ function posicionar(s){try{player.seekTo(s,true)}catch(x){}}
 
     /** Chamadas do player (vêm de outra thread: tudo é repassado para a principal). */
     private class Ponte {
-        @JavascriptInterface fun pronto() { handler.post { YtMotor.pronto = true; tocarAtual() } }
+        @JavascriptInterface fun pronto() { handler.post { YtMotor.pronto = true; tocarAtual(); aplicarQualidade(forcar = true) } }
         @JavascriptInterface fun estado(s: Int) { handler.post { aoMudarEstado(s) } }
         @JavascriptInterface fun erro(c: Int) { handler.post { aoErro(c) } }
         @JavascriptInterface fun taxa(t: Double) {
@@ -195,6 +212,32 @@ function posicionar(s){try{player.seekTo(s,true)}catch(x){}}
             }
         }
         @JavascriptInterface fun tempo(pos: Double, dur: Double) { handler.post { aoTempo(pos, dur) } }
+        /** Qualidade que o player do YouTube está usando agora (vem de dentro do player). */
+        @JavascriptInterface fun qualidade(q: String) { handler.post { qualidadeAtual = nomeQualidade(q); tela?.atualizar() } }
+    }
+
+    /** Resolução tocando agora (ex.: "720p"); null = ainda não se sabe. */
+    var qualidadeAtual: String? = null
+        private set
+    private var qAplicada: String? = null
+
+    private fun nomeQualidade(q: String) = when (q) {
+        "tiny" -> "144p"; "small" -> "240p"; "medium" -> "360p"; "large" -> "480p"
+        "hd720" -> "720p"; "hd1080" -> "1080p"; "hd1440" -> "1440p"; "hd2160" -> "2160p"; "highres" -> "4K"
+        else -> null
+    }
+
+    /**
+     * Qualidade das playlists (Ajustes / botão Qualidade) aplicada ao YouTube:
+     * máxima, econômica (até 480p) ou economia máxima (a menor). No automático,
+     * segue a rede (Wi-Fi / dados móveis).
+     */
+    fun aplicarQualidade(forcar: Boolean = false) {
+        val ctx = app ?: return
+        val q = when (Qualidade.efetiva(ctx)) { Qualidade.ECO -> "eco"; Qualidade.MIN -> "min"; else -> "max" }
+        if (!forcar && q == qAplicada) return
+        qAplicada = q
+        js("qualidade('$q')")
     }
 
     // ---------------------------------------------------------------- reprodução
@@ -250,7 +293,7 @@ function posicionar(s){try{player.seekTo(s,true)}catch(x){}}
 
     private fun aoMudarEstado(s: Int) {
         when (s) {
-            1 -> { tocando = true; js("taxa($velocidade)"); erroCodigo = null; tela?.erro(null) }
+            1 -> { tocando = true; js("taxa($velocidade)"); aplicarQualidade(forcar = true); erroCodigo = null; tela?.erro(null) }
             2 -> { tocando = false; guardar() }
             0 -> { tocando = false; aoTerminar() }
         }
@@ -349,6 +392,8 @@ function posicionar(s){try{player.seekTo(s,true)}catch(x){}}
 
     private val relogio = object : Runnable {
         override fun run() {
+            // mudou a rede (Wi-Fi ↔ dados) no modo automático: ajusta a qualidade
+            if (pronto) aplicarQualidade()
             if (timerFim > 0) {
                 if (System.currentTimeMillis() >= timerFim) {
                     timerFim = 0
@@ -403,6 +448,7 @@ function posicionar(s){try{player.seekTo(s,true)}catch(x){}}
         pronto = false
         tocando = false
         playlist = null
+        qAplicada = null; qualidadeAtual = null
         timerFim = 0; timerFimDoVideo = false
         erroCodigo = null
     }

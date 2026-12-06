@@ -83,6 +83,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
     private lateinit var aRepetir: Acao
     private lateinit var aTimer: Acao
     private lateinit var aFundo: Acao
+    private lateinit var aQualidade: Acao
 
     private var linhaAtual: View? = null
     private var rolouParaAtual = false
@@ -202,6 +203,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         }
         aConcluir = acao(R.drawable.ms_check, "Concluir") { alternarConcluido() }
         aVelocidade = acao(R.drawable.ms_velocidade, "Velocidade") { escolherVelocidade() }
+        aQualidade = acao(R.drawable.ms_qualidade, "Qualidade") { escolherQualidade() }
         aRepetir = acao(R.drawable.ms_repetir, "Repetir") { alternarRepetir() }
         aTimer = acao(R.drawable.ms_timer, "Timer") { escolherTimer() }
         aFundo = acao(R.drawable.ms_segundo_plano, "2º plano") { alternarFundo() }
@@ -315,6 +317,31 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
             .show()
     }
 
+    /** A mesma escolha de qualidade das outras playlists (fica salva para todas). */
+    private fun escolherQualidade() {
+        val rede = if (Qualidade.redeMedida(this)) "dados móveis" else "Wi-Fi"
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Qualidade  ·  agora: ${Qualidade.nome(Qualidade.efetiva(this)).lowercase()} ($rede)")
+            .setSingleChoiceItems(Qualidade.descricoes(this), Qualidade.modos.indexOf(Qualidade.modo(this))) { d, i ->
+                Qualidade.definir(this, Qualidade.modos[i])
+                m.aplicarQualidade(forcar = true)
+                PlaylistService.instancia?.aplicarQualidade()
+                d.dismiss()
+                Ui.aviso(this, "Qualidade: ${Qualidade.rotulo(this)}")
+                atualizarAcoes()
+            }
+            .setNeutralButton("Nos dados móveis…") { _, _ ->
+                Qualidade.escolherNosDados(this) {
+                    m.aplicarQualidade(forcar = true)
+                    PlaylistService.instancia?.aplicarQualidade()
+                    atualizarAcoes()
+                    Ui.aviso(this, "Automática nos dados móveis: ${Qualidade.nome(Qualidade.nosDados(this)).lowercase()}")
+                }
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
     private fun alternarRepetir() {
         val r = m.alternarRepetir()
         Ui.aviso(this, when (r) { 1 -> "Repetir: este vídeo"; 2 -> "Repetir: a playlist inteira"; else -> "Repetir desligado" })
@@ -376,6 +403,9 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         val vel = m.velocidade != 1f
         pinte(aVelocidade, if (vel) nomeVelocidade(m.velocidade) else "1x", vel)
         pinte(aRepetir, when (m.repetir) { 1 -> "Este vídeo"; 2 -> "Playlist"; else -> "Repetir" }, m.repetir != 0)
+        val auto = Qualidade.modo(this) == Qualidade.AUTO
+        val efetiva = Qualidade.efetiva(this)
+        pinte(aQualidade, (if (auto) "Auto " else "") + (m.qualidadeAtual ?: Qualidade.sigla(efetiva)), !auto)
         val resta = if (m.timerFim > 0) ((m.timerFim - System.currentTimeMillis()) / 1000).coerceAtLeast(0) else -1
         pinte(aTimer, when {
             m.timerFimDoVideo -> "Fim do vídeo"
@@ -386,6 +416,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         // resumo por extenso do que está ligado
         val ligados = listOfNotNull(
             if (vel) "Velocidade ${nomeVelocidade(m.velocidade)}" else null,
+            if (efetiva != Qualidade.MAX) Qualidade.nome(efetiva) + (m.qualidadeAtual?.let { " ($it)" } ?: "") else null,
             when (m.repetir) { 1 -> "Repetindo este vídeo"; 2 -> "Repetindo a playlist"; else -> null },
             when { m.timerFimDoVideo -> "Pausa no fim deste vídeo"; resta >= 0 -> "Pausa em %d:%02d".format(resta / 60, resta % 60); else -> null },
             if (fundoLigado()) "Continua tocando fora do app" else "Pausa ao sair do app"

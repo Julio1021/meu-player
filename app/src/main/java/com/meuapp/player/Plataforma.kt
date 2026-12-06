@@ -1,16 +1,19 @@
 package com.meuapp.player
 
 import android.content.Context
-import android.graphics.Color
-import android.graphics.Typeface
-import android.view.Gravity
-import android.widget.TextView
+import android.graphics.BitmapFactory
+import android.graphics.Outline
+import android.graphics.drawable.Drawable
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.widget.ImageView
+import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
 
-/** De qual site é o curso: sigla, nome e cor fixa (para reconhecer de relance). */
-enum class Plataforma(val sigla: String, val nome: String, val cor: Int) {
-    CJ("CJ", "Estratégia Carreiras Jurídicas", 0xFF3B5BDB.toInt()),
-    EC("EC", "Estratégia Concursos", 0xFFE8590C.toInt()),
-    QC("QC", "Qconcursos", 0xFF2B8A3E.toInt());
+/** De qual site é o curso: logotipo, sigla, nome e cor (para reconhecer de relance). */
+enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val logo: Int) {
+    CJ("CJ", "Estratégia Carreiras Jurídicas", 0xFFB7762F.toInt(), R.drawable.logo_cj),
+    EC("EC", "Estratégia Concursos", 0xFF8C74DB.toInt(), R.drawable.logo_ec),
+    QC("QC", "Qconcursos", 0xFFFF6512.toInt(), R.drawable.logo_qc);
 
     companion object {
         fun de(slug: String) = when {
@@ -19,18 +22,28 @@ enum class Plataforma(val sigla: String, val nome: String, val cor: Int) {
             else -> CJ
         }
 
-        /** Selo quadrado arredondado com a sigla do site. */
-        fun selo(ctx: Context, slug: String, tamDp: Int = 36): TextView {
+        /** Logotipo do site com cantos arredondados (igual em todos os temas). */
+        fun selo(ctx: Context, slug: String, tamDp: Int = 36): View {
             val p = de(slug)
-            return TextView(ctx).apply {
-                text = p.sigla
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                textSize = (tamDp * 0.33f).coerceAtLeast(10f)
-                typeface = Typeface.DEFAULT_BOLD
-                includeFontPadding = false
-                background = Ui.fundo(p.cor, Ui.dp(ctx, tamDp * 0.3f).toFloat())
+            val raio = Ui.dp(ctx, tamDp * 0.28f).toFloat()
+            return ImageView(ctx).apply {
+                setImageResource(p.logo)
+                scaleType = ImageView.ScaleType.CENTER_CROP
                 contentDescription = p.nome
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, raio) }
+                }
+                clipToOutline = true
+            }
+        }
+
+        /** Logotipo pequeno para pôr ao lado de um texto (setCompoundDrawablesRelative). */
+        fun logoTexto(ctx: Context, slug: String, tamDp: Int = 18): Drawable {
+            val tam = Ui.dp(ctx, tamDp.toFloat())
+            val bmp = BitmapFactory.decodeResource(ctx.resources, de(slug).logo)
+            return RoundedBitmapDrawableFactory.create(ctx.resources, bmp).apply {
+                cornerRadius = bmp.width * 0.24f
+                setBounds(0, 0, tam, tam)
             }
         }
     }

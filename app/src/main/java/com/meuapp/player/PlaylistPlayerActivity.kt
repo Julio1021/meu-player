@@ -756,6 +756,12 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         pTitulo.text = item.mediaMetadata.title ?: ""
         pSub.text = listOfNotNull(PlaylistAtual.nomeCapitulo.ifBlank { null }, secao.ifBlank { null },
             if (n > 0) "${c.currentMediaItemIndex + 1} de $n" else null).joinToString("  ·  ")
+        // logotipo do site do curso antes do nome do capítulo
+        if (PlaylistAtual.slug.isNotBlank() && pSub.compoundDrawablesRelative[0] == null) {
+            pSub.setCompoundDrawablesRelative(Plataforma.logoTexto(this, PlaylistAtual.slug, 18), null, null, null)
+            pSub.compoundDrawablePadding = dp(8)
+            pSub.gravity = Gravity.CENTER_VERTICAL
+        }
         val ok = Progresso.de(this, item.mediaId).concluido
         concluida.text = if (ok) "Concluída" else "Concluir"
         concluida.setTextColor(if (ok) Color.parseColor("#04101F") else Color.WHITE)
@@ -1077,6 +1083,10 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         val folha = BottomSheetDialog(this)
         val lista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(24)) }
         lista.addView(Ui.texto(this, PlaylistAtual.nomeCapitulo.ifBlank { "Playlist" }, 18f, R.color.mp_texto, true).apply {
+            if (PlaylistAtual.slug.isNotBlank()) {
+                setCompoundDrawablesRelative(Plataforma.logoTexto(this@PlaylistPlayerActivity, PlaylistAtual.slug, 22), null, null, null)
+                compoundDrawablePadding = dp(10); gravity = Gravity.CENTER_VERTICAL
+            }
             setPadding(dp(20), dp(4), dp(20), dp(2))
         })
         val ids = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }

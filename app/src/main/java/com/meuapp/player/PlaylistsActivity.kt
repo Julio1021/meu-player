@@ -652,7 +652,7 @@ class PlaylistsActivity : AppCompatActivity() {
             val cab = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(6), dp(14), 0, dp(7))
-                addView(View(this@PlaylistsActivity).apply { background = Ui.fundo(plat.cor, dp(5).toFloat()) }, LinearLayout.LayoutParams(dp(10), dp(10)))
+                addView(Plataforma.selo(this@PlaylistsActivity, ordenados.first().slug, 18), LinearLayout.LayoutParams(dp(18), dp(18)))
                 addView(Ui.rotulo(this@PlaylistsActivity, "${plat.nome}  ·  ${lista.size}").apply { setPadding(dp(8), 0, 0, 0) })
             }
             corpoF.addView(cab)

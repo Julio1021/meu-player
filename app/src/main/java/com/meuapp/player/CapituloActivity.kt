@@ -112,7 +112,14 @@ class CapituloActivity : AppCompatActivity() {
             setOnClickListener { acao() }
         }
         topo.addView(icone(R.drawable.ms_voltar, "Voltar") { finish() }, LinearLayout.LayoutParams(dp(44), dp(44)))
-        topo.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        // de qual curso/site é o capítulo: logotipo + nome do curso
+        val nomeCursoTopo = CursoApi.cursos(this).firstOrNull { it.first == slug }?.second?.takeIf { it.isNotBlank() && it != slug && !it.startsWith("ec-") && !it.startsWith("qc-") }
+        val origem = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), 0, dp(8), 0) }
+        origem.addView(Plataforma.selo(this, slug, 22), LinearLayout.LayoutParams(dp(22), dp(22)))
+        origem.addView(Ui.texto(this, nomeCursoTopo ?: Plataforma.de(slug).nome, 13f, R.color.mp_texto2).apply {
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(8), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        topo.addView(origem, LinearLayout.LayoutParams(0, -2, 1f))
         if (secoes != null) topo.addView(icone(R.drawable.ms_atualizar, "Atualizar") { carregar(atualizar = true) }, LinearLayout.LayoutParams(dp(44), dp(44)))
         corpo.addView(topo, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = -dp(8) })
 

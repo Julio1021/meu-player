@@ -202,9 +202,12 @@ object Vk {
         val vistos = HashSet<String>()
         var off = 0
         var total = -1
+        var lote = 50
         while (true) {
-            val r = chamar(ctx, "video.getFromAlbum", mapOf("owner_id" to dono, "album_id" to lista, "count" to "50",
-                "offset" to "$off", "extended" to "0")).optJSONObject("response") ?: break
+            fun pedir() = chamar(ctx, "video.getFromAlbum", mapOf("owner_id" to dono, "album_id" to lista, "count" to "$lote",
+                "offset" to "$off", "extended" to "0")).optJSONObject("response")
+            // o site pede de 20 em 20; se o VK recusar 50, segue como o site
+            val r = (try { pedir() } catch (e: SemLogin) { throw e } catch (e: IOException) { if (lote == 20) throw e; lote = 20; pedir() }) ?: break
             total = r.optInt("count", total)
             val its = r.optJSONArray("items") ?: break
             for (i in 0 until its.length()) {

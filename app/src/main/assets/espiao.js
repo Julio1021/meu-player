@@ -26,6 +26,25 @@
       if (TODAS.length > 80) TODAS.shift();
     } catch (e) {}
   }
+  // Qconcursos (React Router): respostas ".data" inteiras e pedidos de mídia
+  var QC = window.__mpQc = [];
+  var MID = window.__mpMidia = [];
+  var MID_RX = /m3u8|\.mp4|\.mpd|\.ts(\?|$)|\.key(\?|$)|vimeo|panda|bunny|b-cdn|mediadelivery|videodelivery|cloudflarestream|jwplayer|wistia|youtube\.com\/embed|player\./i;
+  function guardarQc(fonte, txt) {
+    try {
+      var u = String(fonte || '');
+      if (!/qconcursos/i.test(u) || !/\.data(\?|$)/.test(u) || !txt) return;
+      QC.push({ url: u, texto: txt.length > 8000000 ? txt.slice(0, 8000000) : txt });
+      if (QC.length > 6) QC.shift();
+    } catch (e) {}
+  }
+  function anotarMidia(u) {
+    try { u = String(u || ''); if (MID_RX.test(u) && MID.indexOf(u) < 0) { MID.push(u); if (MID.length > 200) MID.shift(); } } catch (e) {}
+  }
+  try {
+    new PerformanceObserver(function (l) { l.getEntries().forEach(function (e) { anotarMidia(e.name); }); })
+      .observe({ type: 'resource', buffered: true });
+  } catch (e) {}
   var API_RX = /cached-toc|\/v3\/mci\/(items|chapters?|blocks|courses)\//i;
 
   // "Aula concluída": pedidos que gravam algo no site (POST/PUT/PATCH/DELETE) e
@@ -98,6 +117,8 @@
   var INTERESSE = /\.(mp4|m4v|mov|webm|mkv|m3u8|mpd)(\?|$)|download|video|stream|media/i;
 
   function analisar(fonte, txt) {
+    guardarQc(fonte, txt);
+    anotarMidia(fonte);
     guardarApi(fonte, txt);
     guardarTodas(fonte, txt);
     try {

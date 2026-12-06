@@ -343,6 +343,31 @@ object Investigacao {
 /** Tela com o relatório da investigação. */
 class InvestigacaoActivity : AppCompatActivity() {
 
+    /** Salva o relatório (e os dados completos, se houver) na pasta Download do celular. */
+    private fun salvarArquivos() {
+        val carimbo = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date())
+        val salvos = ArrayList<String>()
+        fun salvar(nome: String, mime: String, texto: String) {
+            runCatching {
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    val v = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Downloads.DISPLAY_NAME, nome)
+                        put(android.provider.MediaStore.Downloads.MIME_TYPE, mime)
+                    }
+                    val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: error("sem acesso")
+                    contentResolver.openOutputStream(uri)!!.use { it.write(texto.toByteArray()) }
+                } else {
+                    val dir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS)!!
+                    java.io.File(dir, nome).writeText(texto)
+                }
+                salvos += nome
+            }
+        }
+        salvar("investigacao-$carimbo.txt", "text/plain", Investigacao.relatorio)
+        if (Investigacao.relatorio.contains("QCONCURSOS")) QcInvestigacao.anexo?.let { salvar("qconcursos-$carimbo.json", "application/json", it) }
+        Toast.makeText(this, if (salvos.isEmpty()) "Não consegui salvar" else "Salvo em Download: ${salvos.joinToString(" e ")}", Toast.LENGTH_LONG).show()
+    }
+
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -374,6 +399,10 @@ class InvestigacaoActivity : AppCompatActivity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        topo.addView(Button(this).apply {
+            text = "Salvar"
+            setOnClickListener { salvarArquivos() }
+        })
         topo.addView(Button(this).apply {
             text = "Copiar"
             setOnClickListener {

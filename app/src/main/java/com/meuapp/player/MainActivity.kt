@@ -1637,6 +1637,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Relatório do índice do curso (para montar as playlists). */
     private fun investigarCurso() {
+        if ((webView.url ?: "").contains("qconcursos", true)) { investigarQconcursos(); return }
         val carregando = janelaCarregando("Investigando o curso…", "Lendo o índice e os dados que o site carregou")
         webView.evaluateJavascript("JSON.stringify({api:(window.__mpApi||[]).map(function(a){return [a.url,a.texto];})," +
             "todas:(window.__mpTodas||[]).map(function(a){return [a.url,a.tamanho,a.texto];}),cab:Object.keys(window.__mpCab||{})})") { bruto ->
@@ -1655,6 +1656,30 @@ class MainActivity : AppCompatActivity() {
             Thread {
                 runCatching { Investigacao.executarCurso(api, caminhos, pagina, todas, cab) }
                     .onFailure { e -> Investigacao.relatorio = "Falha na investigação do curso: ${e.message}" }
+                runOnUiThread {
+                    carregando.dismiss()
+                    startActivity(Intent(this, InvestigacaoActivity::class.java))
+                }
+            }.start()
+        }
+    }
+
+    /** Qconcursos: lê os dados da página (formato turbo-stream) e o vídeo que estiver tocando. */
+    private fun investigarQconcursos() {
+        val carregando = janelaCarregando("Investigando o Qconcursos…", "Lendo os dados do curso e do vídeo")
+        val js = "JSON.stringify({qc:(window.__mpQc||[]).map(function(a){return [a.url,a.texto];})," +
+            "midia:(window.__mpMidia||[]).concat((window.__mpAchados||[]).map(function(a){return a.url;}))," +
+            "dom:Array.prototype.slice.call(document.querySelectorAll('video,source,iframe,[data-plyr-provider],[data-plyr-embed-id],.plyr')).slice(0,25).map(function(e){" +
+            "return e.tagName.toLowerCase()+' src='+(e.currentSrc||e.src||'')+' provider='+(e.getAttribute('data-plyr-provider')||'')+' embed='+(e.getAttribute('data-plyr-embed-id')||'')+' class='+String(e.className||'').slice(0,80);})})"
+        webView.evaluateJavascript(js) { bruto ->
+            val o = runCatching { JSONObject(JSONTokener(bruto).nextValue() as String) }.getOrElse { JSONObject() }
+            val qc = runCatching { o.getJSONArray("qc").let { a -> (0 until a.length()).map { a.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } } } }.getOrElse { emptyList() }
+            val midia = runCatching { o.getJSONArray("midia").let { a -> (0 until a.length()).map { a.getString(it) } } }.getOrElse { emptyList() }
+            val dom = runCatching { o.getJSONArray("dom").let { a -> (0 until a.length()).map { a.getString(it) } } }.getOrElse { emptyList() }
+            val pagina = webView.url ?: ""
+            Thread {
+                Investigacao.relatorio = runCatching { QcInvestigacao.executar(this, pagina, qc, midia, dom) }
+                    .getOrElse { e -> "INVESTIGAÇÃO DO CURSO — QCONCURSOS\nFalhou: ${e.javaClass.simpleName}: ${e.message}" }
                 runOnUiThread {
                     carregando.dismiss()
                     startActivity(Intent(this, InvestigacaoActivity::class.java))

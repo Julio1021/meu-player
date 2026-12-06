@@ -365,6 +365,7 @@ class InvestigacaoActivity : AppCompatActivity() {
         }
         salvar("investigacao-$carimbo.txt", "text/plain", Investigacao.relatorio)
         if (Investigacao.relatorio.contains("QCONCURSOS")) QcInvestigacao.anexo?.let { salvar("qconcursos-$carimbo.json", "application/json", it) }
+        if (Investigacao.relatorio.startsWith("INVESTIGAÇÃO — VK")) VkInvestigacao.anexo?.let { salvar("vk-$carimbo.json", "application/json", it) }
         Toast.makeText(this, if (salvos.isEmpty()) "Não consegui salvar" else "Salvo em Download: ${salvos.joinToString(" e ")}", Toast.LENGTH_LONG).show()
     }
 

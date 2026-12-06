@@ -1557,7 +1557,7 @@ class MainActivity : AppCompatActivity() {
                 "baixar" -> acaoBaixar()
                 "inicio" -> irParaInicio()
                 "abrir" -> i.getStringExtra("url")?.let { u -> if (playerAberto) webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null); webView.loadUrl(u) }
-                "investigar" -> iniciarInvestigacao()
+                "investigar" -> if (VkInvestigacao.eh(webView.url ?: "")) investigarVk() else iniciarInvestigacao()
                 "investigar_curso" -> investigarCurso()
                 "investigar_concluir" -> iniciarInvestigacaoConcluir()
             }
@@ -1645,6 +1645,7 @@ class MainActivity : AppCompatActivity() {
     /** Relatório do índice do curso (para montar as playlists). */
     private fun investigarCurso() {
         if ((webView.url ?: "").contains("qconcursos", true)) { investigarQconcursos(); return }
+        if (VkInvestigacao.eh(webView.url ?: "")) { investigarVk(); return }
         val carregando = janelaCarregando("Investigando o curso…", "Lendo o índice e os dados que o site carregou")
         webView.evaluateJavascript("JSON.stringify({api:(window.__mpApi||[]).map(function(a){return [a.url,a.texto];})," +
             "todas:(window.__mpTodas||[]).map(function(a){return [a.url,a.tamanho,a.texto];}),cab:Object.keys(window.__mpCab||{})})") { bruto ->
@@ -1663,6 +1664,23 @@ class MainActivity : AppCompatActivity() {
             Thread {
                 runCatching { Investigacao.executarCurso(api, caminhos, pagina, todas, cab) }
                     .onFailure { e -> Investigacao.relatorio = "Falha na investigação do curso: ${e.message}" }
+                runOnUiThread {
+                    carregando.dismiss()
+                    startActivity(Intent(this, InvestigacaoActivity::class.java))
+                }
+            }.start()
+        }
+    }
+
+    /** VK Vídeo: lê as chamadas da API que a página fez (sem o código de acesso). */
+    private fun investigarVk() {
+        val carregando = janelaCarregando("Investigando o VK Vídeo…", "Lendo as listas e os vídeos que a página carregou")
+        webView.evaluateJavascript(VkInvestigacao.JS) { bruto ->
+            val (chamadas, midia, dom) = VkInvestigacao.ler(bruto)
+            val pagina = webView.url ?: ""
+            Thread {
+                Investigacao.relatorio = runCatching { VkInvestigacao.executar(this, pagina, chamadas, midia, dom) }
+                    .getOrElse { e -> "INVESTIGAÇÃO — VK VÍDEO\nFalhou: ${e.javaClass.simpleName}: ${e.message}" }
                 runOnUiThread {
                     carregando.dismiss()
                     startActivity(Intent(this, InvestigacaoActivity::class.java))

@@ -29,7 +29,7 @@
   // Qconcursos (React Router): respostas ".data" inteiras e pedidos de mídia
   var QC = window.__mpQc = [];
   var MID = window.__mpMidia = [];
-  var MID_RX = /m3u8|\.mp4|\.mpd|\.ts(\?|$)|\.key(\?|$)|vimeo|panda|bunny|b-cdn|mediadelivery|videodelivery|cloudflarestream|jwplayer|wistia|youtube\.com\/embed|player\./i;
+  var MID_RX = /okcdn|vkuser|vkvd|vk-cdn|userapi\.com\/.*video|m3u8|\.mp4|\.mpd|\.ts(\?|$)|\.key(\?|$)|vimeo|panda|bunny|b-cdn|mediadelivery|videodelivery|cloudflarestream|jwplayer|wistia|youtube\.com\/embed|player\./i;
   function guardarQc(fonte, txt) {
     try {
       var u = String(fonte || '');
@@ -45,6 +45,27 @@
     new PerformanceObserver(function (l) { l.getEntries().forEach(function (e) { anotarMidia(e.name); }); })
       .observe({ type: 'resource', buffered: true });
   } catch (e) {}
+  // VK Vídeo: chamadas da API (api.vkvideo.ru/method/...) com o código de acesso ESCONDIDO
+  var VK = window.__mpVk = [];
+  var SEGREDO_RX = /((?:^|[?&])(?:access_token|anonymous_token|refresh_token|auth_token|token|secret|password|pass|hash|device_id)=)[^&]*/gi;
+  function semSegredo(t) {
+    t = String(t == null ? '' : t);
+    return t.replace(SEGREDO_RX, '$1•••')
+      .replace(/("(?:access_token|anonymous_token|refresh_token|auth_token|token|secret|password|hash|device_id)"\s*:\s*")[^"]*"/gi, '$1•••"');
+  }
+  function guardarVk(metodo, url, corpo, status, txt) {
+    try {
+      var u = String(url || '');
+      try { u = new URL(u, location.href).href; } catch (e) {}
+      if (!/vkvideo\.ru|vk\.com|vk\.ru/i.test(u)) return;
+      if (!/\/method\/|\/al_|act=|\.php/i.test(u)) return;
+      var nome = (u.match(/\/method\/([A-Za-z0-9_.]+)/) || u.match(/\/(al_[a-z_]+\.php)/i) || [, u.split('?')[0].split('/').pop()])[1];
+      txt = String(txt || '');
+      VK.push({ quando: Date.now(), nome: nome, metodo: metodo, url: semSegredo(u), corpo: semSegredo(limpar(corpo, 6000)), status: status,
+        tamanho: txt.length, texto: semSegredo(txt.length > 1500000 ? txt.slice(0, 1500000) : txt) });
+      if (VK.length > 80) VK.shift();
+    } catch (e) {}
+  }
   var API_RX = /cached-toc|\/v3\/mci\/(items|chapters?|blocks|courses)\//i;
 
   // "Aula concluída": pedidos que gravam algo no site (POST/PUT/PATCH/DELETE) e
@@ -77,7 +98,7 @@
     try {
       var u = String(url || '');
       if (/google|facebook|hotjar|clarity|sentry|analytics|doubleclick|tiktok|bing|segment|amplitude|mixpanel|intercom|zendesk|datadog|newrelic/i.test(u)) return;
-      ESC.push({ quando: Date.now(), metodo: metodo, url: u, corpo: limpar(corpo, 3000), cabecalhos: cab || [], status: status, resposta: limpar(resposta, 2500) });
+      ESC.push({ quando: Date.now(), metodo: metodo, url: semSegredo(u), corpo: semSegredo(limpar(corpo, 3000)), cabecalhos: cab || [], status: status, resposta: semSegredo(limpar(resposta, 2500)) });
       if (ESC.length > 150) ESC.shift();
       try { sessionStorage.setItem('mpEsc', JSON.stringify(ESC.slice(-60))); } catch (e) {}
     } catch (e) {}
@@ -153,7 +174,8 @@
             else Object.keys(h).forEach(function (k) { guardarCabecalho(u, k, h[k]); });
           }
         } catch (e) {}
-        var metodo = 'GET', corpo = null, cab = [];
+        var metodo = 'GET', corpo = null, cab = [], u0 = '';
+        try { u0 = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || ''; } catch (e) {}
         try {
           metodo = String((args[1] && args[1].method) || (args[0] && args[0].method) || 'GET').toUpperCase();
           corpo = args[1] && args[1].body;
@@ -163,10 +185,11 @@
           try {
             var ct = (r.headers && r.headers.get('content-type')) || '';
             var escrita = metodo !== 'GET' && metodo !== 'HEAD' && metodo !== 'OPTIONS';
-            if (/json|text|javascript|xml|mpegurl/i.test(ct) || escrita) {
+            if (/json|text|javascript|xml|mpegurl/i.test(ct) || escrita || /vkvideo|vk\.com/i.test(r.url || u0)) {
               r.clone().text().then(function (t) {
                 analisar(r.url, t);
                 anotarProgresso(r.url, t);
+                guardarVk(metodo, r.url || u0, corpoTexto(corpo), r.status, t);
                 if (escrita) anotarEscrita(metodo, r.url, corpoTexto(corpo), cab, r.status, t);
               }).catch(function () { if (escrita) anotarEscrita(metodo, r.url, corpoTexto(corpo), cab, r.status, ''); });
             }
@@ -191,6 +214,7 @@
             else if (x.responseType === 'json') t = JSON.stringify(x.response);
             if (t) { analisar(x.__mpUrl, t); anotarProgresso(x.__mpUrl, t); }
             var m = x.__mpMetodo || 'GET';
+            guardarVk(m, x.responseURL || x.__mpUrl, corpoTexto(corpo), x.status, t);
             if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS') anotarEscrita(m, x.__mpUrl, corpoTexto(corpo), x.__mpCab || [], x.status, t);
           } catch (e) {}
         });

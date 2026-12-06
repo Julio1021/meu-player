@@ -5,6 +5,8 @@ lugar: Estratégia, Qconcursos, VK e playlists do YouTube, com progresso
 por vídeo, retomar de onde parou, qualidade automática, segundo plano,
 download e pCloud.
 
+<!-- controle de infra: só texto, sem código -->
+
 ## Extração do YouTube (resiliente)
 
 Sem API oficial, a lista de vídeos é lida da página da playlist. Essa

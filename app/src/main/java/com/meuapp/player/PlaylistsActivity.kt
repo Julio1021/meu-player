@@ -399,7 +399,7 @@ class PlaylistsActivity : AppCompatActivity() {
         val cfg = OrdemCaps.ler(this, ind.slug)
         val nomes = arrayOf(
             "Original do site",
-            "Minha ordem — você organiza (segure um capítulo ou use Organizar)",
+            "Minha ordem — você organiza (botão ⋮ do capítulo ou Organizar)",
             "Assistidas recentemente — a última que você viu primeiro",
             "A–Z — pelo nome"
         )
@@ -411,7 +411,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 d.dismiss()
                 montar()
                 if (cfg.modo == OrdemCaps.MANUAL && cfg.manual.isEmpty())
-                    Ui.aviso(this, "Toque e segure um capítulo para mover, ou use Organizar")
+                    Ui.aviso(this, "Use o botão ⋮ de um capítulo para mover, ou Organizar para arrastar")
             }
             .setNeutralButton("Organizar…") { _, _ -> organizar(ind, caps) }
             .setNegativeButton("Fechar", null)
@@ -426,6 +426,7 @@ class PlaylistsActivity : AppCompatActivity() {
         val fixada = id in cfg.fixadas
         val oculta = id in cfg.ocultas
         val acoes = ArrayList<Pair<String, () -> Unit>>()
+        val icones = HashMap<String, Int>()
         acoes += "Abrir" to { abrirCapitulo(ind, cap) }
         acoes += (if (fixada) "Desafixar do topo" else "Fixar no topo") to {
             if (fixada) cfg.fixadas.remove(id) else { cfg.fixadas.remove(id); cfg.fixadas.add(0, id); cfg.ocultas.remove(id) }
@@ -449,10 +450,38 @@ class PlaylistsActivity : AppCompatActivity() {
             Ui.aviso(this, if (oculta) "Voltou para a lista" else "Ocultado — fica em \"Ocultas\", no fim da lista")
             remontar()
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(cap.nome)
-            .setItems(acoes.map { it.first }.toTypedArray()) { _, i -> acoes[i].second() }
-            .show()
+        icones["Abrir"] = R.drawable.ms_play
+        icones["Desafixar do topo"] = R.drawable.ms_fixar; icones["Fixar no topo"] = R.drawable.ms_fixar
+        icones["Subir entre as fixadas"] = R.drawable.ms_topo; icones["Descer entre as fixadas"] = R.drawable.ms_fim
+        icones["Mover para o topo"] = R.drawable.ms_topo; icones["Mover para o fim"] = R.drawable.ms_fim
+        icones["Mover para a posição…"] = R.drawable.ms_posicao; icones["Organizar a ordem…"] = R.drawable.ms_arrastar
+        icones["Voltar a mostrar"] = R.drawable.ms_ocultar; icones["Ocultar desta lista"] = R.drawable.ms_ocultar
+
+        val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(6), dp(8), dp(22)) }
+        v.addView(Ui.texto(this, cap.nome, 17f, R.color.mp_texto, true).apply {
+            maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(16), dp(6), dp(16), 0)
+        })
+        v.addView(Ui.texto(this, "Capítulo ${caps.indexOfFirst { it.chapterId == id } + 1} no site  ·  ordem: ${OrdemCaps.nome(cfg.modo)}" +
+            (if (fixada) "  ·  fixado" else "") + (if (oculta) "  ·  oculto" else ""), 12.5f, R.color.mp_texto2).apply {
+            setPadding(dp(16), dp(2), dp(16), dp(10))
+        })
+        acoes.forEach { (nome, f) ->
+            val linha = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(13), dp(16), dp(13))
+                isClickable = true; background = ripple()
+                setOnClickListener { folha.dismiss(); f() }
+            }
+            linha.addView(ImageView(this).apply {
+                icones[nome]?.let { setImageResource(it) }
+                imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
+            }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(16) })
+            linha.addView(Ui.texto(this, nome, 15.5f, R.color.mp_texto))
+            v.addView(linha)
+        }
+        folha.setContentView(v)
+        folha.show()
     }
 
     /** Capítulos que aparecem na lista principal (sem fixadas e ocultas), na ordem manual atual. */
@@ -711,8 +740,6 @@ class PlaylistsActivity : AppCompatActivity() {
             foreground = ripple()
             contentDescription = "Continuar assistindo"
             setOnClickListener { abrirCapitulo(ind, cap) }
-            // segurar: fixar, mover, organizar, ocultar
-            setOnLongClickListener { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); opcoesCapitulo(ind, cap); true }
         }
         Ui.afundar(c)
         // imagem 16:9 (degradê até a cena do vídeo chegar)
@@ -819,6 +846,8 @@ class PlaylistsActivity : AppCompatActivity() {
             isClickable = true
             foreground = ripple()
             setOnClickListener { abrirCapitulo(ind, cap) }
+            // segurar: fixar, mover, organizar, ocultar (o mesmo do botão ⋮)
+            setOnLongClickListener { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); opcoesCapitulo(ind, cap); true }
         }
         Ui.afundar(c)
         // anel: número (não começado), porcentagem ou ✓
@@ -875,6 +904,14 @@ class PlaylistsActivity : AppCompatActivity() {
             setImageResource(R.drawable.ms_fixar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
             contentDescription = "Fixado no topo"
         }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { leftMargin = dp(8) })
+        // botão ⋮ visível: fixar, mover, organizar, ocultar
+        c.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ms_mais_opcoes); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
+            contentDescription = "Opções de ${cap.nome}: fixar, mover, organizar"
+            setOnClickListener { opcoesCapitulo(ind, cap) }
+        }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(2); rightMargin = -dp(8) })
         if (completo) c.alpha = 0.72f
         return c
     }

@@ -202,9 +202,6 @@ class MainActivity : AppCompatActivity() {
             CursoApi.selecionar(this, "qc-$c")
             CursoApi.salvarCabecalhos(this, emptyMap(), webView.settings.userAgentString)
         }
-        Regex("elite\\.qconcursos\\.com/cursos/([a-z0-9-]+-\\d+)/videoaulas/([0-9a-f-]{36})").find(url ?: "")?.groupValues?.let { g ->
-            Qc.anotarAula(this, "qc-${g[1]}", g[2])
-        }
         // Estratégia Concursos: .../app/dashboard/cursos/{id}/...
         Regex("estrategiaconcursos\\.com\\.br/app/dashboard/cursos/(\\d+)").find(url ?: "")?.groupValues?.get(1)?.let { id ->
             CursoApi.registrarCurso(this, "ec-$id")

@@ -254,10 +254,9 @@ object QcInvestigacao {
  * subtópicos → vídeos. Disciplinas pequenas viram um capítulo (seções = assuntos);
  * as grandes (mais de 150 vídeos) viram um capítulo por assunto (seções = subtópicos).
  *
- * Vídeos: o endereço só aparece na página de uma "aula" (/videoaulas/{aula}), que
- * traz os vídeos dela com o link HLS (deliveryM3u8Url). O app percorre as aulas do
- * curso (cada página aponta para as outras), guarda id do vídeo → link, e para assim
- * que achar todos os vídeos do capítulo aberto. Tudo fica guardado no aparelho.
+ * Vídeos: cada nó final da árvore (subtópico) é uma página de aula (/videoaulas/{nó})
+ * que traz os vídeos dela com o link HLS (deliveryM3u8Url). O app lê só as páginas
+ * dos vídeos do capítulo aberto, uma vez cada, e guarda tudo no aparelho.
  */
 object Qc {
     const val SITE = "https://elite.qconcursos.com"
@@ -298,21 +297,10 @@ object Qc {
     private fun gravar(f: java.io.File, t: String) { val tmp = java.io.File(f.path + ".tmp"); tmp.writeText(t); tmp.renameTo(f) }
     private fun lerJson(f: java.io.File) = runCatching { JSONObject(f.readText()) }.getOrElse { JSONObject() }
 
-    // ---------------------------------------------------------------- aulas conhecidas
-
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("qc", Context.MODE_PRIVATE)
-
-    /** Guarda uma aula aberta no site (ponto de partida para achar os vídeos). */
-    fun anotarAula(ctx: Context, slug: String, aula: String) {
-        val k = "aulas_$slug"
-        val atual = prefs(ctx).getStringSet(k, emptySet())!!
-        if (aula !in atual) prefs(ctx).edit().putStringSet(k, atual + aula).apply()
-    }
-
     // ---------------------------------------------------------------- índice
 
     private fun arvore(ctx: Context, slug: String, atualizar: Boolean): JSONObject {
-        val f = java.io.File(pasta(ctx, slug), "indice_qc2.json")
+        val f = java.io.File(pasta(ctx, slug), "indice_qc3.json")
         if (!atualizar && f.exists()) runCatching { return JSONObject(f.readText()) }
         val c = curso(slug)
         val dec = TurboStream.decodificar(get(ctx, "$SITE/cursos/$c/central-de-preparacao.data"))
@@ -352,51 +340,14 @@ object Qc {
                 if (secoes.length() > 0) caps.put(JSONObject().put("id", d.optString("id")).put("t", nomeD).put("de", "").put("s", secoes))
             }
         }
-        // pontos de partida para achar as aulas: links /videoaulas/{id} citados na central
-        val sementes = JSONArray()
-        textos(dec).forEach { t -> Regex("/videoaulas/(${UUID_RX.pattern})").findAll(t).forEach { sementes.put(it.groupValues[1]) } }
-        itensDeAula(dec, todosVideos).forEach { sementes.put(it) }
-        val o = JSONObject().put("nome", nomeDoCurso(dec, c)).put("caps", caps).put("sementes", sementes)
+        val o = JSONObject().put("nome", nomeDoCurso(dec, c)).put("caps", caps)
             .put("videos", JSONArray(todosVideos.toList()))
         gravar(f, o.toString())
         return o
     }
 
-    /**
-     * Prováveis aulas citadas nos dados: objetos {id, name} com código no formato do
-     * site e sem "kind"/"title"/"children" (vídeos têm kind; disciplinas têm title).
-     */
-    private fun itensDeAula(dec: Any?, excluir: Set<String>): LinkedHashSet<String> {
-        val r = LinkedHashSet<String>()
-        fun andar(x: Any?) {
-            when (x) {
-                is JSONObject -> {
-                    val id = x.opt("id") as? String
-                    if (id != null && UUID_RX.matches(id) && x.opt("name") is String && !x.has("kind") && !x.has("title") &&
-                        !x.has("children") && !x.has("contents") && id !in excluir) r += id
-                    x.optJSONObject("class")?.optString("id")?.takeIf { UUID_RX.matches(it) }?.let { r += it }
-                    x.keys().forEach { andar(x.opt(it)) }
-                }
-                is JSONArray -> for (i in 0 until x.length()) andar(x.opt(i))
-                is String -> Regex("/videoaulas/(${UUID_RX.pattern})").findAll(x).forEach { r += it.groupValues[1] }
-            }
-        }
-        andar(dec)
-        return r
-    }
-
     private fun secao(id: String, t: String, v: JSONArray) =
         JSONObject().put("id", id).put("t", t.trim().replaceFirstChar { it.uppercase() }).put("v", v)
-
-    private fun textos(x: Any?): List<String> {
-        val r = ArrayList<String>()
-        fun andar(y: Any?) { when (y) {
-            is JSONObject -> y.keys().forEach { andar(y.opt(it)) }
-            is JSONArray -> for (i in 0 until y.length()) andar(y.opt(i))
-            is String -> r += y
-        } }
-        andar(x); return r
-    }
 
     private fun acharDisciplinas(raiz: Any?): JSONArray? {
         var melhor: JSONArray? = null; var melhorN = 0
@@ -442,7 +393,8 @@ object Qc {
             .sortedBy { it.optInt("order", 0) }
             .forEach { v ->
                 val id = v.optString("id")
-                if (id.isNotBlank() && vistos.add(id)) saida.put(JSONObject().put("id", id).put("t", v.optString("name").trim()))
+                // "n" = nó da árvore onde o vídeo está: a página /videoaulas/{n} traz o link dele
+                if (id.isNotBlank() && vistos.add(id)) saida.put(JSONObject().put("id", id).put("t", v.optString("name").trim()).put("n", no.optString("id")))
             }
     }
 
@@ -482,107 +434,67 @@ object Qc {
     // ---------------------------------------------------------------- vídeos
 
     private fun cacheVideos(ctx: Context, slug: String) = java.io.File(pasta(ctx, slug), "videos_qc.json")
-    private fun cacheAulas(ctx: Context, slug: String) = java.io.File(pasta(ctx, slug), "aulas_qc2.json")
 
-    /** Lê uma página de aula: vídeos (id → link e nome) e outras aulas citadas; null se não for aula. */
-    private fun lerAula(ctx: Context, slug: String, aula: String, videosDoCurso: Set<String>): Pair<List<JSONObject>, Set<String>>? {
+    /** Vídeos (id, link HLS, nome) de uma página de aula; null se a página não existir. */
+    private fun lerAula(ctx: Context, slug: String, aula: String): List<JSONObject>? {
         val base = "$SITE/cursos/${curso(slug)}/videoaulas/$aula.data"
         val txt = try { get(ctx, "$base?_routes=$ROTA_AULA") } catch (e: NaoAchado) { return null }
             catch (e: SemLogin) { throw e } catch (e: Exception) { get(ctx, base) }
         val dec = TurboStream.decodificar(txt) ?: return null
-        // a página precisa ser da aula pedida (o site devolve a página genérica para códigos que não são aula)
-        var ehAula = false
-        fun conferir(x: Any?) {
-            if (ehAula) return
-            when (x) {
-                is JSONObject -> { if (x.optJSONObject("class")?.optString("id") == aula) { ehAula = true; return }; x.keys().forEach { conferir(x.opt(it)) } }
-                is JSONArray -> for (i in 0 until x.length()) conferir(x.opt(i))
-            }
-        }
-        conferir(dec)
-        if (!ehAula) return null
         val videos = ArrayList<JSONObject>()
-        val refs = HashSet<String>()
+        val vistos = HashSet<String>()
         fun andar(x: Any?) {
             when (x) {
                 is JSONObject -> {
                     val m3u8 = x.optString("deliveryM3u8Url")
-                    if (x.optString("kind") == "video" && m3u8.startsWith("http")) {
+                    if (x.optString("kind") == "video" && m3u8.startsWith("http") && vistos.add(x.optString("id")))
                         videos += JSONObject().put("id", x.optString("id")).put("u", m3u8).put("t", x.optString("name").trim())
-                        x.optString("reference").takeIf { it.isNotBlank() }?.let { refs += it }
-                    }
                     x.keys().forEach { andar(x.opt(it)) }
                 }
                 is JSONArray -> for (i in 0 until x.length()) andar(x.opt(i))
             }
         }
         andar(dec)
-        val ids = videos.map { it.optString("id") }.toSet()
-        val outras = itensDeAula(dec, videosDoCurso + ids + refs)
-        outras.remove(aula)
-        return videos to outras
+        return videos
     }
 
     /**
-     * Garante o link de todos os vídeos em [alvo]: percorre as aulas do curso (as já
-     * visitadas não são lidas de novo) até achar todos ou acabarem as aulas.
+     * Garante o link dos vídeos em [alvo] (id, nome, nó): cada nó da árvore é uma
+     * página de aula (/videoaulas/{nó}) com os vídeos dela; lê cada página uma vez.
      */
-    private fun buscarLinks(ctx: Context, slug: String, alvo: List<Pair<String, String>>, cache: JSONObject,
+    private fun buscarLinks(ctx: Context, slug: String, alvo: List<Triple<String, String, String>>, cache: JSONObject,
                             progresso: (Int, Int) -> Unit, log: StringBuilder) {
-        val a = arvore(ctx, slug, false)
-        val videosDoCurso = HashSet<String>().apply { a.optJSONArray("videos")?.let { v -> for (i in 0 until v.length()) add(v.getString(i)) } }
-        val aulas = lerJson(cacheAulas(ctx, slug))           // aula → {lidas: true, outras: [...]}
-        val porNome = HashMap<String, String>()               // nome normalizado → id do vídeo (para casar quando o id difere)
+        val nos = alvo.filter { !cache.has(it.first) && it.third.isNotBlank() }.map { it.third }.distinct()
+        if (nos.isEmpty()) return
+        val feitos = java.util.concurrent.atomic.AtomicInteger(0)
+        val erros = java.util.concurrent.ConcurrentHashMap<String, String>()
+        var semLogin: SemLogin? = null
+        progresso(0, nos.size)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+        try {
+            pool.invokeAll(nos.map { no -> java.util.concurrent.Callable {
+                try {
+                    val vs = lerAula(ctx, slug, no)
+                    if (vs == null) erros[no] = "página não encontrada"
+                    else synchronized(cache) {
+                        vs.forEach { v -> v.optString("id").takeIf { it.isNotBlank() }?.let { id ->
+                            val antigo = cache.optJSONObject(id)
+                            cache.put(id, JSONObject().put("u", v.optString("u")).put("t", v.optString("t")).put("d", antigo?.optInt("d", 0) ?: 0))
+                        } }
+                    }
+                } catch (e: SemLogin) { semLogin = e; erros[no] = e.message ?: "sem login" }
+                catch (e: Exception) { erros[no] = "${e.javaClass.simpleName}: ${e.message}" }
+                progresso(feitos.incrementAndGet(), nos.size)
+            } }, 10, java.util.concurrent.TimeUnit.MINUTES)
+        } finally { pool.shutdownNow() }
+        // vídeo que mudou de id: casa pelo nome com os achados
         fun norm(t: String) = t.lowercase().replace(Regex("[^a-z0-9à-ú]+"), " ").trim()
-        val falta = { alvo.count { (id, _) -> !cache.has(id) } }
-        val fila = ArrayDeque<String>()
-        // ordem: aulas citadas e ainda não lidas, depois as abertas no site, depois as da central
-        aulas.keys().forEach { k -> aulas.optJSONObject(k)?.optJSONArray("outras")?.let { o -> for (i in 0 until o.length()) o.getString(i).let { if (!aulas.has(it)) fila += it } } }
-        prefs(ctx).getStringSet("aulas_$slug", emptySet())!!.forEach { if (!aulas.has(it)) fila += it }
-        a.optJSONArray("sementes")?.let { s -> for (i in 0 until s.length()) s.getString(i).let { if (!aulas.has(it)) fila += it } }
-        if (fila.isEmpty() && aulas.length() == 0) throw java.io.IOException("Abra uma videoaula deste curso no site uma vez (pela aba Site) para o app achar os vídeos.")
-        // vídeos já vistos em aulas lidas antes, mas guardados com outro id
-        cache.keys().forEach { k -> cache.optJSONObject(k)?.optString("t")?.takeIf { it.isNotBlank() }?.let { porNome[norm(it)] = k } }
-        fun casarPorNome() {
-            alvo.forEach { (id, t) ->
-                if (cache.has(id)) return@forEach
-                porNome[norm(t)]?.let { outro -> cache.optJSONObject(outro)?.let { cache.put(id, JSONObject(it.toString())) } }
-            }
-        }
-        casarPorNome()
-        val total = alvo.size
-        progresso(total - falta(), total)
-        var lidas = 0; var validas = 0; var naoAulas = 0
-        val vistas = HashSet<String>()
-        while (falta() > 0 && fila.isNotEmpty() && lidas < 150) {
-            // lê até 6 aulas ao mesmo tempo
-            val lote = ArrayList<String>()
-            while (lote.size < 6 && fila.isNotEmpty()) fila.removeFirst().let { if (vistas.add(it) && !aulas.has(it)) lote += it }
-            if (lote.isEmpty()) continue
-            val pool = java.util.concurrent.Executors.newFixedThreadPool(lote.size)
-            val res = try {
-                pool.invokeAll(lote.map { aula -> java.util.concurrent.Callable { aula to runCatching { lerAula(ctx, slug, aula, videosDoCurso) } } })
-                    .map { it.get() }
-            } finally { pool.shutdownNow() }
-            for ((aula, r) in res) {
-                lidas++
-                r.exceptionOrNull()?.let { e -> if (e is SemLogin) throw e; log.append("  aula $aula: ${e.message}\n") }
-                val ok = r.getOrNull()
-                if (ok == null) { naoAulas++; aulas.put(aula, JSONObject().put("lida", true).put("aula", false)); continue }
-                validas++
-                aulas.put(aula, JSONObject().put("lida", true).put("aula", true).put("outras", JSONArray(ok.second.toList())))
-                ok.first.forEach { v ->
-                    val id = v.optString("id")
-                    if (!cache.has(id)) cache.put(id, JSONObject().put("u", v.optString("u")).put("t", v.optString("t")).put("d", 0))
-                    porNome[norm(v.optString("t"))] = id
-                }
-                ok.second.forEach { if (!aulas.has(it) && it !in vistas) fila += it }
-            }
-            casarPorNome()
-            progresso(total - falta(), total)
-        }
-        log.append("Páginas lidas agora: $lidas (aulas: $validas · não eram aula: $naoAulas) · aulas conhecidas: ${aulas.length()} · na fila: ${fila.size} · vídeos sem link: ${falta()}\n")
-        gravar(cacheAulas(ctx, slug), aulas.toString())
+        val porNome = HashMap<String, String>()
+        cache.keys().forEach { k -> cache.optJSONObject(k)?.optString("t")?.takeIf { it.isNotBlank() }?.let { porNome.putIfAbsent(norm(it), k) } }
+        alvo.forEach { (id, t, _) -> if (!cache.has(id)) porNome[norm(t)]?.let { o -> cache.optJSONObject(o)?.let { cache.put(id, JSONObject(it.toString())) } } }
+        log.append("Páginas de aula lidas: ${nos.size} · com erro: ${erros.size}\n")
+        erros.entries.take(6).forEach { (k, v) -> log.append("  • $k: $v\n") }
+        if (erros.size == nos.size) semLogin?.let { throw it }
     }
 
     /** Mede a duração (segundos) dos vídeos que ainda não têm. */
@@ -610,7 +522,7 @@ object Qc {
         val secoes = c.optJSONArray("s") ?: JSONArray()
         val alvo = (0 until secoes.length()).flatMap { i ->
             val vs = secoes.getJSONObject(i).optJSONArray("v") ?: JSONArray()
-            (0 until vs.length()).map { vs.getJSONObject(it).let { v -> v.getString("id") to v.optString("t") } }
+            (0 until vs.length()).map { vs.getJSONObject(it).let { v -> Triple(v.getString("id"), v.optString("t"), v.optString("n")) } }
         }
         val cache = synchronized(this) { lerJson(cacheVideos(ctx, slug)) }
         if (atualizar) alvo.forEach { (id, _) -> cache.remove(id) }
@@ -626,7 +538,7 @@ object Qc {
         val sem = alvo.filter { !cache.has(it.first) }
         if (sem.isNotEmpty()) {
             log.append("Sem link (${sem.size}):\n")
-            sem.take(10).forEach { (id, t) -> log.append("  • $t [$id]\n") }
+            sem.take(10).forEach { (id, t, _) -> log.append("  • $t [$id]\n") }
         }
         return (0 until secoes.length()).mapNotNull { i ->
             val s = secoes.getJSONObject(i)

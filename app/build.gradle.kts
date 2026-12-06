@@ -11,8 +11,8 @@ android {
         applicationId = "com.meuapp.player"
         minSdk = 24
         targetSdk = 35
-        versionCode = 99
-        versionName = "10.2"
+        versionCode = 100
+        versionName = "10.3"
     }
 
     // Chave fixa: sem ela, cada compilação no GitHub gera uma assinatura nova
@@ -56,4 +56,6 @@ dependencies {
     implementation("androidx.media3:media3-transformer:1.5.1")
     implementation("androidx.media3:media3-effect:1.5.1")
     implementation("androidx.webkit:webkit:1.12.1")
+
+    testImplementation("junit:junit:4.13.2")
 }

@@ -540,7 +540,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                     var causa: Throwable? = error.cause
                     val partes = mutableListOf(error.errorCodeName)
                     while (causa != null && partes.size < 4) { causa.message?.let { partes += it.take(160) }; causa = causa.cause }
-                    erroTxt.text = partes.joinToString("\n")
+                    val volta = error.errorCode in 2000..2999 || error.errorCode in 1000..1004 || error.errorCode == 3001 || error.errorCode == 3002
+                    erroTxt.text = partes.joinToString("\n") + if (volta) "\n\nTentando continuar sozinho…" else ""
                     if (!emPip) erroPainel.visibility = View.VISIBLE
                     vista.showController()
                 }

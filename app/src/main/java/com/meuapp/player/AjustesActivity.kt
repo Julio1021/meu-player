@@ -129,6 +129,21 @@ class AjustesActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun mostrarErros() {
+        val txt = ErrosPlayer.texto(this)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Falhas do player")
+            .setMessage(txt)
+            .setPositiveButton("Copiar") { _, _ ->
+                getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("Falhas do player", txt))
+                Ui.aviso(this, "Copiado")
+            }
+            .setNeutralButton("Limpar") { _, _ -> ErrosPlayer.limpar(this); montar() }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
     private fun escolherParaBaixar() {
         val niveis = arrayOf(Qualidade.MAX, Qualidade.ECO, Qualidade.MIN)
         MaterialAlertDialogBuilder(this)
@@ -221,6 +236,10 @@ class AjustesActivity : AppCompatActivity() {
             startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "baixar")
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }
+        divisor(ferr)
+        val nErros = ErrosPlayer.quantos(this)
+        linha(ferr, R.drawable.ms_play, "Falhas do player", if (nErros == 0) "Nenhuma registrada"
+            else "$nErros registrada${if (nErros == 1) "" else "s"}  ·  toque para ver e copiar") { mostrarErros() }
         divisor(ferr)
         linha(ferr, R.drawable.ms_aulas, "Investigar o curso", "Relatório do índice do curso (para as playlists)") {
             startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "investigar_curso")

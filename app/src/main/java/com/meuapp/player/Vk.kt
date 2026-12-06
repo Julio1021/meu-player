@@ -182,12 +182,36 @@ object Vk {
 
     // ---------------------------------------------------------------- vídeos
 
-    /** Arquivos (qualidade → link) por vídeo "dono_id", com o momento em que foram lidos. */
-    private val arquivos = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, JSONObject>>()
+    /**
+     * Arquivos (qualidade → link) por vídeo "dono_id", com a rede em que foram lidos:
+     * o link vale só para o IP de quem pediu, então trocar de rede (Wi-Fi ↔ dados,
+     * outro Wi-Fi) obriga a pedir de novo.
+     */
+    private class Arquivos(val rede: String, val f: JSONObject)
+    private val arquivos = java.util.concurrent.ConcurrentHashMap<String, Arquivos>()
+    @Volatile private var appCtx: Context? = null
+
+    private fun redeAtual(): String = runCatching {
+        val cm = appCtx?.getSystemService(android.net.ConnectivityManager::class.java)
+        val n = cm?.activeNetwork
+        val lp = cm?.getLinkProperties(n)
+        "$n|" + lp?.linkAddresses?.joinToString(",") { it.address.hostAddress ?: "" }
+    }.getOrDefault("?")
 
     private fun guardarArquivos(v: JSONObject) {
         val f = v.optJSONObject("files") ?: return
-        arquivos["${v.optLong("owner_id")}_${v.optLong("id")}"] = System.currentTimeMillis() to f
+        arquivos["${v.optLong("owner_id")}_${v.optLong("id")}"] = Arquivos(redeAtual(), f)
+    }
+
+    /** Esquece o link guardado deste vídeo (endereço do app ou id "vk-dono_id"): o próximo uso pede um novo. */
+    fun esquecer(u: String?) {
+        val chave = when {
+            u == null -> return
+            ehPseudo(u) -> u.removePrefix("https://vkvideo.ru/mp/").substringBefore('/')
+            u.startsWith("vk-") -> u.removePrefix("vk-")
+            else -> return
+        }
+        arquivos.remove(chave)
     }
 
     private fun mp4s(f: JSONObject) = f.keys().asSequence().filter { it.startsWith("mp4_") && f.optString(it).startsWith("http") }
@@ -232,6 +256,7 @@ object Vk {
 
     fun secoes(ctx: Context, slug: String, cap: CapituloCurso, rede: Boolean, atualizar: Boolean,
                progresso: (Int, Int) -> Unit, log: StringBuilder): List<Secao> {
+        appCtx = ctx.applicationContext
         val f = File(pasta(ctx, slug), "lista_${cap.chapterId}.json")
         var o = if (atualizar) null else lerJson(f)
         val velho = o == null || System.currentTimeMillis() - f.lastModified() > 6 * 3600_000L
@@ -268,6 +293,7 @@ object Vk {
      * o link venceu, está perto de vencer ou foi lido há mais de 1 h).
      */
     fun resolver(ctx: Context, pseudo: String): String {
+        appCtx = ctx.applicationContext
         val partes = pseudo.removePrefix("https://vkvideo.ru/mp/").split('/')
         val chave = partes.getOrNull(0) ?: return pseudo
         val q = partes.getOrNull(1)?.substringBefore('.') ?: "max"
@@ -284,8 +310,9 @@ object Vk {
         }
         fun valido(u: String?) = u != null && (Regex("[?&/]expires[=/](\\d+)").find(u)?.groupValues?.get(1)?.toLongOrNull()
             ?.let { e -> (if (e > 10_000_000_000L) e else e * 1000) > System.currentTimeMillis() + 10 * 60_000L } ?: true)
-        arquivos[chave]?.let { (t, f) ->
-            if (System.currentTimeMillis() - t < 3600_000L) escolher(f)?.takeIf { valido(it) }?.let { return it }
+        // link guardado: vale enquanto não vencer e a rede (IP) for a mesma
+        arquivos[chave]?.let { a ->
+            if (a.rede == redeAtual()) escolher(a.f)?.takeIf { valido(it) }?.let { return it }
         }
         val r = runCatching {
             chamar(ctx, "video.getByIds", mapOf("videos" to chave, "video_fields" to "files"), base = "https://api.vk.ru/method")

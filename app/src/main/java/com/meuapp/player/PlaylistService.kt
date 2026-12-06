@@ -164,6 +164,22 @@ class PlaylistService : MediaSessionService() {
     private val handler = Handler(Looper.getMainLooper())
     private var anterior: String? = null
 
+    // ---- retomada automática depois de uma falha de rede/servidor (link vencido, troca de rede…)
+    private var tentativas = 0
+    private val esperas = longArrayOf(1_500, 3_000, 6_000, 12_000, 20_000, 30_000)
+    private val retomar = Runnable {
+        val p = sessao?.player ?: return@Runnable
+        if (p.playerError == null) return@Runnable
+        // link novo do VK (o anterior pode ter vencido ou ser de outra rede)
+        p.currentMediaItem?.let { Vk.esquecer(it.mediaId); Vk.esquecer(it.localConfiguration?.uri?.toString()) }
+        p.prepare()   // continua do mesmo ponto, tocando se estava tocando
+    }
+    private val zerarTentativas = Runnable { tentativas = 0 }
+
+    /** Falhas de rede, servidor ou arquivo truncado: vale tentar de novo. Defeito do vídeo/aparelho: não. */
+    private fun recuperavel(e: androidx.media3.common.PlaybackException) =
+        e.errorCode in 2000..2999 || e.errorCode in 1000..1004 || e.errorCode == 3001 || e.errorCode == 3002
+
     private val salvarPeriodico = object : Runnable {
         override fun run() {
             salvar()
@@ -248,6 +264,7 @@ class PlaylistService : MediaSessionService() {
                 // terminou sozinho e passou para o próximo: o anterior está concluído
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) anterior?.let { Progresso.marcar(this@PlaylistService, it, true) }
                 anterior = item?.mediaId
+                tentativas = 0
                 item?.mediaId?.let { Progresso.ultimo(this@PlaylistService, PlaylistAtual.slug, PlaylistAtual.chapterId, it) }
                 adiantar(player)
                 aplicarControles()
@@ -262,6 +279,18 @@ class PlaylistService : MediaSessionService() {
 
             override fun onIsPlayingChanged(tocando: Boolean) {
                 salvar()
+                // tocou 30 s seguidos depois de uma falha: zera a contagem de tentativas
+                handler.removeCallbacks(zerarTentativas)
+                if (tocando && tentativas > 0) handler.postDelayed(zerarTentativas, 30_000)
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                val retoma = recuperavel(error) && tentativas < esperas.size
+                ErrosPlayer.anotar(this@PlaylistService, player, error, tentativas + 1, !telaAtiva, retoma)
+                handler.removeCallbacks(zerarTentativas)
+                if (!retoma) return
+                handler.removeCallbacks(retomar)
+                handler.postDelayed(retomar, esperas[tentativas++])
             }
         })
 
@@ -314,6 +343,13 @@ class PlaylistService : MediaSessionService() {
             val cb = object : ConnectivityManager.NetworkCallback() {
                 override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) { handler.post { aplicarQualidade() } }
                 override fun onLost(n: Network) { handler.post { aplicarQualidade() } }
+                // a internet voltou: se o vídeo parou por falta de rede, retoma já
+                override fun onAvailable(n: Network) {
+                    handler.post {
+                        val p = sessao?.player ?: return@post
+                        if (p.playerError != null && tentativas < esperas.size) { handler.removeCallbacks(retomar); handler.postDelayed(retomar, 800) }
+                    }
+                }
             }
             getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(cb)
             redeCallback = cb

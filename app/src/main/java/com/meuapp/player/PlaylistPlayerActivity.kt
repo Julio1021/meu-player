@@ -78,8 +78,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                     val local = baixados[v.id]?.takeIf { it.situacao == BaixarCapitulo.Situacao.BAIXADO }?.item?.uri
                     val b = MediaItem.Builder()
                         .setMediaId(v.id)
-                        .setUri(local ?: v.url)
-                    if (local == null && v.url.substringBefore('?').endsWith(".m3u8", true)) b.setMimeType(MimeTypes.APPLICATION_M3U8)
+                    val stream = v.tocar ?: v.url
+                    b.setUri(local ?: stream)
+                    if (local == null && stream.substringBefore('?').endsWith(".m3u8", true)) b.setMimeType(MimeTypes.APPLICATION_M3U8)
                     b
                         .setMediaMetadata(
                             MediaMetadata.Builder()
@@ -100,7 +101,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                         ))
                     }
                     PlaylistAtual.itens[v.id] = b.build()
-                    if (local == null) {
+                    // com HLS para assistir, a qualidade fica a cargo do limite do player (mesmo endereço)
+                    if (local == null && v.tocar == null) {
                         v.economica?.let { PlaylistAtual.economica[v.id] = it }
                         v.minima?.let { PlaylistAtual.minima[v.id] = it }
                     }

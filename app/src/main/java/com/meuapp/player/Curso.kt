@@ -17,7 +17,8 @@ import java.util.concurrent.TimeUnit
 data class VideoAula(
     val id: String, val nome: String, val url: String, val duracao: Int, val tamanho: Long, val legenda: String?,
     val economica: String? = null,  // versão que gasta menos dados: até 480p (ou HLS adaptativo)
-    val minima: String? = null      // a menor qualidade que houver (144p/240p, ou HLS adaptativo)
+    val minima: String? = null,     // a menor qualidade que houver (144p/240p, ou HLS adaptativo)
+    val tocar: String? = null       // endereço preferido para assistir (VK: vídeo em partes/HLS); null = [url]
 )
 
 /** Seção (item) de um capítulo, com seus vídeos. */

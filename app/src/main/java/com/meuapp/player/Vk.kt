@@ -283,7 +283,10 @@ object Vk {
             val eco = if (alturas.any { it in 1..480 && it < topo }) pseudo(k, "eco") else hls?.takeIf { it != url }
             // economia máxima: o .mp4 de 144p/240p; senão o HLS na menor qualidade; senão a econômica
             val min = if (alturas.firstOrNull()?.let { it in 1..240 && it < topo } == true) pseudo(k, "min") else hls?.takeIf { it != url } ?: eco
-            VideoAula("vk-$k", v.optString("t"), url, v.optInt("d"), 0L, null, eco, min)
+            // assistir pelo vídeo em partes (HLS): pedidos curtos, sem conexão longa parada que o servidor
+            // derruba e retoma no ponto errado (o .mp4 único corrompia a imagem depois de uns minutos);
+            // a qualidade vem do limite do player. Baixar continua pelo .mp4 (arquivo único).
+            VideoAula("vk-$k", v.optString("t"), url, v.optInt("d"), 0L, null, eco, min, tocar = hls)
         }
         return if (videos.isEmpty()) emptyList() else listOf(Secao(cap.chapterId, "Vídeos", videos))
     }

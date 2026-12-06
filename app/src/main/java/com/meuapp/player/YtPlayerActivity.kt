@@ -44,7 +44,8 @@ class YtPlayerActivity : AppCompatActivity() {
 
     companion object {
         fun abrir(ctx: Context, listaId: String, videoId: String? = null) {
-            ctx.startActivity(Intent(ctx, YtPlayerActivity::class.java).putExtra("lista", listaId).putExtra("video", videoId))
+            ctx.startActivity(Intent(ctx, YtPlayerActivity::class.java).putExtra("lista", listaId).putExtra("video", videoId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
 
         /** Onde começar: o último assistido (se não terminou) ou o próximo não concluído. */
@@ -185,7 +186,7 @@ var b=function(e){e.stopImmediatePropagation()};
             imageTintList = ColorStateList.valueOf(Color.WHITE)
             background = Ui.fundo(0x66000000, dp(20).toFloat())
             contentDescription = "Voltar"
-            setOnClickListener { finish() }
+            setOnClickListener { sair() }
         }, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.TOP or Gravity.START).apply { setMargins(dp(6), dp(6), 0, 0) })
         erroPainel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -264,7 +265,7 @@ var b=function(e){e.stopImmediatePropagation()};
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (vistaCheia != null) { aoSairDaTelaCheia?.onCustomViewHidden(); sairTelaCheia() } else finish()
+                if (vistaCheia != null) { aoSairDaTelaCheia?.onCustomViewHidden(); sairTelaCheia() } else sair()
             }
         })
         handler.post(relogio)
@@ -375,6 +376,18 @@ function irPara(s){try{player.seekTo(s,true);player.playVideo()}catch(x){}}
                 posAtual = s.toDouble()
             }
         }
+    }
+
+    /**
+     * Voltar: tocando (com 2º plano ligado), o player fica aberto por trás e o vídeo
+     * continua — volta-se para a tela de onde veio, como nas outras playlists.
+     * Pausado (ou 2º plano desligado), fecha o player.
+     */
+    private fun sair() {
+        if (tocando && fundoLigado()) {
+            guardar()
+            if (!moveTaskToBack(true)) finish()
+        } else finish()
     }
 
     private fun alternarFundo() {
@@ -695,6 +708,9 @@ function irPara(s){try{player.seekTo(s,true);player.playVideo()}catch(x){}}
         super.onNewIntent(intent)
         val id = intent.getStringExtra("lista") ?: return
         val p = YouTube.de(this, id) ?: return
+        // o mesmo vídeo que já está tocando (ex.: voltou pela lista): só traz o player, sem recomeçar
+        val pedido0 = intent.getStringExtra("video")
+        if (::playlist.isInitialized && p.id == playlist.id && (pedido0 == null || pedido0 == atual?.id)) return
         guardar()
         playlist = p
         val pedido = intent.getStringExtra("video")

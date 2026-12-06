@@ -80,7 +80,9 @@
         <activity
             android:name=".YtPlayerActivity"
             android:exported="false"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.meuapp.player.youtube"
+            android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
             android:theme="@style/Theme.MeuPlayer.Video" />
 

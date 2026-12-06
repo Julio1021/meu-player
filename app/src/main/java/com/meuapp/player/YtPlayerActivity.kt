@@ -350,11 +350,14 @@ function irPara(s){try{player.seekTo(s,true);player.playVideo()}catch(x){}}
         notificar()
     }
 
-    /** Notificação de segundo plano: liga ao tocar (com a tela aberta) e acompanha o estado. */
+    /** Notificação e tela de bloqueio: liga com o player na tela e acompanha vídeo, estado e posição. */
     private fun notificar() {
         if (!fundoLigado()) { YtFundoService.parar(this); return }
         val v = atual ?: return
-        YtFundoService.mostrar(this, v.titulo, "${indice + 1} de ${playlist.videos.size}  ·  ${playlist.nome}", tocando)
+        if (emPrimeiroPlano) YtFundoService.ligar(this)
+        YtFundoService.atualizar(v.id, v.titulo, "${indice + 1} de ${playlist.videos.size}  ·  ${playlist.nome}", tocando,
+            (posAtual * 1000).toLong(), (if (durAtual > 0) durAtual else v.duracao.toDouble()).times(1000).toLong(),
+            indice > 0, indice + 1 < playlist.videos.size || repetir == 2, velocidade)
     }
 
     private fun comandoNotificacao(a: String) {
@@ -367,6 +370,10 @@ function irPara(s){try{player.seekTo(s,true);player.playVideo()}catch(x){}}
                 if (posAtual > 5) js("irPara(0)") else { indice = (indice - 1).coerceAtLeast(0); tocarAtual() }
             }
             YtFundoService.FECHAR -> { js("pausar()"); guardar(); YtFundoService.parar(this); if (!emPrimeiroPlano) finish() }
+            else -> if (a.startsWith(YtFundoService.IR_PARA)) a.removePrefix(YtFundoService.IR_PARA).toLongOrNull()?.let { s ->
+                if (!tocando) js("try{player.seekTo($s,true)}catch(x){}") else js("irPara($s)")
+                posAtual = s.toDouble()
+            }
         }
     }
 
@@ -389,6 +396,11 @@ function irPara(s){try{player.seekTo(s,true);player.playVideo()}catch(x){}}
             }
         }
         if (tocando && ++tiques % 5 == 0) guardar()
+        // posição na notificação/tela de bloqueio (só manda de novo se desviou)
+        if (fundoLigado()) atual?.let { v ->
+            YtFundoService.atualizar(v.id, v.titulo, "${indice + 1} de ${playlist.videos.size}  ·  ${playlist.nome}", tocando,
+                (pos * 1000).toLong(), (durAtual * 1000).toLong(), indice > 0, indice + 1 < playlist.videos.size || repetir == 2, velocidade)
+        }
     }
 
     private fun guardar() {

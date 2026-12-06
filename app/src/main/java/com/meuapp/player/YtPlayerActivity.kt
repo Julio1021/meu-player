@@ -76,7 +76,8 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
     private var vistaCheia: View? = null
     private var aoSairDaTelaCheia: WebChromeClient.CustomViewCallback? = null
 
-    private class Acao(val icone: ImageView, val rotulo: TextView)
+    private class Acao(val circulo: FrameLayout, val icone: ImageView, val rotulo: TextView, val nome: String)
+    private lateinit var resumoAtivos: TextView
     private lateinit var aConcluir: Acao
     private lateinit var aVelocidade: Acao
     private lateinit var aRepetir: Acao
@@ -160,33 +161,56 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         sub = Ui.texto(this, "", 13f, R.color.mp_texto2).apply { setPadding(dp(18), dp(3), dp(18), 0); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         conteudo.addView(titulo)
         conteudo.addView(sub)
-        val acoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(8), dp(12), dp(8), dp(4)) }
+        // abrir no app oficial: botão próprio, fora da fileira de funções
+        conteudo.addView(TextView(this).apply {
+            text = "Abrir no app do YouTube"
+            textSize = 13f; setTypeface(typeface, Typeface.BOLD)
+            setTextColor(cor(R.color.mp_destaque))
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ms_youtube, 0, 0, 0)
+            compoundDrawablePadding = dp(6)
+            compoundDrawableTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
+            gravity = Gravity.CENTER_VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), (cor(R.color.mp_destaque) and 0x00FFFFFF) or 0x66000000)
+            }
+            foreground = toque()
+            setPadding(dp(12), dp(7), dp(14), dp(7))
+            setOnClickListener { abrirNoYoutube() }
+        }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(18), dp(10), 0, 0) })
+
+        val acoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(6), dp(14), dp(6), dp(2)) }
         fun acao(icone: Int, nome: String, f: () -> Unit): Acao {
-            val i = ImageView(this).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) }
+            val i = ImageView(this).apply { setImageResource(icone) }
             val r = TextView(this).apply {
                 text = nome; textSize = 11.5f; gravity = Gravity.CENTER
-                setTextColor(cor(R.color.mp_texto2)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                setLineSpacing(0f, 0.95f)
             }
             val cx = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                setPadding(dp(2), dp(8), dp(2), dp(8))
-                background = toque(); isClickable = true; contentDescription = nome
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(2), dp(6), dp(2), dp(6))
+                background = toque(); isClickable = true
                 setOnClickListener { f() }
             }
-            val circulo = FrameLayout(this).apply { background = Ui.fundo(cor(R.color.mp_superficie2), dp(21).toFloat()) }
+            val circulo = FrameLayout(this)
             circulo.addView(i, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
-            cx.addView(circulo, LinearLayout.LayoutParams(dp(42), dp(42)))
-            cx.addView(r, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+            cx.addView(circulo, LinearLayout.LayoutParams(dp(46), dp(46)))
+            cx.addView(r, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
             acoes.addView(cx, LinearLayout.LayoutParams(0, -2, 1f))
-            return Acao(i, r)
+            return Acao(circulo, i, r, nome)
         }
         aConcluir = acao(R.drawable.ms_check, "Concluir") { alternarConcluido() }
-        aVelocidade = acao(R.drawable.ms_velocidade, "1x") { escolherVelocidade() }
+        aVelocidade = acao(R.drawable.ms_velocidade, "Velocidade") { escolherVelocidade() }
         aRepetir = acao(R.drawable.ms_repetir, "Repetir") { alternarRepetir() }
         aTimer = acao(R.drawable.ms_timer, "Timer") { escolherTimer() }
         aFundo = acao(R.drawable.ms_segundo_plano, "2º plano") { alternarFundo() }
-        acao(R.drawable.ms_youtube, "App YouTube") { abrirNoYoutube() }
         conteudo.addView(acoes)
+        // o que está ligado agora, por extenso
+        resumoAtivos = Ui.texto(this, "", 12.5f, R.color.mp_destaque, true).apply {
+            gravity = Gravity.CENTER; setPadding(dp(18), dp(6), dp(18), 0)
+        }
+        conteudo.addView(resumoAtivos, LinearLayout.LayoutParams(-1, -2))
         listaView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, 0) }
         conteudo.addView(listaView)
         painel = ScrollView(this).apply { addView(conteudo); isFillViewport = true }
@@ -327,17 +351,30 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         atualizarAcoes()
     }
 
+    /**
+     * Ligado: círculo cheio na cor do tema, ícone branco e texto em negrito.
+     * Desligado: só o contorno, ícone e texto apagados. Não tem como confundir.
+     */
     private fun pinte(a: Acao, texto: String, ativa: Boolean, corAtiva: Int = R.color.mp_destaque) {
+        val c = cor(corAtiva)
         a.rotulo.text = texto
-        a.rotulo.setTextColor(cor(if (ativa) corAtiva else R.color.mp_texto2))
-        a.icone.imageTintList = ColorStateList.valueOf(cor(if (ativa) corAtiva else R.color.mp_icone))
+        a.rotulo.setTextColor(if (ativa) c else cor(R.color.mp_texto2))
+        a.rotulo.setTypeface(Typeface.DEFAULT, if (ativa) Typeface.BOLD else Typeface.NORMAL)
+        a.icone.imageTintList = ColorStateList.valueOf(if (ativa) Color.WHITE else cor(R.color.mp_icone))
+        a.circulo.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            if (ativa) setColor(c)
+            else { setColor(Color.TRANSPARENT); setStroke(dp(1).coerceAtLeast(2), (cor(R.color.mp_texto2) and 0x00FFFFFF) or 0x59000000) }
+        }
+        (a.circulo.parent as? View)?.contentDescription = "${a.nome}: $texto, ${if (ativa) "ligado" else "desligado"}"
     }
 
     private fun atualizarAcoes() {
         val feito = atual?.let { Progresso.de(this, YouTube.chave(it.id)).concluido } == true
         pinte(aConcluir, if (feito) "Concluído" else "Concluir", feito, R.color.mp_ok)
         aConcluir.icone.setImageResource(if (feito) R.drawable.ms_check_circulo else R.drawable.ms_check)
-        pinte(aVelocidade, nomeVelocidade(m.velocidade), m.velocidade != 1f)
+        val vel = m.velocidade != 1f
+        pinte(aVelocidade, if (vel) nomeVelocidade(m.velocidade) else "1x", vel)
         pinte(aRepetir, when (m.repetir) { 1 -> "Este vídeo"; 2 -> "Playlist"; else -> "Repetir" }, m.repetir != 0)
         val resta = if (m.timerFim > 0) ((m.timerFim - System.currentTimeMillis()) / 1000).coerceAtLeast(0) else -1
         pinte(aTimer, when {
@@ -346,6 +383,14 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
             else -> "Timer"
         }, m.timerFimDoVideo || resta >= 0)
         pinte(aFundo, if (fundoLigado()) "2º plano" else "Pausa ao sair", fundoLigado())
+        // resumo por extenso do que está ligado
+        val ligados = listOfNotNull(
+            if (vel) "Velocidade ${nomeVelocidade(m.velocidade)}" else null,
+            when (m.repetir) { 1 -> "Repetindo este vídeo"; 2 -> "Repetindo a playlist"; else -> null },
+            when { m.timerFimDoVideo -> "Pausa no fim deste vídeo"; resta >= 0 -> "Pausa em %d:%02d".format(resta / 60, resta % 60); else -> null },
+            if (fundoLigado()) "Continua tocando fora do app" else "Pausa ao sair do app"
+        )
+        resumoAtivos.text = ligados.joinToString("  ·  ")
     }
 
     private fun atualizarTextos() {

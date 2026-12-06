@@ -342,7 +342,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         montarLista(forcar = true); atualizarAcoes()
     }
 
-    private fun nomeVelocidade(v: Float) = (if (v % 1f == 0f) v.toInt().toString() else v.toString().replace(., ,)) + "x"
+    private fun nomeVelocidade(v: Float) = (if (v % 1f == 0f) v.toInt().toString() else v.toString().replace(".", ",")) + "x"
 
     private fun escolherVelocidade() {
         MaterialAlertDialogBuilder(this)

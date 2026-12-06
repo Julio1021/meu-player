@@ -153,6 +153,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private var insetTopo = 0
     private var insetBase = 0
     private var listaMontadaPara = -1
+    /** Seções abertas/fechadas pelo usuário na lista (vale enquanto a tela estiver aberta). */
+    private val secoesAbertas = HashMap<String, Boolean>()
     private var adiarLista = false
     private val refazerLista = Runnable { if (!isDestroyed) montarListaInline() }
 
@@ -914,32 +916,86 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     /** Monta as linhas da playlist (seções, vídeos, concluídos, tocando agora). */
     private fun montarLinhas(destino: LinearLayout, aoTocar: () -> Unit): View? {
         val c = controle ?: return null
-        var secaoAnterior: String? = null
         var linhaAtual: View? = null
-        var cartao: LinearLayout? = null
+        // agrupa por seção (na ordem da playlist)
+        val grupos = ArrayList<Pair<String, MutableList<Int>>>()
         for (i in 0 until c.mediaItemCount) {
             val item = c.getMediaItemAt(i)
             val secao = PlaylistAtual.secaoDe[item.mediaId] ?: item.mediaMetadata.artist?.toString().orEmpty()
-            // cada seção é um cartão arredondado com contorno; os vídeos ficam dentro, separados por linhas
-            if (secao != secaoAnterior || cartao == null) {
-                secaoAnterior = secao
-                if (secao.isNotBlank()) destino.addView(Ui.rotulo(this, secao).apply { setPadding(dp(18), dp(14), dp(18), dp(7)) })
-                cartao = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = Ui.cartaoLista(this@PlaylistPlayerActivity)
-                    clipToOutline = true
-                }
-                destino.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply {
-                    setMargins(dp(14), if (secao.isBlank()) dp(10) else 0, dp(14), 0)
-                })
-            } else {
-                cartao!!.addView(Ui.divisorLista(this))
+            if (grupos.isEmpty() || grupos.last().first != secao) grupos += secao to mutableListOf(i)
+            else grupos.last().second += i
+        }
+        // listas longas: só a seção do vídeo atual começa aberta
+        val recolhivel = grupos.size > 1 && c.mediaItemCount > 15
+        val cartoes = ArrayList<Triple<String, LinearLayout, ImageView>>()
+        fun aberta(sec: String, temAtual: Boolean) = !recolhivel || (secoesAbertas[sec] ?: temAtual)
+        if (recolhivel) {
+            val barra = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(18), dp(6), dp(10), 0)
             }
+            barra.addView(Ui.texto(this, "${grupos.size} seções", 12.5f, R.color.mp_texto2), LinearLayout.LayoutParams(0, -2, 1f))
+            val todas = grupos.all { (sec, idx) -> aberta(sec, c.currentMediaItemIndex in idx) }
+            barra.addView(TextView(this).apply {
+                text = if (todas) "Recolher tudo" else "Expandir tudo"
+                textSize = 13f; setTextColor(cor(R.color.mp_destaque)); setTypeface(typeface, android.graphics.Typeface.BOLD)
+                background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(14).toFloat())
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                setOnClickListener {
+                    val abrir = text == "Expandir tudo"
+                    cartoes.forEach { (sec, cx, seta) ->
+                        secoesAbertas[sec] = abrir
+                        cx.visibility = if (abrir) View.VISIBLE else View.GONE
+                        seta.animate().rotation(if (abrir) 180f else 0f).setDuration(160).start()
+                    }
+                    text = if (abrir) "Recolher tudo" else "Expandir tudo"
+                }
+            })
+            destino.addView(barra)
+        }
+        for ((secao, indices) in grupos) {
+            val temAtual = c.currentMediaItemIndex in indices
+            val abre = aberta(secao, temAtual)
+            val cartao = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.cartaoLista(this@PlaylistPlayerActivity, temAtual)
+                clipToOutline = true
+                visibility = if (abre) View.VISIBLE else View.GONE
+            }
+            if (secao.isNotBlank()) {
+                val feitos = indices.count { Progresso.de(this, c.getMediaItemAt(it).mediaId).concluido }
+                val cab = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(18), dp(12), dp(14), dp(7))
+                }
+                cab.addView(Ui.rotulo(this, secao), LinearLayout.LayoutParams(0, -2, 1f))
+                if (recolhivel) {
+                    cab.addView(Ui.texto(this, "$feitos/${indices.size}", 12f, if (feitos == indices.size) R.color.mp_ok else R.color.mp_texto2)
+                        .apply { setPadding(dp(8), 0, dp(4), 0) })
+                    val seta = ImageView(this).apply {
+                        setImageResource(R.drawable.ms_expandir); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+                        rotation = if (abre) 180f else 0f
+                    }
+                    cab.addView(seta, LinearLayout.LayoutParams(dp(20), dp(20)))
+                    cab.background = fundoToque(false)
+                    cab.setOnClickListener {
+                        val abrir = cartao.visibility != View.VISIBLE
+                        secoesAbertas[secao] = abrir
+                        cartao.visibility = if (abrir) View.VISIBLE else View.GONE
+                        seta.animate().rotation(if (abrir) 180f else 0f).setDuration(160).start()
+                    }
+                    cartoes += Triple(secao, cartao, seta)
+                }
+                destino.addView(cab)
+            }
+            destino.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(dp(14), if (secao.isBlank()) dp(10) else 0, dp(14), 0)
+            })
+          for ((pos, i) in indices.withIndex()) {
+            val item = c.getMediaItemAt(i)
+            if (pos > 0) cartao.addView(Ui.divisorLista(this))
             val atual = i == c.currentMediaItemIndex
-            // o cartão que tem o vídeo tocando ganha contorno de destaque, mais grosso
-            val caixa = cartao!!
-            if (atual) (caixa.background as? android.graphics.drawable.GradientDrawable)
-                ?.let { Ui.contornoLista(this, it, true) }
+            val caixa = cartao
             val e = Progresso.de(this, item.mediaId)
             val linha = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -989,6 +1045,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             }
             if (atual) linhaAtual = linha
             caixa.addView(linha)
+          }
         }
         destino.addView(View(this), LinearLayout.LayoutParams(-1, dp(16)))
         return linhaAtual

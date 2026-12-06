@@ -29,6 +29,8 @@ class CapituloActivity : AppCompatActivity() {
     private var erro: String? = null
     /** Seções abertas/fechadas pelo usuário (vale enquanto a tela estiver aberta). */
     private val abertas = HashMap<String, Boolean>()
+    /** Seções longas em que o usuário pediu "mostrar todos". */
+    private val mostrarTudo = HashSet<String>()
     private var rolouParaAtual = false
     /** Situação dos downloads dos vídeos (lida uma vez por montagem da tela). */
     private var dl: Map<String, BaixarCapitulo.Estado> = emptyMap()
@@ -294,13 +296,42 @@ class CapituloActivity : AppCompatActivity() {
         // baixar o capítulo inteiro
         if (c != null) montarBaixar(c, s, videos)
 
-        // seções: recolhíveis, com contador; concluídas começam fechadas
+        // seções: recolhíveis, com contador; só a seção de onde você continua começa aberta
         var cabecalhoAlvo: View? = null
+        val controles = ArrayList<Triple<String, View, ImageView>>()   // (seção, conteúdo, seta)
+        val secaoInicial = if (comecou) secAlvo else s.firstOrNull()
+        fun abertaPadrao(sec: Secao) = abertas[sec.itemId] ?: (s.size == 1 || sec === secaoInicial)
+        if (s.size > 1) {
+            val barra = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(18), 0, dp(2))
+            }
+            barra.addView(Ui.texto(this, "Vídeos", 17f, R.color.mp_texto, true))
+            barra.addView(Ui.texto(this, "  ·  ${s.size} seções", 13f, R.color.mp_texto2), LinearLayout.LayoutParams(0, -2, 1f))
+            val todas = s.all { abertaPadrao(it) }
+            barra.addView(TextView(this).apply {
+                text = if (todas) "Recolher tudo" else "Expandir tudo"
+                textSize = 13f; setTextColor(cor(R.color.mp_destaque)); setTypeface(typeface, android.graphics.Typeface.BOLD)
+                background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(14).toFloat())
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                contentDescription = text
+                setOnClickListener {
+                    val abrir = text == "Expandir tudo"
+                    controles.forEach { (id, conteudo, seta) ->
+                        abertas[id] = abrir
+                        conteudo.visibility = if (abrir) View.VISIBLE else View.GONE
+                        seta.animate().rotation(if (abrir) 180f else 0f).setDuration(180).start()
+                    }
+                    text = if (abrir) "Recolher tudo" else "Expandir tudo"
+                }
+            })
+            corpo.addView(barra)
+        }
         s.forEach { sec ->
             val total2 = sec.videos.size
             val ok = sec.videos.count { estado[it.id]?.concluido == true }
             val completa = total2 > 0 && ok == total2
-            val aberta = if (s.size == 1) true else abertas[sec.itemId] ?: !completa
+            val aberta = abertaPadrao(sec)
             val bloco = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutTransition = android.animation.LayoutTransition().apply { enableTransitionType(android.animation.LayoutTransition.CHANGING) }
@@ -332,14 +363,30 @@ class CapituloActivity : AppCompatActivity() {
                 clipToOutline = true
                 visibility = if (aberta) View.VISIBLE else View.GONE
             }
+            // seção muito longa: mostra o começo (e até o último assistido) e um "mostrar todos"
+            val idxUlt = sec.videos.indexOfFirst { it.id == ultimo }
+            val limite = if (sec.videos.size > 20 && !mostrarTudo.contains(sec.itemId)) maxOf(12, idxUlt + 4) else sec.videos.size
             sec.videos.forEachIndexed { i, v ->
+                if (i >= limite) return@forEachIndexed
                 if (i > 0) cartao.addView(Ui.divisorLista(this))
                 cartao.addView(linhaVideo(sec, v, v.id == ultimo))
+            }
+            if (limite < sec.videos.size) {
+                cartao.addView(Ui.divisorLista(this))
+                cartao.addView(TextView(this).apply {
+                    text = "Mostrar todos os ${sec.videos.size} vídeos  (+${sec.videos.size - limite})"
+                    textSize = 14f; gravity = Gravity.CENTER
+                    setTextColor(cor(R.color.mp_destaque)); setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setPadding(dp(14), dp(14), dp(14), dp(14))
+                    background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+                    setOnClickListener { mostrarTudo += sec.itemId; montar() }
+                })
             }
             if (s.size > 1) {
                 cab.addView(seta, LinearLayout.LayoutParams(dp(22), dp(22)))
                 cab.background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
                 cab.contentDescription = "${sec.titulo}: $ok de $total2 concluídos"
+                controles += Triple(sec.itemId, cartao, seta)
                 cab.setOnClickListener {
                     val abrir = cartao.visibility != View.VISIBLE
                     abertas[sec.itemId] = abrir

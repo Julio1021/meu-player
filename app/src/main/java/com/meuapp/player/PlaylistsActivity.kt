@@ -174,11 +174,119 @@ class PlaylistsActivity : AppCompatActivity() {
         continuar(ind, caps)
 
         corpo.addView(Ui.rotulo(this, "Capítulos").apply { setPadding(dp(4), dp(20), 0, dp(8)) })
-        caps.forEachIndexed { i, cap ->
-            corpo.addView(cartaoCapitulo(ind, cap, i + 1, dados[cap.chapterId]),
-                LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
-        }
+        listaCapitulos(ind, caps, dados)
         if (caps.isEmpty()) corpo.addView(Ui.texto(this, "Este curso não tem vídeos.", 14f, R.color.mp_texto2))
+    }
+
+    /** Disciplinas abertas/fechadas pelo usuário (vale enquanto a tela estiver aberta). */
+    private val gruposAbertos = HashMap<String, Boolean>()
+
+    private fun semAcento(t: String) = java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").lowercase()
+
+    /**
+     * Cartões dos capítulos. Cursos grandes ganham busca; capítulos da mesma
+     * disciplina (ex.: Qconcursos) ficam num grupo recolhível — só o grupo do
+     * capítulo que você está assistindo começa aberto.
+     */
+    private fun listaCapitulos(ind: IndiceCurso, caps: List<CapituloCurso>, dados: Map<String, Triple<Triple<Int, Int, List<String>>?, Int, Int>>) {
+        val atualCap = Progresso.ultimo(this, ind.slug)?.first
+        fun grupoDe(c: CapituloCurso): String {
+            val d = c.descricao.substringBefore(" · ", "")
+            return if (c.descricao.contains(" · ") && d.isNotBlank() && !d.first().isDigit()) d else ""
+        }
+        val cartoes = ArrayList<Pair<View, String>>()                 // (cartão, texto para a busca)
+        val grupos = LinkedHashMap<String, Triple<View, LinearLayout, ImageView>>() // nome → (cabeçalho, conteúdo, seta)
+        val membros = HashMap<String, MutableList<View>>()
+        fun abertoPadrao(g: String, temAtual: Boolean) = gruposAbertos[g] ?: temAtual
+
+        // busca (cursos com muitos capítulos)
+        if (caps.size > 10) {
+            val busca = android.widget.EditText(this).apply {
+                hint = "Buscar capítulo ou disciplina"
+                textSize = 15f; isSingleLine = true
+                setTextColor(cor(R.color.mp_texto)); setHintTextColor(cor(R.color.mp_texto2))
+                background = null
+                setPadding(dp(10), dp(12), dp(10), dp(12))
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            }
+            val caixa = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                background = Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(16).toFloat() }
+                setPadding(dp(12), 0, dp(6), 0)
+                addView(ImageView(this@PlaylistsActivity).apply {
+                    setImageResource(R.drawable.ms_buscar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+                }, LinearLayout.LayoutParams(dp(20), dp(20)))
+                addView(busca, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            corpo.addView(caixa, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+            busca.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+                override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+                override fun afterTextChanged(e: android.text.Editable?) {
+                    val q = semAcento(e?.toString().orEmpty().trim())
+                    cartoes.forEach { (v, t) -> v.visibility = if (q.isEmpty() || t.contains(q)) View.VISIBLE else View.GONE }
+                    grupos.forEach { (g, x) ->
+                        val (cab, conteudo, seta) = x
+                        val algum = membros[g].orEmpty().any { it.visibility == View.VISIBLE }
+                        cab.visibility = if (q.isEmpty() || algum || semAcento(g).contains(q)) View.VISIBLE else View.GONE
+                        val abrir = if (q.isEmpty()) abertoPadrao(g, caps.any { grupoDe(it) == g && it.chapterId == atualCap }) else true
+                        if (q.isNotEmpty() && semAcento(g).contains(q)) membros[g].orEmpty().forEach { it.visibility = View.VISIBLE }
+                        conteudo.visibility = if (abrir) View.VISIBLE else View.GONE
+                        seta.rotation = if (abrir) 180f else 0f
+                    }
+                }
+            })
+        }
+
+        caps.forEachIndexed { i, cap ->
+            val g = grupoDe(cap)
+            val cartao = cartaoCapitulo(ind, cap, i + 1, dados[cap.chapterId])
+            cartoes += cartao to semAcento(cap.nome + " " + cap.descricao)
+            val lp = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+            if (g.isEmpty()) { corpo.addView(cartao, lp); return@forEachIndexed }
+            val grupo = grupos.getOrPut(g) {
+                val doGrupo = caps.filter { grupoDe(it) == g }
+                val temAtual = doGrupo.any { it.chapterId == atualCap }
+                val abre = abertoPadrao(g, temAtual)
+                val nVideos = doGrupo.sumOf { dados[it.chapterId]?.first?.first ?: 0 }
+                val feitos = doGrupo.sumOf { dados[it.chapterId]?.second ?: 0 }
+                val conteudo = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    visibility = if (abre) View.VISIBLE else View.GONE
+                    setPadding(dp(10), 0, 0, 0)
+                }
+                val seta = ImageView(this).apply {
+                    setImageResource(R.drawable.ms_expandir); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
+                    rotation = if (abre) 180f else 0f
+                }
+                val cab = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    background = Ui.cartaoLista(this@PlaylistsActivity, temAtual)
+                    foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+                    setPadding(dp(16), dp(14), dp(14), dp(14))
+                    isClickable = true
+                    val tx = LinearLayout(this@PlaylistsActivity).apply { orientation = LinearLayout.VERTICAL }
+                    tx.addView(Ui.texto(this@PlaylistsActivity, g, 16f, R.color.mp_texto, true))
+                    tx.addView(Ui.texto(this@PlaylistsActivity, "${doGrupo.size} capítulos" +
+                        (if (nVideos > 0) "  ·  $feitos de $nVideos vídeos" else ""), 12.5f, R.color.mp_texto2))
+                    addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(seta, LinearLayout.LayoutParams(dp(24), dp(24)))
+                    setOnClickListener {
+                        val abrir = conteudo.visibility != View.VISIBLE
+                        gruposAbertos[g] = abrir
+                        conteudo.visibility = if (abrir) View.VISIBLE else View.GONE
+                        seta.animate().rotation(if (abrir) 180f else 0f).setDuration(180).start()
+                    }
+                }
+                Ui.afundar(cab)
+                corpo.addView(cab, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                corpo.addView(conteudo)
+                Triple(cab, conteudo, seta)
+            }
+            grupo.second.addView(cartao, lp)
+            membros.getOrPut(g) { mutableListOf() } += cartao
+        }
     }
 
     /**

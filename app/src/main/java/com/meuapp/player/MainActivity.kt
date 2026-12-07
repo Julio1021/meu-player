@@ -232,6 +232,24 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        // respostas do site que citam um vídeo "documento" pendente: mostram onde o site o busca
+        val pendentes = CursoApi.docsPendentes(this)
+        if (pendentes.isNotEmpty()) {
+            val ids = JSONArray(pendentes.toList()).toString()
+            val js = "(function(ids){var r=[];(window.__mpTodas||[]).forEach(function(t){" +
+                "if(/\\/v3\\/mci\\/items\\//.test(t.url))return;" +
+                "for(var i=0;i<ids.length;i++){var k=(t.texto||'').indexOf(ids[i]);" +
+                "if(k>=0){r.push({url:t.url,id:ids[i],trecho:t.texto.slice(Math.max(0,k-300),k+900)});break;}}});" +
+                "return JSON.stringify(r.slice(-5));})($ids)"
+            webView.evaluateJavascript(js) { bruto ->
+                runCatching {
+                    val a = JSONArray(JSONTokener(bruto).nextValue() as String)
+                    for (i in 0 until a.length()) a.optJSONObject(i)?.let { o ->
+                        CursoApi.anotarResposta(this, o.optString("url"), o.optString("id"), o.optString("trecho"))
+                    }
+                }
+            }
+        }
         webView.evaluateJavascript("JSON.stringify({cj:window.__mpCab||{},ec:window.__mpCabEc||{}})") { bruto ->
             runCatching {
                 val o = JSONObject(JSONTokener(bruto).nextValue() as String)
@@ -307,6 +325,8 @@ class MainActivity : AppCompatActivity() {
                 principal.postDelayed(concluirInvestigacao, 15_000)
             }
         }
+        // pedido de qualquer servidor com o id de um vídeo "documento" que o app ainda não abre
+        runCatching { CursoApi.anotarPedido(this, request.url) }
         val host = request.url.host
         if (host != null && !request.isForMainFrame) synchronized(recentes) {
             recentes.addLast(host + (request.url.path ?: ""))

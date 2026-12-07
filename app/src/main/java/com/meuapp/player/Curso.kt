@@ -152,10 +152,53 @@ object CursoApi {
         e.apply()
     }
 
+    // Ids de documentos de vídeo que o app ainda não conseguiu abrir: a aba Site fica de olho neles.
+    @Volatile private var pendentesMem: Set<String>? = null
+
+    fun docsPendentes(ctx: Context): Set<String> = pendentesMem
+        ?: (prefs(ctx).getString("docs_pendentes", "") ?: "").split(',').filter { UUID_RX.matches(it) }.toSet().also { pendentesMem = it }
+
+    private fun marcarPendente(ctx: Context, id: String, pendente: Boolean) {
+        val atual = docsPendentes(ctx)
+        val novo = if (pendente) (listOf(id) + atual).distinct().take(40).toSet() else atual - id
+        if (novo == atual) return
+        pendentesMem = novo
+        prefs(ctx).edit().putString("docs_pendentes", novo.joinToString(",")).apply()
+    }
+
+    /** Modelo de endereço trocando o id do documento por {id}. */
+    private fun modeloCom(url: String, id: String) = url.replace(id, "{id}", ignoreCase = true)
+
+    /**
+     * Qualquer pedido da aba Site (de qualquer servidor) que leve o id de um documento
+     * pendente: é ali que o site busca o vídeo. Vira a rota preferida.
+     */
+    fun anotarPedido(ctx: Context, url: android.net.Uri) {
+        val pend = docsPendentes(ctx)
+        if (pend.isEmpty()) return
+        val u = url.toString()
+        if (u.contains("/v3/mci/items/")) return      // de onde o id vem, não para onde vai
+        val id = pend.firstOrNull { u.contains(it, true) } ?: return
+        val modelo = modeloCom(u, id)
+        val p = prefs(ctx)
+        if (p.getString("rota_doc_vista", null) == modelo) return
+        val vistas = (p.getString("rotas_api", "") ?: "").split('\n').filter { it.isNotBlank() && it != modelo }
+        p.edit().putString("rota_doc_vista", modelo).putString("rotas_api", (listOf(modelo) + vistas).take(40).joinToString("\n")).apply()
+        rotaFalhouEm = 0L
+    }
+
+    /** Uma resposta recebida pela aba Site cita o id de um documento pendente (anotada para o diagnóstico). */
+    fun anotarResposta(ctx: Context, url: String, id: String, trecho: String) {
+        if (url.contains("/v3/mci/items/")) return
+        val e = prefs(ctx).edit().putString("resposta_doc", Registro.semSegredos("$url\n${trecho.take(900)}"))
+        if (id.isNotBlank() && url.contains(id, true)) { e.putString("rota_doc_vista", modeloCom(url, id)); rotaFalhouEm = 0L }
+        e.apply()
+    }
+
     /** Endereços que podem trazer o vídeo de um documento (o aprendido no site vem primeiro). */
     private fun rotasDoc(ctx: Context): List<String> {
         val p = prefs(ctx)
-        val aprendida = listOfNotNull(p.getString("rota_ok", null), p.getString("rota_doc", null))
+        val aprendida = listOfNotNull(p.getString("rota_ok", null), p.getString("rota_doc_vista", null), p.getString("rota_doc", null))
         val vistas = (p.getString("rotas_api", "") ?: "").split('\n')
             .filter { it.contains("document", true) || it.contains("video", true) || it.contains("media", true) || it.contains("file", true) }
         val palpites = listOf("v3/mci/my_documents", "v3/mci/my-documents", "v3/my_documents", "v3/my-documents",
@@ -197,14 +240,20 @@ object CursoApi {
         val rotas = rotasDoc(ctx)
         val conhecida = prefs(ctx).getString("rota_ok", null)
         // sem rota que já funcionou e os palpites falharam há pouco: não insiste a cada seção
-        if (conhecida == null && System.currentTimeMillis() - rotaFalhouEm < 10 * 60_000L) return null
+        if (conhecida == null && System.currentTimeMillis() - rotaFalhouEm < 10 * 60_000L) {
+            log += "não tentei de novo: as rotas falharam há menos de 10 min (${prefs(ctx).getString("doc_falha", "")})"
+            return null
+        }
         for (modelo in if (conhecida != null) listOf(conhecida) else rotas) {
             val url = modelo.replace("{id}", id)
             val txt = try { get(ctx, url) } catch (e: SemLogin) { throw e } catch (e: Exception) {
                 log += "${modelo.removePrefix(API)} → ${e.message?.take(40)}"; continue
             }
             val o = runCatching { JSONTokener(txt).nextValue() }.getOrNull()
-            val achado = objetoComVideo(o)
+            // página (ex.: player embutido) em vez de JSON: procura o endereço do vídeo no texto
+            val achado = objetoComVideo(o) ?: if (o !is JSONObject && o !is JSONArray)
+                Regex("https?://[^\\s\"'<>]+?\\.(?:mp4|m3u8)[^\\s\"'<>]*").find(txt.replace("\\/", "/"))?.value?.let { JSONObject().put("data", it) }
+                else null
             if (achado == null) { log += "${modelo.removePrefix(API)} → sem vídeo na resposta (${txt.take(120)})"; continue }
             if (modelo != conhecida) prefs(ctx).edit().putString("rota_ok", modelo).apply()
             val r = JSONObject(achado.toString())
@@ -221,8 +270,10 @@ object CursoApi {
                 .firstNotNullOfOrNull { k -> r.opt(k)?.toString()?.takeIf { it.isNotBlank() && it != "null" } }?.let { r.put("video_duration", it) }
             return r
         }
-        if (conhecida == null) rotaFalhouEm = System.currentTimeMillis()
-        else if (log.lastOrNull()?.let { it.contains("HTTP 4") || it.contains("sem vídeo") } == true) {
+        if (conhecida == null) {
+            rotaFalhouEm = System.currentTimeMillis()
+            prefs(ctx).edit().putString("doc_falha", log.takeLast(12).joinToString(" | ").take(1500)).apply()
+        } else if (log.lastOrNull()?.let { it.contains("HTTP 4") || it.contains("sem vídeo") } == true) {
             // a rota que funcionava deixou de existir (não é só a internet falhando): descobre de novo
             prefs(ctx).edit().remove("rota_ok").apply()
             return resolverDocumento(ctx, id, log)
@@ -240,6 +291,7 @@ object CursoApi {
             val id = dados.optString("value").takeIf { UUID_RX.matches(it) } ?: continue
             val tentativas = mutableListOf<String>()
             val res = resolverDocumento(ctx, id, tentativas)
+            marcarPendente(ctx, id, res == null)
             if (res != null) {
                 // o título do bloco (quando o site preenche) vale mais que o nome do arquivo
                 dados.optString("title").takeIf { it.isNotBlank() }?.let { res.put("name", it) }
@@ -249,8 +301,16 @@ object CursoApi {
     }
 
     /** Rotas da API vistas na aba Site (para o diagnóstico). */
-    fun rotasVistas(ctx: Context): String = (prefs(ctx).getString("rota_ok", null)?.let { "rota que funcionou: $it\n" } ?: "") +
-        ((prefs(ctx).getString("rotas_api", "") ?: "").ifBlank { "nenhuma rota anotada ainda" })
+    fun rotasVistas(ctx: Context): String {
+        val p = prefs(ctx)
+        return listOfNotNull(
+            p.getString("rota_ok", null)?.let { "rota que funcionou: $it" },
+            p.getString("rota_doc_vista", null)?.let { "rota vista no site com o id do vídeo: $it" },
+            p.getString("doc_falha", null)?.let { "última tentativa: $it" },
+            p.getString("resposta_doc", null)?.let { "resposta do site que cita o vídeo: $it" },
+            (p.getString("rotas_api", "") ?: "").ifBlank { "nenhuma rota anotada ainda" }
+        ).joinToString("\n")
+    }
 
     /** Parâmetros que o site usa ao pedir os dados de uma seção (ex.: page=1&per_page=30). */
     fun salvarFormatoItem(ctx: Context, query: String?) {
@@ -945,6 +1005,7 @@ object CursoApi {
         if (ehConcursos(slug)) log.append("Estratégia Concursos · aula ${cap.chapterId} · cabeçalhos salvos: ${cabecalhosPara(ctx, "$EC_API/").keys.joinToString()}\n")
         else log.append("Pedido: ${urlItem(ctx, "{id}", 1)} · cabeçalhos salvos: ${cabecalhosPara(ctx, API).keys.joinToString()}\n")
         // todas as seções (o índice às vezes não marca uma seção que tem vídeo): nenhum vídeo fica de fora
+        if (atualizar) rotaFalhouEm = 0L
         val r = carregarSecoes(ctx, slug, cap, cap.itens, atualizar, progresso, log)
         val achados = r.flatMap { it.videos }
         log.append("Resultado: ${achados.size} vídeos · ${achados.sumOf { it.duracao } / 60} min\n")

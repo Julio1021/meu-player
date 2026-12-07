@@ -220,13 +220,13 @@ class BarraNavegacao(
     init {
         view.inflateMenu(R.menu.navegacao)
         view.labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
-        // vidro: leve reflexo no alto e borda clara (branca nos temas claros)
+        // vidro: leve reflexo no alto e borda na cor do tema (visível nos claros)
         view.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Ui.cor(act, R.color.mp_nav), Ui.cor(act, R.color.mp_nav))).apply {
             cornerRadius = Ui.dp(act, 28f).toFloat()
-            setStroke(Ui.dp(act, 1f), if (App.brilho.escuro) 0x38FFFFFF else 0xFFFFFFFF.toInt())
+            setStroke(Ui.dp(act, 1f), if (App.brilho.escuro) 0x38FFFFFF else ((Ui.cor(act, R.color.mp_destaque) and 0x00FFFFFF) or 0x4D000000))
         }
-        view.elevation = Ui.dp(act, 6f).toFloat()
+        view.elevation = Ui.dp(act, 8f).toFloat()
         view.itemActiveIndicatorColor = android.content.res.ColorStateList.valueOf(Ui.cor(act, R.color.mp_destaque_suave))
         // cores: ativo em destaque, inativos discretos
         val estados = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())

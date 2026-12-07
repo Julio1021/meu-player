@@ -18,6 +18,7 @@ object Temas {
             Tema(App.TEMA_ESMERALDA, "Esmeralda", "Vidro sobre verde forte", 0xFFF1FBF6.toInt(), 0xFF087A56.toInt(), fundo2 = 0xFF6FD3A8.toInt()),
             Tema(App.TEMA_RUBI, "Rubi", "Vermelho-rubi, coral e damasco", 0xFFFFF4EF.toInt(), 0xFFC42638.toInt(), fundo2 = 0xFFF5A07F.toInt()),
             Tema(App.TEMA_LAVANDA, "Lavanda", "Índigo, lilás e azul-céu", 0xFFF5F3FF.toInt(), 0xFF5A48D8.toInt(), fundo2 = 0xFFB3AAF7.toInt()),
+            Tema(App.TEMA_AZUL_CEU, "Azul Céu", "Azul vivo sobre céu claro", 0xFFF2F9FF.toInt(), 0xFF0060C2.toInt(), fundo2 = 0xFF7CC0FF.toInt()),
             Tema(App.TEMA_QCONCURSOS, "Qconcursos", "Laranja e pêssego", 0xFFFFF4EC.toInt(), 0xFFFF6512.toInt(), fundo2 = 0xFFFFB27A.toInt(), logo = R.drawable.logo_qc),
             Tema(App.TEMA_CARREIRAS, "Carreiras Jurídicas", "Mel, bronze e dourado", 0xFFFBF3E7.toInt(), 0xFFB7762F.toInt(), fundo2 = 0xFFE3A35A.toInt(), logo = R.drawable.logo_cj),
             Tema(App.TEMA_ESTRATEGIA, "Estratégia Concursos", "Lilás e violeta", 0xFFF3F0FF.toInt(), 0xFF7A62E0.toInt(), fundo2 = 0xFFB9A2FF.toInt(), logo = R.drawable.logo_ec)

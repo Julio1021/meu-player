@@ -178,7 +178,7 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 background = Ui.cartaoLista(act).apply { cornerRadius = dp(20).toFloat() }
                 foreground = toque(); isClickable = true
-                setPadding(dp(12), dp(8), dp(14), dp(8))
+                setPadding(dp(12), dp(10), dp(14), dp(10))
                 addView(ImageView(act).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) },
                     LinearLayout.LayoutParams(dp(18), dp(18)))
                 addView(Ui.texto(act, nome, 13.5f, R.color.mp_texto, true).apply { setPadding(dp(7), 0, 0, 0) })
@@ -254,7 +254,7 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
             if (i > 0) cartao.addView(Ui.divisorLista(act))
             val linha = LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14), dp(10), dp(4), dp(10)); background = toque(); isClickable = true
+                setPadding(dp(14), dp(12), dp(4), dp(12)); background = toque(); isClickable = true
                 setOnClickListener { abrir(u) }
             }
             linha.addView(ImageView(act).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) },

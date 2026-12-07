@@ -234,7 +234,7 @@ class BarraNavegacao(
 
     private fun dp(v: Float) = Ui.dp(act, v)
 
-    private val alturaToque get() = dp(84f)
+    private val alturaToque get() = dp(108f)
 
     /** Alça: área de toque estreita na borda esquerda, com um traço fino à vista. */
     private val alca = FrameLayout(act)
@@ -388,15 +388,15 @@ class BarraNavegacao(
     // ================================================================ menu lateral
 
     private fun criarAlca() {
-        // traço: 3,5 dp × 40 dp, na cor do tema, com um contorno sutil que o separa de qualquer fundo
+        // traço: 6 dp × 64 dp, na cor do tema, com um contorno sutil que o separa de qualquer fundo
         traco.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(2f).toFloat()
+            cornerRadius = dp(3f).toFloat()
             setColor((Ui.cor(act, R.color.mp_destaque) and 0x00FFFFFF) or 0xC8000000.toInt())
             setStroke(Math.max(1, dp(0.6f)), if (App.brilho.escuro) 0x55FFFFFF else 0x66FFFFFF)
         }
         traco.elevation = dp(2f).toFloat()
-        alca.addView(traco, FrameLayout.LayoutParams(dp(3.5f), dp(40f), Gravity.START or Gravity.CENTER_VERTICAL)
+        alca.addView(traco, FrameLayout.LayoutParams(dp(6f), dp(64f), Gravity.START or Gravity.CENTER_VERTICAL)
             .apply { marginStart = dp(2f) })
         alca.contentDescription = "Abrir o menu"
         alca.isClickable = true
@@ -408,7 +408,7 @@ class BarraNavegacao(
                 info.className = android.widget.Button::class.java.name
             }
         })
-        raiz.addView(alca, FrameLayout.LayoutParams(dp(20f), alturaToque, Gravity.START or Gravity.TOP))
+        raiz.addView(alca, FrameLayout.LayoutParams(dp(26f), alturaToque, Gravity.START or Gravity.TOP))
         alca.elevation = dp(6f).toFloat()      // acima da página e dos botões flutuantes
         alca.visibility = View.GONE
 
@@ -428,7 +428,7 @@ class BarraNavegacao(
                     x0 = e.rawX; y0 = e.rawY; modo = 0
                     topo0 = (v.layoutParams as FrameLayout.LayoutParams).topMargin
                     handler.removeCallbacks(reacender); traco.animate().cancel(); traco.alpha = 1f
-                    traco.animate().scaleX(1.5f).setDuration(120).start()
+                    traco.animate().scaleX(1.35f).setDuration(120).start()
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - x0; val dy = e.rawY - y0

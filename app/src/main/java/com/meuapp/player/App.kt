@@ -17,6 +17,7 @@ class App : Application() {
         // guarda o motivo se o app fechar sozinho (mostrado na próxima abertura)
         val padrao = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            Registro.fechamento(this, t.name, e)
             runCatching {
                 java.io.File(filesDir, "ultimo_erro.txt").writeText(
                     "Meu Player ${versaoApp(this)} · ${java.util.Date()}\nThread: ${t.name}\n" + android.util.Log.getStackTraceString(e).take(6000))

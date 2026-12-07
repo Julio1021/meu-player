@@ -100,11 +100,15 @@ object Vk {
             val r = chamarCru(ctx, metodo, params, token(ctx, forcar), base = base)
             val erro = r.optJSONObject("error") ?: return r
             when (erro.optInt("error_code")) {
-                5 -> { if (forcar) throw SemLogin("O VK pediu login de novo. Abra o VK Vídeo na aba Site."); forcar = true }
+                5 -> { if (forcar) { Registro.erro(ctx, "VK", "$metodo: o VK pediu login de novo"); throw SemLogin("O VK pediu login de novo. Abra o VK Vídeo na aba Site.") }; forcar = true }
                 6, 9, 10 -> Thread.sleep(400L * (tentativa + 1))
-                else -> throw IOException("VK: ${erro.optInt("error_code")} ${erro.optString("error_msg")}")
+                else -> {
+                    Registro.info(ctx, "VK", "$metodo → erro ${erro.optInt("error_code")} ${erro.optString("error_msg").take(120)}")
+                    throw IOException("VK: ${erro.optInt("error_code")} ${erro.optString("error_msg")}")
+                }
             }
         }
+        Registro.erro(ctx, "VK", "$metodo: sem resposta depois de 5 tentativas")
         throw IOException("VK não respondeu ($metodo).")
     }
 

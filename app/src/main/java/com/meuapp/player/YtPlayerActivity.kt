@@ -64,14 +64,16 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
     }
 
     private val m = YtMotor
-    private val playlist get() = m.playlist!!
+    /** A playlist do motor (vazia se ele foi encerrado com esta tela ainda aberta — nunca derruba o app). */
+    private val playlist get() = m.playlist ?: YtPlaylist("", "", emptyList())
     private val indice get() = m.indice
     private val atual get() = m.atual
 
     private lateinit var raiz: LinearLayout
     private lateinit var espacoTopo: View
     private lateinit var areaVideo: FrameLayout
-    private var web: WebView? = null
+    /** Sempre a página atual do motor (ela pode ser recriada se o Android encerrar o motor). */
+    private val web: WebView? get() = m.web
     private lateinit var painel: ScrollView
     private lateinit var titulo: TextView
     private lateinit var sub: TextView
@@ -129,7 +131,6 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         // ---- vídeo (player oficial do YouTube, que vive no motor)
         areaVideo = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val w = m.webPara(this)
-        web = w
         areaVideo.addView(w, FrameLayout.LayoutParams(-1, -1))
         areaVideo.addView(ImageButton(this).apply {
             setImageResource(R.drawable.ms_voltar)
@@ -599,7 +600,6 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         if (m.web?.parent !== areaVideo) {
             val w = m.webPara(this)
             areaVideo.addView(w, 0, FrameLayout.LayoutParams(-1, -1))
-            web = w
         }
         web?.onResume()
         erro(m.erroCodigo)
@@ -628,7 +628,6 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
             // continuando em 2º plano, a página já foi (ou vai) para a próxima tela;
             // senão, fecha tudo
             if (isFinishing && !m.continuarEmFundo()) m.encerrar()
-            web = null
         }
         super.onDestroy()
     }

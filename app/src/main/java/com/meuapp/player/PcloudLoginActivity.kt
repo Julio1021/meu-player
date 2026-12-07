@@ -46,6 +46,14 @@ class PcloudLoginActivity : AppCompatActivity() {
                 return false
             }
 
+            // motor da página encerrado pelo Android: fecha só esta tela (sem derrubar o app)
+            override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                Registro.erro(applicationContext, "pCloud", "O motor da página de login foi encerrado; tela fechada")
+                runCatching { (view?.parent as? android.view.ViewGroup)?.removeView(view); view?.destroy() }
+                if (!isFinishing) { Toast.makeText(this@PcloudLoginActivity, "A página de login fechou. Tente de novo.", Toast.LENGTH_LONG).show(); finish() }
+                return true
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 carregando.visibility = android.view.View.GONE
                 if (url != null && url.startsWith(Pcloud.RETORNO)) concluir(url)

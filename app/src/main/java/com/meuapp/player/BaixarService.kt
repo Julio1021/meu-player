@@ -105,6 +105,8 @@ class BaixarService : Service() {
 
     private val executor = Executors.newSingleThreadExecutor()
     private val pendentes = AtomicInteger(0)
+    /** Último pedido recebido: só para o serviço se não chegou outro depois (evita perder um pedido novo). */
+    @Volatile private var ultimoPedido = 0
     private val nm by lazy { getSystemService(NotificationManager::class.java) }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -143,6 +145,7 @@ class BaixarService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ultimoPedido = startId
         val id = intent?.getStringExtra("id")
         val item = id?.let { Downloads.obter(this, it) }
         ServiceCompat.startForeground(
@@ -197,7 +200,9 @@ class BaixarService : Service() {
             else if (pendentes.get() <= 1) notifFim(Tarefa(t.id, t.p.optString("playlist_nome").ifBlank { "Capítulo" }, t.p, t.log),
                 "Downloads do capítulo concluídos", true)
             // VK antes do pCloud: se o pCloud estiver para apagar do celular, o VK já recebeu
-            depoisDeBaixar(t.id)
+            Registro.info(this, "Download", "concluído: ${t.titulo.take(70)}")
+            // um problema nos envios não pode marcar como falho um download que deu certo
+            runCatching { depoisDeBaixar(t.id) }.onFailure { e -> Registro.erro(this, "Envio", "depois do download de \"${t.titulo.take(60)}\"", e) }
         } catch (e: Cancelado) {
             Downloads.remover(this, t.id)
         } catch (e: Throwable) {
@@ -207,6 +212,7 @@ class BaixarService : Service() {
             Downloads.alterar(this, t.id) {
                 it.status = Downloads.FALHOU; it.erro = msg; it.detalhes = t.log.toString()
             }
+            Registro.erro(this, "Download", "\"${t.titulo.take(60)}\": $msg", if (e is Aviso) null else e)
             notifFim(t, "Falhou: $msg", false)
         } finally {
             cancelados.remove(t.id)
@@ -215,9 +221,15 @@ class BaixarService : Service() {
         }
     }
 
+    private val principal = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Para o serviço — na thread principal, a mesma dos pedidos novos, para nunca cruzar com um que acabou de chegar. */
     private fun encerrar() {
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        principal.post {
+            // um pedido novo chegou enquanto este terminava: o serviço continua (e a fila não é perdida)
+            if (pendentes.get() > 0) return@post
+            if (stopSelfResult(ultimoPedido)) ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        }
     }
 
     override fun onDestroy() {
@@ -280,6 +292,7 @@ class BaixarService : Service() {
                     else contentResolver.delete(uri, null, null) > 0
                 }.getOrDefault(false)
             }
+            Registro.info(this, "VK", "enviado: \"${item.titulo.take(60)}\" → lista \"${r.lista}\"" + if (apagou) " (apagado do celular)" else "")
             Downloads.alterar(this, id) {
                 it.vk = "ok"; it.vkVideo = r.chave; it.vkLista = r.lista; it.vkProgresso = 100; it.vkErro = null
                 if (apagou) it.uri = null
@@ -291,6 +304,7 @@ class BaixarService : Service() {
                 .setContentIntent(abrirTela(null)).setAutoCancel(true).build())
         } catch (e: Exception) {
             Downloads.alterar(this, id) { it.vk = "falhou"; it.vkErro = e.message ?: e.javaClass.simpleName }
+            Registro.erro(this, "VK", "envio de \"${item.titulo.take(60)}\" falhou", e)
             nm.notify(("vk" + id).hashCode(), NotificationCompat.Builder(this, CANAL)
                 .setSmallIcon(android.R.drawable.stat_notify_error)
                 .setContentTitle(item.titulo)
@@ -312,7 +326,7 @@ class BaixarService : Service() {
         var ultima = 0L
         try {
             val fileId = Pcloud.enviar(this, uri, nomeArquivo(uri) ?: nome, { pct ->
-                Downloads.alterar(this, id) { it.nuvemProgresso = pct }
+                Downloads.alterar(this, id, gravarAgora = false) { it.nuvemProgresso = pct }
                 val agora = System.currentTimeMillis()
                 if (agora - ultima > 1000) {
                     ultima = agora
@@ -337,6 +351,7 @@ class BaixarService : Service() {
                     else contentResolver.delete(uri, null, null) > 0
                 }.getOrDefault(false)
             }
+            Registro.info(this, "pCloud", "enviado: \"${item.titulo.take(60)}\"" + if (apagou) " (apagado do celular)" else "")
             Downloads.alterar(this, id) {
                 it.nuvem = "ok"; it.nuvemId = fileId; it.nuvemProgresso = 100; it.nuvemErro = null
                 if (apagou) it.uri = null
@@ -350,6 +365,7 @@ class BaixarService : Service() {
             Downloads.alterar(this, id) {
                 it.nuvem = "falhou"; it.nuvemErro = e.message ?: e.javaClass.simpleName
             }
+            Registro.erro(this, "pCloud", "envio de \"${item.titulo.take(60)}\" falhou", e)
             nm.notify(id.hashCode(), NotificationCompat.Builder(this, CANAL)
                 .setSmallIcon(android.R.drawable.stat_notify_error)
                 .setContentTitle(item.titulo)
@@ -840,11 +856,18 @@ class BaixarService : Service() {
             }
             val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv)
                 ?: throw Aviso("Não consegui gravar o vídeo na galeria.")
-            val out = contentResolver.openOutputStream(uri) ?: throw Aviso("Não consegui gravar o vídeo na galeria.")
-            out.use { o -> arq.inputStream().use { it.copyTo(o) } }
-            cv.clear()
-            cv.put(MediaStore.Video.Media.IS_PENDING, 0)
-            contentResolver.update(uri, cv, null, null)
+            try {
+                val out = contentResolver.openOutputStream(uri) ?: throw Aviso("Não consegui gravar o vídeo na galeria.")
+                out.use { o -> arq.inputStream().use { it.copyTo(o) } }
+                cv.clear()
+                cv.put(MediaStore.Video.Media.IS_PENDING, 0)
+                contentResolver.update(uri, cv, null, null)
+            } catch (e: Exception) {
+                // não deixa um arquivo pela metade (e invisível) ocupando espaço
+                runCatching { contentResolver.delete(uri, null, null) }
+                if (e is java.io.IOException && (e.message ?: "").contains("ENOSPC", true)) throw Aviso("Sem espaço no celular para salvar o vídeo.")
+                throw e
+            }
             return uri to tamanho
         }
         val dir = File(getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Meu Player").apply { mkdirs() }
@@ -865,11 +888,18 @@ class BaixarService : Service() {
             }
             val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
                 ?: throw Aviso("Não consegui gravar o vídeo no celular.")
-            val out = contentResolver.openOutputStream(uri) ?: throw Aviso("Não consegui gravar o vídeo no celular.")
-            out.use { o -> arq.inputStream().use { it.copyTo(o) } }
-            cv.clear()
-            cv.put(MediaStore.Downloads.IS_PENDING, 0)
-            contentResolver.update(uri, cv, null, null)
+            try {
+                val out = contentResolver.openOutputStream(uri) ?: throw Aviso("Não consegui gravar o vídeo no celular.")
+                out.use { o -> arq.inputStream().use { it.copyTo(o) } }
+                cv.clear()
+                cv.put(MediaStore.Downloads.IS_PENDING, 0)
+                contentResolver.update(uri, cv, null, null)
+            } catch (e: Exception) {
+                // não deixa um arquivo pela metade (e invisível) ocupando espaço
+                runCatching { contentResolver.delete(uri, null, null) }
+                if (e is java.io.IOException && (e.message ?: "").contains("ENOSPC", true)) throw Aviso("Sem espaço no celular para salvar o vídeo.")
+                throw e
+            }
             return uri to tamanho
         }
         val dir = File(getExternalFilesDir(Environment.DIRECTORY_MOVIES), "Meu Player").apply { mkdirs() }

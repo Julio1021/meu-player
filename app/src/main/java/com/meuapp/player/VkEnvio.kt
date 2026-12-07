@@ -85,7 +85,7 @@ object VkEnvio {
         prefs(ctx).getString(chave, null)?.let { return it to nome }
         // já existe uma lista com esse nome na conta? usa ela
         runCatching {
-            val dono = Vk.usuario(ctx)!!
+            val dono = Vk.usuario(ctx) ?: throw java.io.IOException("Entre no VK Vídeo pela aba Site.")
             var off = 0
             while (off < 1000) {
                 val r = Vk.chamar(ctx, "video.getAlbums", mapOf("owner_id" to dono, "count" to "100", "offset" to "$off", "need_system" to "0"))

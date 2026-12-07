@@ -79,10 +79,12 @@ class PlaylistsActivity : AppCompatActivity() {
         Thread {
             val doCache = runCatching { CursoApi.indice(this, slug, atualizar = false) }.getOrNull()
             // com o índice salvo, a lista aparece na hora; a atualização roda por trás, sem travar a tela
-            runOnUiThread { if (doCache != null) indice = doCache; carregando = doCache == null; montar() }
+            runOnUiThread { if (isDestroyed) return@runOnUiThread; if (doCache != null) indice = doCache; carregando = doCache == null; montar() }
             if (atualizar || doCache == null) {
                 val r = runCatching { CursoApi.indice(this, slug, atualizar = true) }
+                r.exceptionOrNull()?.takeIf { it !is SemLogin }?.let { Registro.erro(applicationContext, "Playlists", "não atualizou o curso $slug", it) }
                 runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
                     carregando = false
                     r.onSuccess { indice = it; erro = null; semLogin = false }
                     r.onFailure { e -> semLogin = e is SemLogin; erro = e.message ?: "Não consegui atualizar o curso." }
@@ -1181,9 +1183,9 @@ class PlaylistsActivity : AppCompatActivity() {
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("O app fechou sozinho da última vez")
             .setMessage("Copie os detalhes e me envie para eu corrigir.\n\n" + txt.lineSequence().take(4).joinToString("\n"))
-            .setPositiveButton("Copiar detalhes") { _, _ ->
+            .setPositiveButton("Copiar relatório") { _, _ ->
                 getSystemService(android.content.ClipboardManager::class.java)
-                    .setPrimaryClip(android.content.ClipData.newPlainText("Erro", txt))
+                    .setPrimaryClip(android.content.ClipData.newPlainText("Erro", Registro.semSegredos(txt) + "\n\n" + Registro.relatorio(this)))
                 Ui.aviso(this, "Detalhes copiados")
             }
             .setNegativeButton("Fechar", null)

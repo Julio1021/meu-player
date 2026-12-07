@@ -157,6 +157,50 @@ class AjustesActivity : AppCompatActivity() {
         }.start()
     }
 
+    /** O relatório único (Registro): ver, copiar, compartilhar ou limpar. */
+    private fun mostrarRelatorio() {
+        val espera = MaterialAlertDialogBuilder(this).setMessage("Montando o relatório…").setCancelable(false).show()
+        Thread {
+            val txt = runCatching { Registro.relatorio(applicationContext) }.getOrElse { "Não consegui montar o relatório: ${it.message}" }
+            runOnUiThread {
+                espera.dismiss()
+                if (isDestroyed) return@runOnUiThread
+                val corpo = TextView(this).apply {
+                    text = txt
+                    setTextIsSelectable(true)
+                    textSize = 11.5f
+                    typeface = android.graphics.Typeface.MONOSPACE
+                    setTextColor(cor(R.color.mp_texto))
+                    setPadding(dp(22), dp(8), dp(22), dp(8))
+                }
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Relatório do app")
+                    .setView(ScrollView(this).apply { addView(corpo) })
+                    .setPositiveButton("Copiar") { _, _ ->
+                        getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Relatório do Meu Player", txt))
+                        Ui.aviso(this, "Relatório copiado")
+                    }
+                    .setNeutralButton("Compartilhar") { _, _ ->
+                        runCatching {
+                            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(Intent.EXTRA_SUBJECT, "Relatório do Meu Player ${versaoApp(this)}")
+                                .putExtra(Intent.EXTRA_TEXT, txt), "Enviar o relatório"))
+                        }
+                    }
+                    .setNegativeButton("Limpar") { _, _ ->
+                        MaterialAlertDialogBuilder(this)
+                            .setTitle("Limpar os registros?")
+                            .setMessage("Apaga o registro de erros, as falhas do player e o diagnóstico do YouTube. Os downloads não são afetados.")
+                            .setPositiveButton("Limpar") { _, _ -> Registro.limpar(this); Ui.aviso(this, "Registros limpos"); montar() }
+                            .setNegativeButton("Cancelar", null)
+                            .show()
+                    }
+                    .show()
+            }
+        }.start()
+    }
+
     private fun mostrarErros() {
         val txt = ErrosPlayer.texto(this)
         MaterialAlertDialogBuilder(this)
@@ -314,9 +358,9 @@ class AjustesActivity : AppCompatActivity() {
         val sobre = secao("Sobre")
         linha(sobre, null, "Meu Player", "Versão ${versaoApp(this)}")
         divisor(sobre)
-        val nErros = ErrosPlayer.quantos(this)
+        val nErros = Registro.errosRecentes(this)
         linha(sobre, R.drawable.ms_video, "Diagnóstico",
-            (if (nErros == 0) "Nenhuma falha do player" else "$nErros falha${if (nErros == 1) "" else "s"} do player") + "  ·  testes e relatórios") {
+            (if (nErros == 0) "Nenhum erro nas últimas 24 h" else "$nErros erro${if (nErros == 1) "" else "s"} nas últimas 24 h") + "  ·  relatório e testes") {
             diagnostico()
         }
         divisor(sobre)
@@ -335,6 +379,9 @@ class AjustesActivity : AppCompatActivity() {
         fun abrir(acao: String) {
             folha.dismiss()
             startActivity(Intent(this, MainActivity::class.java).putExtra("acao", acao).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }
+        linha(c, R.drawable.ms_copiar, "Relatório completo", "Tudo num texto só, sem senhas: copie e me envie quando algo der errado") {
+            folha.dismiss(); mostrarRelatorio()
         }
         val nErros = ErrosPlayer.quantos(this)
         linha(c, R.drawable.ms_play, "Falhas do player", if (nErros == 0) "Nenhuma registrada"

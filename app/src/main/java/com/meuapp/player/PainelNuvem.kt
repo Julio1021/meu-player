@@ -175,7 +175,7 @@ object PainelNuvem {
         Ui.aviso(a, "Lendo suas listas do VK…")
         Thread {
             val r = runCatching {
-                val dono = Vk.usuario(a)!!
+                val dono = Vk.usuario(a) ?: throw java.io.IOException("entre no VK Vídeo pela aba Site")
                 val todas = ArrayList<Pair<String, String>>()
                 var off = 0
                 while (off < 1000) {

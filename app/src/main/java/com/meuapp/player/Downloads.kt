@@ -93,7 +93,11 @@ object Downloads {
                     )
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            // arquivo estragado: guarda uma cópia antes que a próxima gravação o substitua (nada se perde de vez)
+            runCatching { arquivo(ctx).copyTo(File(ctx.filesDir, "downloads.json.estragado"), overwrite = true) }
+            Registro.erro(ctx, "Downloads", "a lista de downloads não pôde ser lida; cópia guardada", e)
+        }
         cache = lista
         return lista
     }
@@ -117,8 +121,11 @@ object Downloads {
         }
         val f = arquivo(ctx)
         val tmp = File(f.path + ".tmp")
-        tmp.writeText(arr.toString())
-        tmp.renameTo(f)
+        // sem espaço ou erro de disco: a lista continua certa na memória e é gravada na próxima mudança
+        runCatching {
+            tmp.writeText(arr.toString())
+            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        }.onFailure { Registro.erro(ctx, "Downloads", "não consegui gravar a lista de downloads", it) }
     }
 
     /** Cópia da lista, mais recentes primeiro. */

@@ -37,6 +37,9 @@ object ErrosPlayer {
             val nova = JSONArray().put(o)
             for (i in 0 until minOf(a.length(), 19)) nova.put(a.get(i))
             prefs(ctx).edit().putString("lista", nova.toString()).apply()
+            Registro.erro(ctx, "Player", "${e.errorCodeName} em \"${o.optString("video").take(60)}\" (${o.optString("site")})" +
+                (if (segundoPlano) " em 2º plano" else "") + if (retoma) " · retomando (tentativa $tentativa)" else " · parou",
+                e.cause)
         }
     }
 

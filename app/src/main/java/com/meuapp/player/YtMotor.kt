@@ -230,6 +230,16 @@ setInterval(aplicar,2000);
             settings.mediaPlaybackRequiresUserGesture = false
             addJavascriptInterface(Ponte(), "Android")
             webViewClient = object : WebViewClient() {
+                // O Android encerrou o motor das páginas (falta de memória, quase sempre em 2º plano).
+                // Sem isto o app inteiro fecharia: recria a página e continua de onde parou.
+                override fun onRenderProcessGone(v: WebView, d: android.webkit.RenderProcessGoneDetail?): Boolean {
+                    val falha = d?.didCrash() == true
+                    app?.let { Registro.erro(it, "YouTube", "O Android encerrou o motor da página (" +
+                        (if (falha) "falha interna" else "falta de memória") + "); recriando o player") }
+                    handler.post { renascer(v) }
+                    return true
+                }
+
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                     val u = r.url.toString()
                     if (u.startsWith(BASE)) return false
@@ -255,6 +265,34 @@ setInterval(aplicar,2000);
         // botões da notificação (segundo plano / tela de bloqueio)
         YtFundoService.comando = { a -> handler.post { comando(a) } }
         return w
+    }
+
+    /** Pausar quando o vídeo voltar a tocar depois de [renascer] (estava pausado antes). */
+    private var pausarAoVoltar = false
+
+    /** Troca a página que morreu por uma nova, no mesmo lugar, retomando o vídeo atual. */
+    private fun renascer(morta: WebView) {
+        val pai = morta.parent as? ViewGroup
+        val pos = pai?.indexOfChild(morta) ?: -1
+        val lp = morta.layoutParams
+        val alfa = morta.alpha
+        pai?.removeView(morta)
+        runCatching { morta.destroy() }
+        if (web !== morta) return                 // já era uma página antiga
+        val ctx = app ?: return
+        guardar()
+        pausarAoVoltar = !tocando
+        web = null
+        pronto = false
+        if (playlist == null) return              // nada tocando: a próxima abertura cria outra
+        val dono = (pai?.context as? android.app.Activity)?.takeIf { viva(it) } ?: hospede?.get()?.takeIf { viva(it) }
+        val nova = criar(dono ?: ctx)
+        if (pai != null) {
+            nova.alpha = alfa
+            if (alfa == 0f) { nova.isFocusable = false; nova.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
+            pai.addView(nova, pos.coerceIn(0, pai.childCount), lp)
+        }
+        tela?.aviso("O Android reiniciou o player; continuando de onde parou")
     }
 
     private fun html() = """
@@ -347,6 +385,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
             if (i >= 0) { playlist = p; indice = i; return true }
         }
         guardar()
+        pausarAoVoltar = false
         playlist = p
         val alvo = videoId?.let { id -> p.videos.firstOrNull { it.id == id } } ?: YtPlayerActivity.inicio(ctx, p)
         indice = p.videos.indexOf(alvo).coerceAtLeast(0)
@@ -357,6 +396,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
     fun irPara(i: Int) {
         val p = playlist ?: return
         if (i !in p.videos.indices) return
+        pausarAoVoltar = false
         if (i == indice) { js("retomar()"); return }
         guardar()
         indice = i
@@ -386,7 +426,8 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
 
     private fun aoMudarEstado(s: Int) {
         when (s) {
-            1 -> { estadoAtual = s; tocando = true; js("taxa($velocidade)"); aplicarQualidade(forcar = true); erroCodigo = null; tela?.erro(null) }
+            1 -> if (pausarAoVoltar) { pausarAoVoltar = false; js("pausar()") } else {
+                estadoAtual = s; tocando = true; js("taxa($velocidade)"); aplicarQualidade(forcar = true); erroCodigo = null; tela?.erro(null) }
             2 -> { estadoAtual = s; tocando = false; guardar() }
             0 -> { estadoAtual = s; tocando = false; aoTerminar() }
             // carregando (3) ou na fila (5): não muda [tocando] — o vídeo não foi pausado
@@ -461,6 +502,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
     }
 
     private fun aoErro(codigo: Int) {
+        app?.let { Registro.erro(it, "YouTube", "erro $codigo do player em \"${atual?.titulo?.take(60) ?: "?"}\"") }
         guardar()
         erroCodigo = codigo
         tela?.erro(codigo)
@@ -527,7 +569,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
 
     private fun comando(a: String) {
         when (a) {
-            YtFundoService.TOCAR -> js("retomar()")
+            YtFundoService.TOCAR -> { pausarAoVoltar = false; js("retomar()") }
             YtFundoService.PAUSAR -> { js("pausar()"); guardar() }
             YtFundoService.PROXIMO -> proximo(manual = true)
             YtFundoService.ANTERIOR -> anterior()
@@ -558,5 +600,6 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         qAplicada = null; qualidadeAtual = null
         timerFim = 0; timerFimDoVideo = false
         erroCodigo = null
+        pausarAoVoltar = false
     }
 }

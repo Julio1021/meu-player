@@ -96,6 +96,7 @@ class OfflinePlayerActivity : AppCompatActivity() {
                         pl.prepare()
                         pl.playWhenReady = true
                     }.onFailure { e ->
+                        Registro.erro(applicationContext, if (doVk) "VK" else "pCloud", "não abriu \"${item.titulo.take(60)}\" para tocar", e)
                         val msg = when {
                             !doVk -> e.message ?: "Não consegui abrir do pCloud"
                             (e.message ?: "").contains("arquivo") -> "O VK ainda está processando este vídeo. Tente daqui a alguns minutos."
@@ -117,7 +118,18 @@ class OfflinePlayerActivity : AppCompatActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                Toast.makeText(this@OfflinePlayerActivity,
+                val ctx = applicationContext
+                Registro.erro(ctx, "Offline", "${error.errorCodeName} em \"${item.titulo.take(60)}\"", error.cause)
+                // o arquivo sumiu do celular (apagado pela galeria, por exemplo): corrige a lista
+                val sumiu = uri != null && runCatching { contentResolver.openInputStream(Uri.parse(uri))?.close() ?: throw java.io.IOException() }.isFailure
+                if (sumiu) {
+                    Downloads.alterar(ctx, item.id) { it.uri = null }
+                    val naNuvem = item.nuvem == "ok" || item.vk == "ok"
+                    Toast.makeText(this@OfflinePlayerActivity,
+                        if (naNuvem) "O arquivo foi apagado do celular. Abra de novo para tocar da nuvem."
+                        else "O arquivo foi apagado do celular.", Toast.LENGTH_LONG).show()
+                    finish()
+                } else Toast.makeText(this@OfflinePlayerActivity,
                     "Não foi possível tocar este arquivo (${error.errorCodeName})", Toast.LENGTH_LONG).show()
             }
         })

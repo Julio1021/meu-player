@@ -73,14 +73,14 @@ class CapituloActivity : AppCompatActivity() {
             try {
                 val ind = CursoApi.indice(this, slug, atualizar = false)
                 val c = ind.capitulos.firstOrNull { it.chapterId == capId } ?: throw IllegalStateException("Capítulo não encontrado.")
-                runOnUiThread { cap = c; montar() }
+                runOnUiThread { if (!isDestroyed) { cap = c; montar() } }
                 val s = CursoApi.secoes(this, slug, c, atualizar) { feitos, total ->
                     runOnUiThread {
                         progressoTxt?.text = "Carregando as seções… $feitos de $total"
                         progressoBarra?.apply { isIndeterminate = false; max = total; progress = feitos }
                     }
                 }
-                runOnUiThread { secoes = s; montar() }
+                runOnUiThread { if (!isDestroyed) { secoes = s; montar() } }
                 // durações que faltam (Concursos): descobertas por trás, depois que a lista já apareceu
                 CursoApi.completarDuracoesDoCapitulo(this, slug, s)?.let { novas ->
                     CursoApi.salvarResumo(this, slug, c.chapterId, novas)
@@ -88,7 +88,9 @@ class CapituloActivity : AppCompatActivity() {
                 }
                 CursoApi.baixarLegendas(this, s.flatMap { it.videos })
             } catch (e: Exception) {
+                if (e !is SemLogin) Registro.erro(applicationContext, "Capítulo", "não carregou o capítulo", e)
                 runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
                     erro = if (e is SemLogin) "Entre no site para carregar os vídeos (abra a aba Site e espere carregar)."
                         else e.message ?: "Não consegui carregar o capítulo."
                     montar()

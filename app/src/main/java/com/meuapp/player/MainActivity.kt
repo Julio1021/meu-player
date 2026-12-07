@@ -1409,6 +1409,8 @@ class MainActivity : AppCompatActivity() {
 
             // O Android encerrou o motor da página (falta de memória): recria a tela em vez de fechar o app.
             override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                Registro.erro(applicationContext, "Site", "O Android encerrou o motor da página (" +
+                    (if (detail?.didCrash() == true) "falha interna" else "falta de memória") + "); tela recriada")
                 runCatching { getSharedPreferences("ui", MODE_PRIVATE).edit().putInt("motorReiniciado",
                     getSharedPreferences("ui", MODE_PRIVATE).getInt("motorReiniciado", 0) + 1).apply() }
                 recreate()

@@ -326,7 +326,10 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
 </body></html>
 """.trimIndent()
 
-    fun js(c: String) { web?.evaluateJavascript(c, null) }
+    fun js(c: String) {
+        if (c.startsWith("pausar")) pausaPedidaEm = System.currentTimeMillis()
+        web?.evaluateJavascript(c, null)
+    }
 
     /** Chamadas do player (vêm de outra thread: tudo é repassado para a principal). */
     private class Ponte {
@@ -424,7 +427,51 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         notificar()
     }
 
+    // ------------------------------------------------------------ manter tocando com a tela apagada
+
+    /**
+     * Com a tela apagada, o Android põe o processador e o Wi-Fi para dormir; a página do
+     * YouTube (ao contrário do player do app) não pede para ficar acordada e o vídeo
+     * para quando o que já estava carregado acaba. Enquanto o vídeo toca, o app segura
+     * o processador e o Wi-Fi acordados (o mesmo que o player das playlists faz).
+     */
+    private var travaCpu: android.os.PowerManager.WakeLock? = null
+    private var travaWifi: android.net.wifi.WifiManager.WifiLock? = null
+
+    @Suppress("DEPRECATION")
+    private fun manterAcordado(sim: Boolean) {
+        val ctx = app ?: return
+        runCatching {
+            if (sim) {
+                val cpu = travaCpu ?: (ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+                    .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "MeuPlayer:youtube").apply { setReferenceCounted(false) }
+                    .also { travaCpu = it }
+                cpu.acquire(4 * 60 * 60_000L)       // renovado a cada play; solta sozinho se algo der errado
+                val wifi = travaWifi ?: (ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager)
+                    ?.createWifiLock(if (android.os.Build.VERSION.SDK_INT >= 29) android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                        else android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "MeuPlayer:youtube")
+                    ?.apply { setReferenceCounted(false) }?.also { travaWifi = it }
+                if (wifi?.isHeld == false) wifi.acquire()
+            } else {
+                travaCpu?.takeIf { it.isHeld }?.release()
+                travaWifi?.takeIf { it.isHeld }?.release()
+            }
+        }.onFailure { Registro.erro(ctx, "YouTube", "não consegui manter o celular acordado", it) }
+    }
+
+    /** Última pausa pedida pelo app (botão, notificação, fone, timer): o resto é pausa "sozinha". */
+    private var pausaPedidaEm = 0L
+
     private fun aoMudarEstado(s: Int) {
+        when (s) {
+            1, 3 -> manterAcordado(true)
+            else -> manterAcordado(false)
+        }
+        if (s == 2 && tocando && System.currentTimeMillis() - pausaPedidaEm > 4000 && (tela == null || !telaLigada())) app?.let {
+            // ajuda a achar a causa se voltar a acontecer
+            Registro.info(it, "YouTube", "o vídeo pausou sem pedido (tela ${if (telaLigada()) "acesa" else "apagada"}, " +
+                "rede ${if (Qualidade.redeMedida(it)) "dados" else "Wi-Fi"}, em ${posAtual.toInt()} s de \"${atual?.titulo?.take(40) ?: "?"}\")")
+        }
         when (s) {
             1 -> if (pausarAoVoltar) { pausarAoVoltar = false; js("pausar()") } else {
                 estadoAtual = s; tocando = true; js("taxa($velocidade)"); aplicarQualidade(forcar = true); erroCodigo = null; tela?.erro(null) }
@@ -436,6 +483,10 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         notificar()
         tela?.atualizar()
     }
+
+    private fun telaLigada() = runCatching {
+        (app?.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive != false
+    }.getOrDefault(true)
 
     private fun aoTempo(pos: Double, dur: Double) {
         if (pos <= 0 && dur <= 0) return
@@ -542,6 +593,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
             if (timerFim > 0) {
                 if (System.currentTimeMillis() >= timerFim) {
                     timerFim = 0
+                    pausaPedidaEm = System.currentTimeMillis()
                     js("pausar()")
                     tela?.aviso("Timer: vídeo pausado")
                 }
@@ -570,10 +622,10 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
     private fun comando(a: String) {
         when (a) {
             YtFundoService.TOCAR -> { pausarAoVoltar = false; js("retomar()") }
-            YtFundoService.PAUSAR -> { js("pausar()"); guardar() }
+            YtFundoService.PAUSAR -> { pausaPedidaEm = System.currentTimeMillis(); js("pausar()"); guardar() }
             YtFundoService.PROXIMO -> proximo(manual = true)
             YtFundoService.ANTERIOR -> anterior()
-            YtFundoService.FECHAR -> if (tela != null) { js("pausar()"); guardar() } else encerrar()
+            YtFundoService.FECHAR -> { pausaPedidaEm = System.currentTimeMillis(); if (tela != null) { js("pausar()"); guardar() } else encerrar() }
             else -> if (a.startsWith(YtFundoService.IR_PARA)) a.removePrefix(YtFundoService.IR_PARA).toLongOrNull()?.let { s ->
                 js(if (tocando) "irPara($s)" else "posicionar($s)")
                 posAtual = s.toDouble()
@@ -584,6 +636,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
     /** Fecha tudo: guarda a posição, para o vídeo, tira a notificação e libera a página. */
     fun encerrar() {
         guardar()
+        manterAcordado(false)
         handler.removeCallbacks(relogio)
         app?.let { YtFundoService.parar(it) }
         YtFundoService.comando = null

@@ -20,7 +20,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import java.io.File
 
-/** Ajustes: pCloud, aparência, ferramentas, armazenamento e versão. */
+/** Ajustes: nuvem, reprodução, downloads, site, aparência e sobre (diagnóstico numa folha). */
 class AjustesActivity : AppCompatActivity() {
 
     private lateinit var barra: BarraNavegacao
@@ -83,7 +83,8 @@ class AjustesActivity : AppCompatActivity() {
     private fun divisor(c: LinearLayout) = c.addView(View(this).apply { setBackgroundColor(cor(R.color.mp_linha)) },
         LinearLayout.LayoutParams(-1, 1).apply { setMargins(dp(16), 0, dp(16), 0) })
 
-    private fun linha(c: LinearLayout, icone: Int?, titulo: String, sub: String?, direita: View? = null, aoTocar: (() -> Unit)? = null) {
+    private fun linha(c: LinearLayout, icone: Int?, titulo: String, sub: String?, direita: View? = null,
+                      tingir: Boolean = true, aoTocar: (() -> Unit)? = null) {
         val l = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -96,9 +97,11 @@ class AjustesActivity : AppCompatActivity() {
         }
         if (icone != null) l.addView(ImageView(this).apply {
             setImageResource(icone)
-            imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_icone))
-            background = Ui.fundo(cor(R.color.mp_icone_fundo), dp(12).toFloat())
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            if (tingir) {
+                imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_icone))
+                background = Ui.fundo(cor(R.color.mp_icone_fundo), dp(12).toFloat())
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+            } else setPadding(dp(3), dp(3), dp(3), dp(3))
         }, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(14) })
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         t.addView(Ui.texto(this, titulo, 15.5f, R.color.mp_texto, true))
@@ -127,53 +130,6 @@ class AjustesActivity : AppCompatActivity() {
             }
             .setNegativeButton("Fechar", null)
             .show()
-    }
-
-    private fun escolherDestinoVk() {
-        val opcoes = arrayOf("Uma lista por capítulo (\"Curso · Capítulo\")", "Uma lista por curso", "Uma lista que eu escolher…")
-        val chaves = arrayOf(VkEnvio.POR_CAPITULO, VkEnvio.POR_CURSO, VkEnvio.FIXA)
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Enviar para qual lista do VK")
-            .setSingleChoiceItems(opcoes, chaves.indexOf(VkEnvio.destino(this))) { d, i ->
-                d.dismiss()
-                if (chaves[i] == VkEnvio.FIXA) escolherListaVk() else { VkEnvio.definirDestino(this, chaves[i]); montar() }
-            }
-            .setNegativeButton("Fechar", null)
-            .show()
-    }
-
-    /** Lê as listas da conta e deixa escolher uma (as novas aulas vão sempre para ela). */
-    private fun escolherListaVk() {
-        Ui.aviso(this, "Lendo suas listas do VK…")
-        Thread {
-            val r = runCatching {
-                val dono = Vk.usuario(this)!!
-                val todas = ArrayList<Pair<String, String>>()
-                var off = 0
-                while (off < 1000) {
-                    val resp = Vk.chamar(this, "video.getAlbums", mapOf("owner_id" to dono, "count" to "100", "offset" to "$off", "need_system" to "0"))
-                        .optJSONObject("response") ?: break
-                    val its = resp.optJSONArray("items") ?: break
-                    for (i in 0 until its.length()) its.optJSONObject(i)?.let { a -> todas += a.optLong("id").toString() to a.optString("title") }
-                    off += its.length()
-                    if (its.length() == 0 || off >= resp.optInt("count")) break
-                }
-                todas
-            }
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                r.onSuccess { todas ->
-                    if (todas.isEmpty()) { Ui.aviso(this, "Nenhuma lista encontrada"); return@onSuccess }
-                    MaterialAlertDialogBuilder(this)
-                        .setTitle("Escolha a lista")
-                        .setItems(todas.map { it.second }.toTypedArray()) { _, i ->
-                            VkEnvio.definirDestino(this, VkEnvio.FIXA, todas[i]); montar()
-                        }
-                        .setNegativeButton("Cancelar", null)
-                        .show()
-                }.onFailure { Ui.aviso(this, "Não consegui ler as listas: ${it.message}") }
-            }
-        }.start()
     }
 
     private fun testarEnvioVk() {
@@ -266,52 +222,80 @@ class AjustesActivity : AppCompatActivity() {
         corpo.removeAllViews()
         corpo.addView(Ui.texto(this, "Ajustes", 28f, R.color.mp_texto, true).apply { setPadding(dp(4), 0, 0, dp(2)) })
 
-        // pCloud
-        val nuvem = secao("pCloud")
-        val conectado = Pcloud.conectado(this)
-        val botao = MaterialButton(this, null, if (conectado) com.google.android.material.R.attr.materialButtonOutlinedStyle
-            else com.google.android.material.R.attr.materialButtonStyle).apply {
-            text = if (conectado) "Desconectar" else "Conectar"
-            isAllCaps = false
-            setOnClickListener {
-                if (conectado) MaterialAlertDialogBuilder(this@AjustesActivity)
-                    .setTitle("Desconectar o pCloud?")
-                    .setMessage("Os vídeos que já estão no pCloud continuam lá.")
-                    .setPositiveButton("Desconectar") { _, _ -> Pcloud.desconectar(this@AjustesActivity); montar() }
-                    .setNegativeButton("Cancelar", null)
-                    .show()
-                else loginPcloud.launch(Intent(this@AjustesActivity, PcloudLoginActivity::class.java))
+        // Nuvem: um toque abre tudo do serviço (conta, envio automático, lista, liberar espaço)
+        val nuvem = secao("Nuvem")
+        linha(nuvem, R.drawable.ms_nuvem, "pCloud", PainelNuvem.resumoPcloud(this)) {
+            PainelNuvem.pcloud(this, { loginPcloud.launch(Intent(this, PcloudLoginActivity::class.java)) }) { montar() }
+        }
+        divisor(nuvem)
+        linha(nuvem, R.drawable.logo_vk, "VK Vídeo", PainelNuvem.resumoVk(this), tingir = false) {
+            PainelNuvem.vk(this) { montar() }
+        }
+
+        // Reprodução
+        val rep = secao("Reprodução")
+        val modo = Qualidade.modo(this)
+        linha(rep, R.drawable.ms_qualidade, "Qualidade ao assistir",
+            if (modo == Qualidade.AUTO) "Automática  ·  máxima no Wi-Fi, ${Qualidade.nome(Qualidade.nosDados(this)).lowercase()} nos dados"
+            else Qualidade.descricoes(this)[Qualidade.modos.indexOf(modo)].substringBefore(" (")) { escolherQualidade() }
+        if (modo == Qualidade.AUTO) {
+            divisor(rep)
+            linha(rep, null, "Nos dados móveis", Qualidade.nome(Qualidade.nosDados(this)) +
+                if (Qualidade.nosDados(this) == Qualidade.MIN) "  ·  144p" else "  ·  até 480p") {
+                Qualidade.escolherNosDados(this) { PlaylistService.instancia?.aplicarQualidade(); montar() }
             }
         }
-        linha(nuvem, R.drawable.ms_nuvem, if (conectado) "Conectado" else "Não conectado",
-            if (conectado) (Pcloud.email(this) ?: "Conta do pCloud") else "Salve as aulas baixadas na pasta ${Pcloud.PASTA}", botao)
-        divisor(nuvem)
-        linha(nuvem, null, "Enviar automaticamente", "Toda aula baixada vai para o pCloud",
-            interruptor(Pcloud.auto(this), conectado) { Pcloud.definir(this, it, Pcloud.apagar(this)) })
-        divisor(nuvem)
-        linha(nuvem, null, "Liberar espaço depois de enviar", "Apaga do celular; a aula toca direto do pCloud",
-            interruptor(Pcloud.apagar(this), conectado) { Pcloud.definir(this, Pcloud.auto(this), it) })
+        divisor(rep)
+        linha(rep, R.drawable.ms_avancar, "Pré-carregar à frente",
+            "${Precarga.minutos(Precarga.wifi(this))} min no Wi-Fi  ·  ${Precarga.minutos(Precarga.dados(this))} min nos dados") {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Pré-carregar à frente")
+                .setItems(arrayOf("No Wi-Fi  ·  ${Precarga.nome(Precarga.wifi(this))}",
+                    "Nos dados móveis  ·  ${Precarga.nome(Precarga.dados(this))}")) { _, i -> escolherPrecarga(i == 1) }
+                .setNegativeButton("Fechar", null)
+                .show()
+        }
+        divisor(rep)
+        linha(rep, R.drawable.ms_play, "Botões da notificação", ControlesNotif.nomeConjunto(this) + "  ·  tela de bloqueio") { escolherControles() }
+        divisor(rep)
+        linha(rep, null, "Anterior e próximo", "Sem eles, os botões extras ficam no lugar",
+            interruptor(ControlesNotif.navegacao(this), true) { ControlesNotif.definir(this, nav = it) })
 
-        // VK Vídeo: envio automático dos downloads (como o pCloud)
-        val vkSec = secao("VK Vídeo")
-        val vkOk = VkEnvio.conectado(this)
-        linha(vkSec, R.drawable.ms_nuvem, if (vkOk) "Conectado" else "Não conectado",
-            if (vkOk) "Conta ${Vk.usuario(this)}  ·  pelo login da aba Site" else "Entre no VK Vídeo pela aba Site")
-        divisor(vkSec)
-        linha(vkSec, null, "Enviar downloads ao VK", "Cada aula baixada vai, privada, para uma lista sua — sempre na melhor qualidade",
-            interruptor(VkEnvio.auto(this), vkOk) { VkEnvio.definir(this, auto = it); montar() })
-        divisor(vkSec)
-        linha(vkSec, null, "Para qual lista", when (VkEnvio.destino(this)) {
-            VkEnvio.POR_CURSO -> "Uma lista por curso (criada sozinha)"
-            VkEnvio.FIXA -> "Sempre em \"${VkEnvio.listaFixa(this)?.second ?: "?"}\""
-            else -> "Uma lista por capítulo: \"Curso · Capítulo\" (criada sozinha)"
-        }) { if (vkOk) escolherDestinoVk() else Ui.aviso(this, "Entre no VK Vídeo pela aba Site primeiro") }
-        divisor(vkSec)
-        linha(vkSec, null, "Só no Wi-Fi", "Nos dados móveis, espera o Wi-Fi para enviar",
-            interruptor(VkEnvio.soWifi(this), vkOk) { VkEnvio.definir(this, soWifi = it) })
-        divisor(vkSec)
-        linha(vkSec, null, "Liberar espaço depois de enviar", "Apaga do celular; a aula toca direto do VK",
-            interruptor(VkEnvio.apagar(this), vkOk) { VkEnvio.definir(this, apagar = it) })
+        // Downloads
+        val baixar = secao("Downloads")
+        val nb = Qualidade.paraBaixar(this)
+        val vkForca = VkEnvio.auto(this) && VkEnvio.conectado(this)
+        linha(baixar, R.drawable.ms_baixar, "Qualidade ao baixar", if (vkForca) "Melhor qualidade  ·  sempre, enquanto o envio ao VK estiver ligado"
+            else (if (nb == Qualidade.MAX) "Melhor qualidade" else Qualidade.nome(nb))) {
+            if (vkForca) Ui.aviso(this, "Com o envio ao VK ligado, os downloads de cursos vêm sempre na melhor qualidade")
+            else escolherParaBaixar()
+        }
+        divisor(baixar)
+        val itens = Downloads.lista(this)
+        val noCel = itens.filter { it.status == Downloads.CONCLUIDO && it.uri != null }
+        linha(baixar, R.drawable.ms_biblioteca, "Aulas no celular",
+            "${noCel.size} ${if (noCel.size == 1) "aula" else "aulas"}  ·  ${tamanho(noCel.sumOf { it.tamanho })}") {
+            BarraNavegacao.ir(this, R.id.nav_downloads)
+        }
+        divisor(baixar)
+        val pastaMini = File(filesDir, "miniaturas")
+        val miniBytes = pastaMini.listFiles()?.sumOf { it.length() } ?: 0L
+        linha(baixar, null, "Miniaturas", "${tamanho(miniBytes)}  ·  são refeitas quando preciso",
+            MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+                text = "Limpar"; isAllCaps = false
+                setOnClickListener { pastaMini.deleteRecursively(); montar(); Ui.aviso(this@AjustesActivity, "Miniaturas apagadas") }
+            })
+
+        // Estratégia Concursos
+        val site = secao("Estratégia Concursos")
+        linha(site, R.drawable.ms_check_circulo, "Sincronizar concluídas com o site",
+            "O que você conclui no app marca no site, e vice-versa",
+            interruptor(SyncSite.ativo(this), true) { SyncSite.definir(this, it) })
+        divisor(site)
+        linha(site, R.drawable.ms_baixar, "Baixar vídeos da página aberta", "Capítulo inteiro ou só o que está carregado") {
+            startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "baixar")
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }
 
         // Aparência
         val aparencia = secao("Aparência")
@@ -326,95 +310,43 @@ class AjustesActivity : AppCompatActivity() {
                     FrameLayout.LayoutParams(dp(30), dp(30)))
             }) { escolherIcone() }
 
-        // Qualidade dos vídeos das playlists
-        val video = secao("Qualidade dos vídeos")
-        val modo = Qualidade.modo(this)
-        linha(video, R.drawable.ms_qualidade, "Ao assistir",
-            if (modo == Qualidade.AUTO) "Automática  ·  máxima no Wi-Fi, ${Qualidade.nome(Qualidade.nosDados(this)).lowercase()} nos dados"
-            else Qualidade.descricoes(this)[Qualidade.modos.indexOf(modo)].substringBefore(" (")) { escolherQualidade() }
-        divisor(video)
-        linha(video, null, "Automática nos dados móveis", Qualidade.nome(Qualidade.nosDados(this)) +
-            if (Qualidade.nosDados(this) == Qualidade.MIN) "  ·  144p" else "  ·  até 480p") {
-            Qualidade.escolherNosDados(this) { PlaylistService.instancia?.aplicarQualidade(); montar() }
-        }
-        divisor(video)
-        linha(video, R.drawable.ms_avancar, "Pré-carregar no Wi-Fi", Precarga.nome(Precarga.wifi(this)) + " à frente") { escolherPrecarga(false) }
-        divisor(video)
-        linha(video, null, "Pré-carregar nos dados móveis", Precarga.nome(Precarga.dados(this)) + " à frente") { escolherPrecarga(true) }
-        divisor(video)
-        val nb = Qualidade.paraBaixar(this)
-        val vkForca = VkEnvio.auto(this) && VkEnvio.conectado(this)
-        linha(video, R.drawable.ms_baixar, "Ao baixar", if (vkForca) "Melhor qualidade  ·  sempre, enquanto o envio ao VK estiver ligado"
-            else (if (nb == Qualidade.MAX) "Melhor qualidade" else Qualidade.nome(nb)) + "  ·  usada no botão Baixar do player") {
-            if (vkForca) Ui.aviso(this, "Com o envio ao VK ligado, os downloads de cursos vêm sempre na melhor qualidade")
-            else escolherParaBaixar()
-        }
-
-        // Ferramentas
-        // Notificação e tela de bloqueio
-        val notif = secao("Notificação e tela de bloqueio")
-        linha(notif, R.drawable.ms_play, "Botões extras", ControlesNotif.nomeConjunto(this)) { escolherControles() }
-        divisor(notif)
-        linha(notif, null, "Anterior e próximo", "Sem eles, os botões extras ficam no lugar",
-            interruptor(ControlesNotif.navegacao(this), true) { ControlesNotif.definir(this, nav = it) })
-
-        val ferr = secao("Ferramentas")
-        linha(ferr, R.drawable.ms_check_circulo, "Sincronizar concluídas com o site",
-            "Estratégia Concursos: o que você conclui no app marca no site, e vice-versa",
-            interruptor(SyncSite.ativo(this), true) { SyncSite.definir(this, it) })
-        divisor(ferr)
-        linha(ferr, R.drawable.ms_baixar, "Baixar vídeos da página aberta", "Capítulo inteiro ou só o que está carregado") {
-            startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "baixar")
-                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-        }
-        divisor(ferr)
-        val nErros = ErrosPlayer.quantos(this)
-        linha(ferr, R.drawable.ms_play, "Falhas do player", if (nErros == 0) "Nenhuma registrada"
-            else "$nErros registrada${if (nErros == 1) "" else "s"}  ·  toque para ver e copiar") { mostrarErros() }
-        divisor(ferr)
-        linha(ferr, R.drawable.ms_nuvem, "Testar envio ao VK", "Confere se dá para mandar os downloads ao VK (não envia nada)") { testarEnvioVk() }
-        divisor(ferr)
-        linha(ferr, R.drawable.ms_aulas, "Investigar o curso", "Relatório do índice do curso (para as playlists)") {
-            startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "investigar_curso")
-                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-        }
-        divisor(ferr)
-        linha(ferr, R.drawable.ms_video, "Investigar o vídeo da página aberta", "Relatório técnico (para diagnosticar problemas)") {
-            startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "investigar")
-                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-        }
-        divisor(ferr)
-        linha(ferr, R.drawable.ms_check_circulo, "Investigar \"aula concluída\"", "Para sincronizar o assistido com o site") {
-            startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "investigar_concluir")
-                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-        }
-
-        // Armazenamento
-        val arm = secao("Armazenamento")
-        val itens = Downloads.lista(this)
-        val noCel = itens.filter { it.status == Downloads.CONCLUIDO && it.uri != null }
-        linha(arm, R.drawable.ms_biblioteca, "Aulas no celular",
-            "${noCel.size} ${if (noCel.size == 1) "aula" else "aulas"} · ${tamanho(noCel.sumOf { it.tamanho })}") {
-            BarraNavegacao.ir(this, R.id.nav_downloads)
-        }
-        divisor(arm)
-        val pastaMini = File(filesDir, "miniaturas")
-        val miniBytes = pastaMini.listFiles()?.sumOf { it.length() } ?: 0L
-        linha(arm, null, "Miniaturas", "${tamanho(miniBytes)} · são refeitas quando preciso",
-            MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
-                text = "Limpar"; isAllCaps = false
-                setOnClickListener { pastaMini.deleteRecursively(); montar(); Ui.aviso(this@AjustesActivity, "Miniaturas apagadas") }
-            })
-
         // Sobre
         val sobre = secao("Sobre")
         linha(sobre, null, "Meu Player", "Versão ${versaoApp(this)}")
         divisor(sobre)
+        val nErros = ErrosPlayer.quantos(this)
+        linha(sobre, R.drawable.ms_video, "Diagnóstico",
+            (if (nErros == 0) "Nenhuma falha do player" else "$nErros falha${if (nErros == 1) "" else "s"} do player") + "  ·  testes e relatórios") {
+            diagnostico()
+        }
+        divisor(sobre)
         linha(sobre, null, "Projeto no GitHub", "github.com/Julio1021/meu-player") {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Julio1021/meu-player"))) }
         }
-        divisor(sobre)
-        linha(sobre, null, "Diagnóstico do 2º plano do YouTube", "Registro do Voltar  ·  toque para ver e copiar") { mostrarLogFundo() }
+    }
+
+    /** Ferramentas de diagnóstico juntas numa folha (usadas só para investigar problemas). */
+    private fun diagnostico() {
+        val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(20)) }
+        c.addView(Ui.texto(this, "Diagnóstico", 18f, R.color.mp_texto, true).apply { setPadding(dp(22), dp(4), dp(22), dp(2)) })
+        c.addView(Ui.texto(this, "Relatórios para investigar problemas. Toque, veja e copie.", 12.5f, R.color.mp_texto2)
+            .apply { setPadding(dp(22), 0, dp(22), dp(6)) })
+        fun abrir(acao: String) {
+            folha.dismiss()
+            startActivity(Intent(this, MainActivity::class.java).putExtra("acao", acao).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }
+        val nErros = ErrosPlayer.quantos(this)
+        linha(c, R.drawable.ms_play, "Falhas do player", if (nErros == 0) "Nenhuma registrada"
+            else "$nErros registrada${if (nErros == 1) "" else "s"}") { folha.dismiss(); mostrarErros() }
+        linha(c, R.drawable.ms_youtube, "2º plano do YouTube", "Registro do Voltar no player do YouTube") { folha.dismiss(); mostrarLogFundo() }
+        linha(c, R.drawable.logo_vk, "Testar envio ao VK", "Confere se dá para mandar ao VK (não envia nada)", tingir = false) { folha.dismiss(); testarEnvioVk() }
+        linha(c, R.drawable.ms_aulas, "Investigar o curso", "Relatório do índice do curso (para as playlists)") { abrir("investigar_curso") }
+        linha(c, R.drawable.ms_video, "Investigar o vídeo da página aberta", "Relatório técnico do player do site") { abrir("investigar") }
+        linha(c, R.drawable.ms_check_circulo, "Investigar \"aula concluída\"", "Para sincronizar o assistido com o site") { abrir("investigar_concluir") }
+        folha.setOnDismissListener { if (!isDestroyed) montar() }
+        folha.setContentView(ScrollView(this).apply { addView(c) })
+        folha.show()
     }
 
     private fun tamanho(b: Long) = HlsCliente.tamanhoTexto(b).ifEmpty { "0 MB" }

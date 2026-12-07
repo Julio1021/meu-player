@@ -1,0 +1,206 @@
+package com.meuapp.player
+
+import android.app.Activity
+import android.content.res.ColorStateList
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
+
+/**
+ * Folhas de ajuste do pCloud e do VK, usadas em Downloads e em Ajustes:
+ * conta, envio automático, para onde vai e liberar espaço — tudo num lugar só.
+ */
+object PainelNuvem {
+
+    private fun dp(a: Activity, v: Int) = Ui.dp(a, v.toFloat())
+
+    /** Folha com cabeçalho (logo/ícone + nome + conta) e linhas; [aoFechar] é chamado ao sair. */
+    private fun folha(a: Activity, icone: Int, tingir: Boolean, nome: String, conta: String,
+                      aoFechar: () -> Unit, montar: (BottomSheetDialog, LinearLayout) -> Unit) {
+        val f = BottomSheetDialog(a)
+        val lista = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(a, 6), 0, dp(a, 22)) }
+        val cab = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(a, 22), dp(a, 6), dp(a, 22), dp(a, 10))
+        }
+        cab.addView(ImageView(a).apply {
+            setImageResource(icone)
+            if (tingir) imageTintList = ColorStateList.valueOf(Ui.cor(a, R.color.mp_destaque))
+        }, LinearLayout.LayoutParams(dp(a, 34), dp(a, 34)))
+        val t = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(a, 14), 0, 0, 0) }
+        t.addView(Ui.texto(a, nome, 19f, R.color.mp_texto, true))
+        t.addView(Ui.texto(a, conta, 13f, R.color.mp_texto2))
+        cab.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+        lista.addView(cab)
+        montar(f, lista)
+        f.setContentView(ScrollView(a).apply { addView(lista) })
+        f.setOnDismissListener { aoFechar() }
+        f.show()
+    }
+
+    private fun linha(a: Activity, c: LinearLayout, titulo: String, sub: String?, direita: View? = null, aoTocar: (() -> Unit)? = null) {
+        val l = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(a, 22), dp(a, 12), dp(a, 18), dp(a, 12))
+            if (aoTocar != null) {
+                isClickable = true
+                background = TypedValue().let { tv -> a.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); a.getDrawable(tv.resourceId) }
+                setOnClickListener { aoTocar() }
+            }
+        }
+        val t = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        t.addView(Ui.texto(a, titulo, 15.5f, R.color.mp_texto, true))
+        if (sub != null) t.addView(Ui.texto(a, sub, 13f, R.color.mp_texto2).apply { setPadding(0, dp(a, 2), 0, 0) })
+        l.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+        if (direita != null) l.addView(direita, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(a, 12) })
+        else if (aoTocar != null) l.addView(ImageView(a).apply {
+            setImageResource(R.drawable.ms_chevron)
+            imageTintList = ColorStateList.valueOf(Ui.cor(a, R.color.mp_texto2))
+        }, LinearLayout.LayoutParams(dp(a, 20), dp(a, 20)).apply { leftMargin = dp(a, 12) })
+        c.addView(l)
+    }
+
+    private fun interruptor(a: Activity, marcado: Boolean, habilitado: Boolean, ao: (Boolean) -> Unit) = MaterialSwitch(a).apply {
+        isChecked = marcado
+        isEnabled = habilitado
+        setOnCheckedChangeListener { _, v -> ao(v) }
+    }
+
+    private fun botao(a: Activity, texto: String, cheio: Boolean, ao: () -> Unit) = MaterialButton(a, null,
+        if (cheio) com.google.android.material.R.attr.materialButtonStyle
+        else com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+        text = texto; isAllCaps = false
+        setOnClickListener { ao() }
+    }
+
+    // ------------------------------------------------------------ resumos (para chips e linhas)
+
+    fun resumoPcloud(a: Activity): String = when {
+        !Pcloud.conectado(a) -> "Não conectado"
+        Pcloud.auto(a) -> "Envio automático" + if (Pcloud.apagar(a)) " · libera espaço" else ""
+        else -> "Conectado · envio manual"
+    }
+
+    fun resumoVk(a: Activity): String = when {
+        !VkEnvio.conectado(a) -> "Não conectado"
+        VkEnvio.auto(a) -> "Envio automático" + (if (VkEnvio.soWifi(a)) " · só Wi-Fi" else "") + if (VkEnvio.apagar(a)) " · libera espaço" else ""
+        else -> "Conectado · envio manual"
+    }
+
+    // ------------------------------------------------------------ pCloud
+
+    fun pcloud(a: Activity, conectar: () -> Unit, aoMudar: () -> Unit) {
+        val ok = Pcloud.conectado(a)
+        folha(a, R.drawable.ms_nuvem, true, "pCloud",
+            if (ok) (Pcloud.email(a) ?: "Conectado") else "Não conectado", aoMudar) { f, c ->
+            if (!ok) {
+                c.addView(Ui.texto(a, "Conecte sua conta para guardar as aulas baixadas na pasta \"${Pcloud.PASTA}\". " +
+                    "O login é no site oficial do pCloud; sua senha não passa pelo app.", 13.5f, R.color.mp_texto2)
+                    .apply { setPadding(dp(a, 22), 0, dp(a, 22), dp(a, 12)) })
+                c.addView(botao(a, "Conectar o pCloud", true) { f.dismiss(); conectar() },
+                    LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(a, 22), 0, dp(a, 22), 0) })
+                return@folha
+            }
+            linha(a, c, "Enviar automaticamente", "Toda aula baixada vai para o pCloud",
+                interruptor(a, Pcloud.auto(a), true) { Pcloud.definir(a, it, Pcloud.apagar(a)) })
+            linha(a, c, "Liberar espaço depois de enviar", "Apaga do celular; a aula toca direto do pCloud",
+                interruptor(a, Pcloud.apagar(a), true) { Pcloud.definir(a, Pcloud.auto(a), it) })
+            linha(a, c, "Desconectar", "Os vídeos que já estão no pCloud continuam lá") {
+                MaterialAlertDialogBuilder(a)
+                    .setTitle("Desconectar o pCloud?")
+                    .setMessage("Os vídeos que já estão no pCloud continuam lá.")
+                    .setPositiveButton("Desconectar") { _, _ -> Pcloud.desconectar(a); f.dismiss() }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ VK
+
+    fun vk(a: Activity, aoMudar: () -> Unit) {
+        val ok = VkEnvio.conectado(a)
+        folha(a, R.drawable.logo_vk, false, "VK Vídeo",
+            if (ok) "Conta ${Vk.usuario(a)}  ·  pelo login da aba Site" else "Não conectado", aoMudar) { f, c ->
+            if (!ok) {
+                c.addView(Ui.texto(a, "Entre no VK Vídeo pela aba Site. Depois, as aulas baixadas podem ir, privadas, " +
+                    "para listas suas no VK.", 13.5f, R.color.mp_texto2)
+                    .apply { setPadding(dp(a, 22), 0, dp(a, 22), dp(a, 12)) })
+                c.addView(botao(a, "Abrir a aba Site", true) { f.dismiss(); BarraNavegacao.ir(a, R.id.nav_aulas) },
+                    LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(a, 22), 0, dp(a, 22), 0) })
+                return@folha
+            }
+            lateinit var destino: android.widget.TextView
+            linha(a, c, "Enviar automaticamente", "Toda aula baixada vai para o VK — sempre na melhor qualidade",
+                interruptor(a, VkEnvio.auto(a), true) { VkEnvio.definir(a, auto = it) })
+            linha(a, c, "Para qual lista", textoDestino(a)) { escolherDestino(a) { destino.text = textoDestino(a) } }
+            destino = ((c.getChildAt(c.childCount - 1) as LinearLayout).getChildAt(0) as LinearLayout).getChildAt(1) as android.widget.TextView
+            linha(a, c, "Só no Wi-Fi", "Nos dados móveis, espera o Wi-Fi para enviar",
+                interruptor(a, VkEnvio.soWifi(a), true) { VkEnvio.definir(a, soWifi = it) })
+            linha(a, c, "Liberar espaço depois de enviar", "Apaga do celular; a aula toca direto do VK",
+                interruptor(a, VkEnvio.apagar(a), true) { VkEnvio.definir(a, apagar = it) })
+        }
+    }
+
+    private fun textoDestino(a: Activity) = when (VkEnvio.destino(a)) {
+        VkEnvio.POR_CURSO -> "Uma lista por curso (criada sozinha)"
+        VkEnvio.FIXA -> "Sempre em \"${VkEnvio.listaFixa(a)?.second ?: "?"}\""
+        else -> "Uma lista por capítulo: \"Curso · Capítulo\""
+    }
+
+    private fun escolherDestino(a: Activity, pronto: () -> Unit) {
+        val opcoes = arrayOf("Uma lista por capítulo (\"Curso · Capítulo\")", "Uma lista por curso", "Uma lista que eu escolher…")
+        val chaves = arrayOf(VkEnvio.POR_CAPITULO, VkEnvio.POR_CURSO, VkEnvio.FIXA)
+        MaterialAlertDialogBuilder(a)
+            .setTitle("Enviar para qual lista do VK")
+            .setSingleChoiceItems(opcoes, chaves.indexOf(VkEnvio.destino(a))) { d, i ->
+                d.dismiss()
+                if (chaves[i] == VkEnvio.FIXA) escolherLista(a, pronto) else { VkEnvio.definirDestino(a, chaves[i]); pronto() }
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    /** Lê as listas da conta e deixa escolher uma (as novas aulas vão sempre para ela). */
+    private fun escolherLista(a: Activity, pronto: () -> Unit) {
+        Ui.aviso(a, "Lendo suas listas do VK…")
+        Thread {
+            val r = runCatching {
+                val dono = Vk.usuario(a)!!
+                val todas = ArrayList<Pair<String, String>>()
+                var off = 0
+                while (off < 1000) {
+                    val resp = Vk.chamar(a, "video.getAlbums", mapOf("owner_id" to dono, "count" to "100", "offset" to "$off", "need_system" to "0"))
+                        .optJSONObject("response") ?: break
+                    val its = resp.optJSONArray("items") ?: break
+                    for (i in 0 until its.length()) its.optJSONObject(i)?.let { x -> todas += x.optLong("id").toString() to x.optString("title") }
+                    off += its.length()
+                    if (its.length() == 0 || off >= resp.optInt("count")) break
+                }
+                todas
+            }
+            a.runOnUiThread {
+                if (a.isDestroyed) return@runOnUiThread
+                r.onSuccess { todas ->
+                    if (todas.isEmpty()) { Ui.aviso(a, "Nenhuma lista encontrada"); return@onSuccess }
+                    MaterialAlertDialogBuilder(a)
+                        .setTitle("Escolha a lista")
+                        .setItems(todas.map { it.second }.toTypedArray()) { _, i ->
+                            VkEnvio.definirDestino(a, VkEnvio.FIXA, todas[i]); pronto()
+                        }
+                        .setNegativeButton("Cancelar", null)
+                        .show()
+                }.onFailure { Ui.aviso(a, "Não consegui ler as listas: ${it.message}") }
+            }
+        }.start()
+    }
+}

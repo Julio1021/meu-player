@@ -45,7 +45,8 @@ class DownloadsActivity : AppCompatActivity() {
     private lateinit var lista: RecyclerView
     private val adaptador = Adaptador()
     private lateinit var resumo: TextView
-    private lateinit var chipNuvem: TextView
+    private lateinit var cartaoPcloud: LinearLayout
+    private lateinit var cartaoVk: LinearLayout
     private lateinit var vazio: View
     private lateinit var barra: BarraNavegacao
     private val chips = HashMap<String, Chip>()
@@ -55,7 +56,13 @@ class DownloadsActivity : AppCompatActivity() {
 
     private val loginPcloud = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-    ) { r -> if (r.resultCode == RESULT_OK) configurarNuvem(primeiraVez = true) }
+    ) { r ->
+        if (r.resultCode == RESULT_OK) {
+            if (!Pcloud.configurou(this)) Pcloud.definir(this, auto = true, apagar = false)
+            Ui.aviso(this, "pCloud conectado")
+            atualizarDestinos()
+        }
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private var assinatura = ""
@@ -86,15 +93,20 @@ class DownloadsActivity : AppCompatActivity() {
         resumo = Ui.texto(this, "", 13.5f, R.color.mp_texto2)
         titulos.addView(resumo)
         cab.addView(titulos, LinearLayout.LayoutParams(0, -2, 1f))
-        chipNuvem = Ui.texto(this, "", 13f, R.color.mp_texto, true).apply {
-            compoundDrawablePadding = dp(6)
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(14), dp(8))
-            background = Ui.fundo(cor(R.color.mp_superficie2), dp(20).toFloat())
-            setOnClickListener { BarraNavegacao.ir(this@DownloadsActivity, R.id.nav_ajustes) }
-        }
-        cab.addView(chipNuvem)
         conteudo.addView(cab)
+
+        // ---- para onde vão as aulas: pCloud e VK, lado a lado
+        val destinos = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(16), dp(6), dp(16), dp(10))
+        }
+        cartaoPcloud = cartaoDestino(R.drawable.ms_nuvem, true, "pCloud") {
+            PainelNuvem.pcloud(this, { loginPcloud.launch(Intent(this, PcloudLoginActivity::class.java)) }) { atualizarDestinos() }
+        }
+        cartaoVk = cartaoDestino(R.drawable.logo_vk, false, "VK") { PainelNuvem.vk(this) { atualizarDestinos() } }
+        destinos.addView(cartaoPcloud, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
+        destinos.addView(cartaoVk, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
+        conteudo.addView(destinos)
 
         // ---- filtros
         val grupo = ChipGroup(this).apply {
@@ -103,7 +115,7 @@ class DownloadsActivity : AppCompatActivity() {
             setPadding(dp(16), 0, dp(16), 0)
             chipSpacingHorizontal = dp(8)
         }
-        listOf("todos" to "Todos", "celular" to "No celular", "nuvem" to "No pCloud", "baixando" to "Baixando").forEach { (k, rot) ->
+        rotulos.forEach { (k, rot) ->
             val c = Chip(this).apply {
                 text = rot
                 isCheckable = true
@@ -180,13 +192,51 @@ class DownloadsActivity : AppCompatActivity() {
         VkEnvio.retomarPendentes(this)
         assinatura = ""
         barra.aoVoltar()
-        val conectado = Pcloud.conectado(this)
-        chipNuvem.text = if (conectado) "pCloud" else "Conectar pCloud"
-        chipNuvem.setCompoundDrawablesRelativeWithIntrinsicBounds(getDrawable(R.drawable.ms_nuvem)?.apply {
-            setTint(cor(if (conectado) R.color.mp_ok else R.color.mp_texto2))
-            setBounds(0, 0, dp(18), dp(18))
-        }, null, null, null)
+        atualizarDestinos()
         handler.post(atualizar)
+    }
+
+    /** Cartão compacto de um destino (pCloud/VK): ícone, nome e o estado do envio. */
+    private fun cartaoDestino(icone: Int, tingir: Boolean, nome: String, aoTocar: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = Ui.cartao(this@DownloadsActivity, 16f)
+        setPadding(dp(12), dp(10), dp(10), dp(10))
+        isClickable = true
+        foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+        setOnClickListener { aoTocar() }
+        addView(ImageView(this@DownloadsActivity).apply {
+            setImageResource(icone)
+            tag = tingir
+        }, LinearLayout.LayoutParams(dp(26), dp(26)))
+        val t = LinearLayout(this@DownloadsActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0) }
+        t.addView(Ui.texto(this@DownloadsActivity, nome, 14.5f, R.color.mp_texto, true))
+        t.addView(Ui.texto(this@DownloadsActivity, "", 11.5f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(View(this@DownloadsActivity), LinearLayout.LayoutParams(dp(9), dp(9)))   // bolinha de estado
+    }
+
+    private fun atualizarDestinos() {
+        fun pintar(c: LinearLayout, conectado: Boolean, automatico: Boolean, sub: String) {
+            val ic = c.getChildAt(0) as ImageView
+            if (ic.tag == true) ic.imageTintList = android.content.res.ColorStateList.valueOf(cor(if (conectado) R.color.mp_ok else R.color.mp_texto2))
+            ic.alpha = if (conectado) 1f else 0.55f
+            ((c.getChildAt(1) as LinearLayout).getChildAt(1) as TextView).text = sub
+            c.getChildAt(2).background = Ui.fundo(cor(when {
+                automatico -> R.color.mp_ok
+                conectado -> R.color.mp_texto2
+                else -> R.color.mp_linha
+            }), dp(5).toFloat())
+            c.contentDescription = "${(c.getChildAt(1) as LinearLayout).getChildAt(0).let { (it as TextView).text }}: $sub"
+        }
+        val pc = Pcloud.conectado(this)
+        pintar(cartaoPcloud, pc, pc && Pcloud.auto(this), when {
+            !pc -> "Toque para conectar"; Pcloud.auto(this) -> "Envio automático"; else -> "Envio manual"
+        })
+        val vk = VkEnvio.conectado(this)
+        pintar(cartaoVk, vk, vk && VkEnvio.auto(this), when {
+            !vk -> "Toque para conectar"; VkEnvio.auto(this) -> "Envio automático"; else -> "Envio manual"
+        })
     }
 
     override fun onPause() {
@@ -210,10 +260,21 @@ class DownloadsActivity : AppCompatActivity() {
         if (cap.isBlank()) null else ("${p.optString("playlist_slug")}|$cap") to p.optString("playlist_nome").ifBlank { "Capítulo" }
     }.getOrNull()
 
-    private fun passa(it: Downloads.Item) = when (filtro) {
+    private val rotulos = linkedMapOf("todos" to "Todos", "celular" to "No celular", "nuvem" to "No pCloud",
+        "vk" to "No VK", "andamento" to "Em andamento", "falhas" to "Com falha")
+
+    private fun emAndamento(it: Downloads.Item) = it.status == Downloads.BAIXANDO && !it.interrompido() ||
+        it.nuvem == "enviando" && !it.nuvemParada() || it.vk == "enviando" && !it.vkParado() || it.vk == "aguardando"
+
+    private fun comFalha(it: Downloads.Item) = it.status == Downloads.FALHOU || it.interrompido() ||
+        it.nuvem == "falhou" || it.nuvemParada() || it.vk == "falhou" || it.vkParado()
+
+    private fun passa(it: Downloads.Item, f: String = filtro) = when (f) {
         "celular" -> it.status == Downloads.CONCLUIDO && it.uri != null
         "nuvem" -> it.nuvem == "ok"
-        "baixando" -> it.status == Downloads.BAIXANDO && !it.interrompido() || it.nuvem == "enviando" && !it.nuvemParada()
+        "vk" -> it.vk == "ok"
+        "andamento" -> emAndamento(it)
+        "falhas" -> comFalha(it)
         else -> true
     }
 
@@ -235,25 +296,29 @@ class DownloadsActivity : AppCompatActivity() {
 
     private fun montar() {
         val todos = Downloads.lista(this)
-        val itens = todos.filter(::passa)
+        // um filtro que ficou vazio (ex.: terminou de baixar) volta para Todos
+        if (filtro != "todos" && todos.none { passa(it) }) { filtro = "todos"; chips["todos"]?.isChecked = true }
+        val itens = todos.filter { passa(it) }
         val nova = filtro + abertos.toString() + itens.joinToString {
             "${it.id}${it.status}${it.progresso}${it.interrompido()}${it.nuvem}${it.nuvemProgresso}${it.nuvemParada()}" +
+                "${it.vk}${it.vkProgresso}${it.vkParado()}" +
                 "${it.uri}${it.observacao}${it.titulo}${it.posicao / 5000}${it.duracaoMs}"
         }
         if (nova == assinatura) return
         assinatura = nova
 
         val noCel = todos.filter { it.status == Downloads.CONCLUIDO && it.uri != null }
+        val ocupa = noCel.sumOf { it.tamanho }
         resumo.text = if (todos.isEmpty()) "Suas aulas para assistir sem internet"
-            else "${todos.size} ${if (todos.size == 1) "aula" else "aulas"} · ${tamanho(noCel.sumOf { it.tamanho })} no celular"
-        val contagem = mapOf(
-            "todos" to todos.size,
-            "celular" to noCel.size,
-            "nuvem" to todos.count { it.nuvem == "ok" },
-            "baixando" to todos.count { it.status == Downloads.BAIXANDO && !it.interrompido() || it.nuvem == "enviando" && !it.nuvemParada() }
-        )
-        val rotulos = mapOf("todos" to "Todos", "celular" to "No celular", "nuvem" to "No pCloud", "baixando" to "Baixando")
-        chips.forEach { (k, c) -> c.text = rotulos[k] + (contagem[k]?.takeIf { it > 0 }?.let { "  $it" } ?: "") }
+            else "${todos.size} ${if (todos.size == 1) "aula" else "aulas"}  ·  " +
+                (if (ocupa > 0) "${tamanho(ocupa)} no celular" else "nada ocupando o celular")
+        // só aparecem os filtros que têm algo (Todos sempre)
+        chips.forEach { (k, c) ->
+            val n = if (k == "todos") todos.size else todos.count { passa(it, k) }
+            c.text = rotulos[k] + (if (n > 0) "  $n" else "")
+            c.visibility = if (k == "todos" || n > 0) View.VISIBLE else View.GONE
+            if (k == "falhas") c.setTextColor(android.content.res.ColorStateList.valueOf(cor(R.color.mp_erro)))
+        }
 
         val linhas = mutableListOf<Linha>()
         // capítulos baixados pela playlist: agrupados, com total e recolhíveis
@@ -271,9 +336,17 @@ class DownloadsActivity : AppCompatActivity() {
                 val baixando = ordem.count { it.status == Downloads.BAIXANDO && !it.interrompido() }
                 val falhas = ordem.count { it.status == Downloads.FALHOU || it.interrompido() }
                 val noCelular = ordem.filter { it.status == Downloads.CONCLUIDO && it.uri != null }
+                fun onde(n: Int, lugar: String) = when {
+                    n == 0 -> null
+                    n == ordem.size -> if (ordem.size == 1) lugar else "todos $lugar"
+                    else -> "$n $lugar"
+                }
                 val sub = listOfNotNull(
                     "${ordem.size} ${if (ordem.size == 1) "vídeo" else "vídeos"}",
                     noCelular.sumOf { it.tamanho }.takeIf { it > 0 }?.let { tamanho(it) },
+                    onde(ordem.count { it.vk == "ok" }, "no VK"),
+                    onde(ordem.count { it.nuvem == "ok" }, "no pCloud"),
+                    ordem.count { it.vk == "enviando" || it.nuvem == "enviando" }.takeIf { it > 0 }?.let { "$it enviando" },
                     if (baixando > 0) "$baixando baixando" else null,
                     if (falhas > 0) "$falhas falharam" else null
                 ).joinToString("  ·  ")
@@ -634,37 +707,6 @@ class DownloadsActivity : AppCompatActivity() {
         campo.requestFocus()
     }
 
-    @Suppress("unused")
-    private fun abrirNuvem() {
-        if (!Pcloud.conectado(this)) {
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                .setTitle("Salvar no pCloud")
-                .setMessage("Conecte sua conta do pCloud para enviar as aulas baixadas para a pasta \"${Pcloud.PASTA}\".\n\nO login é feito no site oficial do pCloud; sua senha não passa pelo app.")
-                .setPositiveButton("Conectar") { _, _ -> loginPcloud.launch(Intent(this, PcloudLoginActivity::class.java)) }
-                .setNegativeButton("Agora não", null)
-                .show()
-        } else configurarNuvem(primeiraVez = false)
-    }
-
-    private fun configurarNuvem(primeiraVez: Boolean) {
-        val marcados = booleanArrayOf(
-            if (primeiraVez && !Pcloud.configurou(this)) true else Pcloud.auto(this),
-            Pcloud.apagar(this)
-        )
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("pCloud · ${Pcloud.email(this) ?: "conectado"}")
-            .setMultiChoiceItems(
-                arrayOf("Enviar automaticamente ao baixar", "Apagar do celular depois de enviar"),
-                marcados
-            ) { _, i, v -> marcados[i] = v }
-            .setPositiveButton("Salvar") { _, _ -> Pcloud.definir(this, marcados[0], marcados[1]) }
-            .setNeutralButton("Desconectar") { _, _ ->
-                Pcloud.desconectar(this)
-            }
-            .setNegativeButton("Cancelar") { _, _ -> if (primeiraVez) Pcloud.definir(this, marcados[0], marcados[1]) }
-            .show()
-    }
-
     private fun mostrarDetalhes(it: Downloads.Item) {
         val txt = it.detalhes ?: "Sem detalhes."
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
@@ -694,30 +736,46 @@ class DownloadsActivity : AppCompatActivity() {
     /** Opções de um capítulo baixado: apagar todos os vídeos dele do celular. */
     private fun opcoesGrupo(g: Linha.Grupo) {
         val noCelular = g.itens.count { it.status == Downloads.CONCLUIDO && it.uri != null }
+        val paraVk = g.itens.filter { it.status == Downloads.CONCLUIDO && it.uri != null && VkEnvio.cabe(it) &&
+            it.vk != "ok" && !(it.vk == "enviando" && !it.vkParado()) }
+        val paraPcloud = g.itens.filter { it.status == Downloads.CONCLUIDO && it.uri != null &&
+            it.nuvem != "ok" && !(it.nuvem == "enviando" && !it.nuvemParada()) }
+        val acoes = mutableListOf<Pair<String, () -> Unit>>()
+        if (paraVk.isNotEmpty()) acoes += "Enviar ao VK (${paraVk.size})" to {
+            if (!VkEnvio.conectado(this)) PainelNuvem.vk(this) { atualizarDestinos() }
+            else { paraVk.forEach { BaixarService.enviarVk(this, it.id) }; assinatura = ""; Ui.aviso(this, "Enviando ao VK") }
+        }
+        if (paraPcloud.isNotEmpty()) acoes += "Enviar ao pCloud (${paraPcloud.size})" to {
+            if (!Pcloud.conectado(this)) loginPcloud.launch(Intent(this, PcloudLoginActivity::class.java))
+            else { paraPcloud.forEach { BaixarService.enviarNuvem(this, it.id) }; assinatura = ""; Ui.aviso(this, "Enviando ao pCloud") }
+        }
+        acoes += "Apagar o capítulo do celular" to { apagarGrupo(g, noCelular) }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle(g.titulo)
-            .setItems(arrayOf("Apagar o capítulo do celular")) { _, _ ->
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-                    .setTitle("Apagar o capítulo?")
-                    .setMessage("Os ${g.itens.size} vídeos saem desta lista" +
-                        (if (noCelular > 0) " e $noCelular ${if (noCelular == 1) "arquivo é apagado" else "arquivos são apagados"} do celular" else "") +
-                        ". Cópias no pCloud continuam lá. A playlist volta a tocar pela internet.")
-                    .setPositiveButton("Apagar") { _, _ ->
-                        g.itens.forEach { d ->
-                            if (d.status == Downloads.BAIXANDO) BaixarService.cancelar(d.id)
-                            d.uri?.let { u -> apagarArquivo(u) }
-                            Miniaturas.apagar(this, d.id)
-                            Downloads.remover(this, d.id)
-                        }
-                        abertos.remove(g.chave)
-                        assinatura = ""
-                        montar()
-                        Ui.aviso(this, "Capítulo apagado do celular")
-                    }
-                    .setNegativeButton("Cancelar", null)
-                    .show()
-            }
+            .setItems(acoes.map { it.first }.toTypedArray()) { _, i -> acoes[i].second() }
             .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    private fun apagarGrupo(g: Linha.Grupo, noCelular: Int) {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Apagar o capítulo?")
+            .setMessage("Os ${g.itens.size} vídeos saem desta lista" +
+                (if (noCelular > 0) " e $noCelular ${if (noCelular == 1) "arquivo é apagado" else "arquivos são apagados"} do celular" else "") +
+                ". Cópias no pCloud e no VK continuam lá. A playlist volta a tocar pela internet.")
+            .setPositiveButton("Apagar") { _, _ ->
+                g.itens.forEach { d ->
+                    if (d.status == Downloads.BAIXANDO) BaixarService.cancelar(d.id)
+                    d.uri?.let { u -> apagarArquivo(u) }
+                    Miniaturas.apagar(this, d.id)
+                    Downloads.remover(this, d.id)
+                }
+                abertos.remove(g.chave)
+                assinatura = ""
+                montar()
+                Ui.aviso(this, "Capítulo apagado do celular")
+            }
+            .setNegativeButton("Cancelar", null)
             .show()
     }
 
@@ -726,7 +784,7 @@ class DownloadsActivity : AppCompatActivity() {
             .setTitle("Excluir download?")
             .setMessage(when {
                 it.status != Downloads.CONCLUIDO -> it.titulo
-                it.nuvem == "ok" -> "O vídeo será apagado do celular e sai desta lista. A cópia no pCloud continua lá."
+                it.nuvem == "ok" || it.vk == "ok" -> "O vídeo será apagado do celular e sai desta lista. A cópia ${if (it.vk == "ok") "no VK" else "no pCloud"} continua lá."
                 else -> "O vídeo será apagado do celular."
             })
             .setPositiveButton("Excluir") { _, _ ->

@@ -33,13 +33,23 @@ object Downloads {
         /** Aviso para mostrar na lista (ex.: vídeo com resolução diferente). */
         var observacao: String? = null,
         /** Duração do vídeo baixado (para a barra de "onde parei"). */
-        var duracaoMs: Long = 0
+        var duracaoMs: Long = 0,
+        /** VK: null (não enviado), "aguardando" (Wi-Fi), "enviando", "ok" ou "falhou". */
+        var vk: String? = null,
+        var vkProgresso: Int = 0,
+        var vkErro: String? = null,
+        /** "dono_id" do vídeo no VK. */
+        var vkVideo: String? = null,
+        var vkLista: String? = null
     ) {
         /** Ficou "baixando" mas o app foi fechado no meio. */
         fun interrompido() = status == BAIXANDO && id !in BaixarService.ativos
 
         /** Envio ao pCloud parado (app fechou no meio). */
         fun nuvemParada() = nuvem == "enviando" && "nuvem:$id" !in BaixarService.ativos && id !in BaixarService.ativos
+
+        /** Envio ao VK parado (app fechou no meio). */
+        fun vkParado() = vk == "enviando" && "vk:$id" !in BaixarService.ativos && id !in BaixarService.ativos
     }
 
     private var cache: MutableList<Item>? = null
@@ -74,7 +84,12 @@ object Downloads {
                         nuvemErro = o.optString("nuvemErro").ifEmpty { null },
                         nuvemId = o.optLong("nuvemId"),
                         observacao = o.optString("observacao").ifEmpty { null },
-                        duracaoMs = o.optLong("duracaoMs")
+                        duracaoMs = o.optLong("duracaoMs"),
+                        vk = o.optString("vk").ifEmpty { null },
+                        vkProgresso = o.optInt("vkProgresso"),
+                        vkErro = o.optString("vkErro").ifEmpty { null },
+                        vkVideo = o.optString("vkVideo").ifEmpty { null },
+                        vkLista = o.optString("vkLista").ifEmpty { null }
                     )
                 }
             }
@@ -96,6 +111,8 @@ object Downloads {
                 put("nuvem", it.nuvem ?: ""); put("nuvemProgresso", it.nuvemProgresso)
                 put("nuvemErro", it.nuvemErro ?: ""); put("nuvemId", it.nuvemId)
                 put("observacao", it.observacao ?: ""); put("duracaoMs", it.duracaoMs)
+                put("vk", it.vk ?: ""); put("vkProgresso", it.vkProgresso); put("vkErro", it.vkErro ?: "")
+                put("vkVideo", it.vkVideo ?: ""); put("vkLista", it.vkLista ?: "")
             })
         }
         val f = arquivo(ctx)

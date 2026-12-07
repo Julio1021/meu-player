@@ -82,6 +82,14 @@ class BaixarService : Service() {
                 Intent(ctx, BaixarService::class.java).putExtra("id", id).putExtra("nuvem", true))
         }
 
+        /** Envia uma aula já baixada para o VK. */
+        fun enviarVk(ctx: Context, id: String) {
+            Downloads.alterar(ctx, id) { it.vk = "enviando"; it.vkProgresso = 0; it.vkErro = null }
+            ativos += "vk:$id"
+            ContextCompat.startForegroundService(ctx,
+                Intent(ctx, BaixarService::class.java).putExtra("id", id).putExtra("vk", true))
+        }
+
         fun nomeSeguro(s: String): String =
             s.replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]"), " ")
                 .replace(Regex("\\s+"), " ").trim().take(90).ifEmpty { "videoaula" }
@@ -141,6 +149,16 @@ class BaixarService : Service() {
             this, ID_PROGRESSO, notifProgresso(item?.titulo ?: "Download", 0, 0),
             if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
         )
+        if (intent?.getBooleanExtra("vk", false) == true && item != null) {
+            pendentes.incrementAndGet()
+            executor.execute {
+                try { enviarVk(item.id) } finally {
+                    ativos.remove("vk:${item.id}")
+                    if (pendentes.decrementAndGet() == 0) encerrar()
+                }
+            }
+            return START_NOT_STICKY
+        }
         if (intent?.getBooleanExtra("nuvem", false) == true && item != null) {
             pendentes.incrementAndGet()
             executor.execute {
@@ -178,11 +196,8 @@ class BaixarService : Service() {
             if (!daPlaylist) notifFim(t, "Download concluído — toque para assistir", true)
             else if (pendentes.get() <= 1) notifFim(Tarefa(t.id, t.p.optString("playlist_nome").ifBlank { "Capítulo" }, t.p, t.log),
                 "Downloads do capítulo concluídos", true)
-            if (Pcloud.conectado(this) && Pcloud.auto(this)) {
-                Downloads.alterar(this, t.id) { it.nuvem = "enviando"; it.nuvemProgresso = 0 }
-                ativos += "nuvem:${t.id}"
-                try { enviarNuvem(t.id) } finally { ativos.remove("nuvem:${t.id}") }
-            }
+            // VK antes do pCloud: se o pCloud estiver para apagar do celular, o VK já recebeu
+            depoisDeBaixar(t.id)
         } catch (e: Cancelado) {
             Downloads.remover(this, t.id)
         } catch (e: Throwable) {
@@ -210,9 +225,83 @@ class BaixarService : Service() {
         super.onDestroy()
     }
 
+    /** Envios automáticos ao terminar um download: VK (se ligado) e depois pCloud. */
+    private fun depoisDeBaixar(id: String) {
+        val item = Downloads.obter(this, id) ?: return
+        if (VkEnvio.auto(this) && VkEnvio.conectado(this) && VkEnvio.cabe(item)) {
+            if (VkEnvio.redeOk(this)) {
+                Downloads.alterar(this, id) { it.vk = "enviando"; it.vkProgresso = 0; it.vkErro = null }
+                ativos += "vk:$id"
+                try { enviarVk(id) } finally { ativos.remove("vk:$id") }
+            } else Downloads.alterar(this, id) { it.vk = "aguardando" }
+        }
+        if (Pcloud.conectado(this) && Pcloud.auto(this)) {
+            // aguardando o Wi-Fi para o VK: o pCloud não pode apagar o arquivo antes
+            val esperaVk = Downloads.obter(this, id)?.vk == "aguardando"
+            Downloads.alterar(this, id) { it.nuvem = "enviando"; it.nuvemProgresso = 0 }
+            ativos += "nuvem:$id"
+            try { enviarNuvem(id, podeApagar = !esperaVk) } finally { ativos.remove("nuvem:$id") }
+        }
+    }
+
+    // ---------------------------------------------------------------- VK
+
+    private fun enviarVk(id: String) {
+        val item = Downloads.obter(this, id) ?: return
+        val uri = item.uri?.let { Uri.parse(it) }
+        if (uri == null) {
+            Downloads.alterar(this, id) { it.vk = "falhou"; it.vkErro = "O arquivo não está mais no celular." }
+            return
+        }
+        var ultima = 0L
+        try {
+            val r = VkEnvio.enviar(this, item, uri, { pct ->
+                Downloads.alterar(this, id, gravarAgora = false) { it.vkProgresso = pct }
+                val agora = System.currentTimeMillis()
+                if (agora - ultima > 1000) {
+                    ultima = agora
+                    nm.notify(ID_PROGRESSO, NotificationCompat.Builder(this, CANAL)
+                        .setSmallIcon(android.R.drawable.stat_sys_upload)
+                        .setContentTitle(item.titulo)
+                        .setContentText("Enviando para o VK… $pct%")
+                        .setProgress(100, pct, false)
+                        .setOngoing(true).setOnlyAlertOnce(true)
+                        .setContentIntent(abrirTela(null))
+                        .build())
+                }
+            }, { id in cancelados })
+            // só apaga se o pCloud não precisar mais do arquivo (envio dele já feito ou desligado)
+            val atual = Downloads.obter(this, id)
+            val pcloudPendente = Pcloud.conectado(this) && Pcloud.auto(this) && atual?.nuvem != "ok"
+            var apagou = false
+            if (VkEnvio.apagar(this) && !pcloudPendente) {
+                apagou = runCatching {
+                    if (uri.scheme == "file") File(uri.path!!).delete()
+                    else contentResolver.delete(uri, null, null) > 0
+                }.getOrDefault(false)
+            }
+            Downloads.alterar(this, id) {
+                it.vk = "ok"; it.vkVideo = r.chave; it.vkLista = r.lista; it.vkProgresso = 100; it.vkErro = null
+                if (apagou) it.uri = null
+            }
+            nm.notify(("vk" + id).hashCode(), NotificationCompat.Builder(this, CANAL)
+                .setSmallIcon(android.R.drawable.stat_sys_upload_done)
+                .setContentTitle(item.titulo)
+                .setContentText("No VK, na lista \"${r.lista}\"" + if (apagou) " (removido do celular)" else "")
+                .setContentIntent(abrirTela(null)).setAutoCancel(true).build())
+        } catch (e: Exception) {
+            Downloads.alterar(this, id) { it.vk = "falhou"; it.vkErro = e.message ?: e.javaClass.simpleName }
+            nm.notify(("vk" + id).hashCode(), NotificationCompat.Builder(this, CANAL)
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle(item.titulo)
+                .setContentText("Falha ao enviar para o VK: ${e.message}")
+                .setContentIntent(abrirTela(null)).setAutoCancel(true).build())
+        }
+    }
+
     // ---------------------------------------------------------------- pCloud
 
-    private fun enviarNuvem(id: String) {
+    private fun enviarNuvem(id: String, podeApagar: Boolean = true) {
         val item = Downloads.obter(this, id) ?: return
         val uri = item.uri?.let { Uri.parse(it) }
         if (uri == null) {
@@ -238,7 +327,11 @@ class BaixarService : Service() {
                 }
             }, { id in cancelados })
             var apagou = false
-            if (Pcloud.apagar(this)) {
+            // não apaga se o VK ainda vai precisar do arquivo (aguardando Wi-Fi ou enviando)
+            val vkPendente = Downloads.obter(this, id)?.vk.let { it == "aguardando" || it == "enviando" }
+            // apaga se o pCloud pede, ou se o VK pedia e já recebeu (ele esperou o pCloud terminar)
+            val apagarPeloVk = VkEnvio.apagar(this) && Downloads.obter(this, id)?.vk == "ok"
+            if ((Pcloud.apagar(this) || apagarPeloVk) && podeApagar && !vkPendente) {
                 apagou = runCatching {
                     if (uri.scheme == "file") File(uri.path!!).delete()
                     else contentResolver.delete(uri, null, null) > 0
@@ -532,11 +625,7 @@ class BaixarService : Service() {
                 observacao = "⚠️ Resolução diferente (${formatos[i].res}) — separado de \"${t.titulo}\"",
                 detalhes = "Separado do download \"${t.titulo}\" por ter outra resolução (${formatos[i].res})."
             ))
-            if (Pcloud.conectado(this) && Pcloud.auto(this)) {
-                Downloads.alterar(this, idExtra) { it.nuvem = "enviando" }
-                ativos += "nuvem:$idExtra"
-                try { enviarNuvem(idExtra) } finally { ativos.remove("nuvem:$idExtra") }
-            }
+            depoisDeBaixar(idExtra)
         }
         val grupos = mapOf(principal to partes.indices.filter { it !in separados }.toMutableList())
         progresso(t, -1)

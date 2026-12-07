@@ -1,0 +1,228 @@
+package com.meuapp.player
+
+import android.content.Context
+import android.net.Uri
+import org.json.JSONObject
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Envio dos vídeos baixados para o VK Vídeo, como o envio ao pCloud: cada aula
+ * baixada de um curso vai, privada ("só eu"), para uma lista de gravação.
+ *
+ * Destino: uma lista por capítulo (padrão), uma por curso ou uma lista fixa.
+ * As listas são criadas sozinhas (privadas) e os vídeos entram na ordem da aula.
+ * Fluxo do VK: video.save (reserva + endereço) → arquivo para o endereço → lista.
+ */
+object VkEnvio {
+    const val POR_CAPITULO = "capitulo"
+    const val POR_CURSO = "curso"
+    const val FIXA = "fixa"
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("vk_envio", Context.MODE_PRIVATE)
+
+    fun auto(ctx: Context) = prefs(ctx).getBoolean("auto", false)
+    fun soWifi(ctx: Context) = prefs(ctx).getBoolean("wifi", true)
+    fun apagar(ctx: Context) = prefs(ctx).getBoolean("apagar", false)
+    fun destino(ctx: Context) = prefs(ctx).getString("destino", POR_CAPITULO) ?: POR_CAPITULO
+    fun listaFixa(ctx: Context): Pair<String, String>? {
+        val id = prefs(ctx).getString("fixa_id", null) ?: return null
+        return id to (prefs(ctx).getString("fixa_nome", null) ?: "Lista $id")
+    }
+
+    fun definir(ctx: Context, auto: Boolean = this.auto(ctx), soWifi: Boolean = this.soWifi(ctx), apagar: Boolean = this.apagar(ctx)) =
+        prefs(ctx).edit().putBoolean("auto", auto).putBoolean("wifi", soWifi).putBoolean("apagar", apagar).apply()
+
+    fun definirDestino(ctx: Context, destino: String, fixa: Pair<String, String>? = null) {
+        val e = prefs(ctx).edit().putString("destino", destino)
+        if (fixa != null) e.putString("fixa_id", fixa.first).putString("fixa_nome", fixa.second)
+        e.apply()
+    }
+
+    fun conectado(ctx: Context) = Vk.usuario(ctx) != null
+
+    /** Pode enviar agora (rede)? */
+    fun redeOk(ctx: Context) = !soWifi(ctx) || !Qualidade.redeMedida(ctx)
+
+    /** Esta aula vale enviar? (as do próprio VK e do YouTube, não) */
+    fun cabe(item: Downloads.Item): Boolean {
+        val slug = pedido(item)?.optString("playlist_slug").orEmpty()
+        return !Vk.eh(slug) && !YtSite.eh(slug)
+    }
+
+    private fun pedido(item: Downloads.Item) = item.pedido?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    // ---------------------------------------------------------------- listas
+
+    /** Nome da lista de destino desta aula (null = lista fixa). */
+    private fun nomeLista(ctx: Context, item: Downloads.Item): String {
+        val p = pedido(item)
+        val slug = p?.optString("playlist_slug").orEmpty()
+        val curso = CursoApi.cursos(ctx).firstOrNull { it.first == slug }?.second?.trim()?.takeIf { it.isNotBlank() }
+            ?: Plataforma.de(slug).nome
+        val cap = p?.optString("playlist_nome").orEmpty().trim()
+        val nome = when {
+            slug.isBlank() -> "Meu Player · avulsos"
+            destino(ctx) == POR_CURSO || cap.isBlank() -> curso
+            else -> "$curso · $cap"
+        }
+        return nome.take(120)
+    }
+
+    /** Lista do VK para esta aula: a fixa, ou a que o app criou (cria se ainda não existir). */
+    private fun listaPara(ctx: Context, item: Downloads.Item): Pair<String, String> {
+        if (destino(ctx) == FIXA) listaFixa(ctx)?.let { return it }
+        val nome = nomeLista(ctx, item)
+        val chave = "lista:" + nome.lowercase()
+        prefs(ctx).getString(chave, null)?.let { return it to nome }
+        // já existe uma lista com esse nome na conta? usa ela
+        runCatching {
+            val dono = Vk.usuario(ctx)!!
+            var off = 0
+            while (off < 1000) {
+                val r = Vk.chamar(ctx, "video.getAlbums", mapOf("owner_id" to dono, "count" to "100", "offset" to "$off", "need_system" to "0"))
+                    .optJSONObject("response") ?: break
+                val its = r.optJSONArray("items") ?: break
+                for (i in 0 until its.length()) {
+                    val a = its.optJSONObject(i) ?: continue
+                    if (a.optString("title").trim().equals(nome, ignoreCase = true)) {
+                        val id = a.optLong("id").toString()
+                        prefs(ctx).edit().putString(chave, id).apply()
+                        return id to nome
+                    }
+                }
+                off += its.length()
+                if (its.length() == 0 || off >= r.optInt("count")) break
+            }
+        }
+        val r = Vk.chamar(ctx, "video.addAlbum", mapOf("title" to nome, "privacy" to "only_me"))
+        val id = (r.optJSONObject("response")?.optLong("album_id") ?: r.optLong("response")).takeIf { it > 0 }
+            ?: throw IOException("O VK não criou a lista \"$nome\".")
+        prefs(ctx).edit().putString(chave, id.toString()).apply()
+        return id.toString() to nome
+    }
+
+    private fun esquecerLista(ctx: Context, item: Downloads.Item) {
+        prefs(ctx).edit().remove("lista:" + nomeLista(ctx, item).lowercase()).apply()
+    }
+
+    // ---------------------------------------------------------------- envio
+
+    class Resultado(val chave: String, val lista: String)
+
+    /**
+     * Envia o arquivo [uri] da aula [item] e põe na lista certa. Devolve "dono_id"
+     * do vídeo no VK. Rodar fora da thread principal.
+     */
+    fun enviar(ctx: Context, item: Downloads.Item, uri: Uri, progresso: (Int) -> Unit, cancelado: () -> Boolean): Resultado {
+        val dono = Vk.usuario(ctx) ?: throw IOException("Entre no VK Vídeo pela aba Site primeiro.")
+        val tamanho = ctx.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
+            ?: throw IOException("O arquivo não está mais no celular.")
+        val (lista, nomeLista) = listaPara(ctx, item)
+
+        // 1) reserva o vídeo (privado) e pega o endereço de envio
+        val r = Vk.chamar(ctx, "video.save", mapOf(
+            "name" to item.titulo.take(120), "description" to "Enviado pelo Meu Player",
+            "privacy_view" to "only_me", "privacy_comment" to "only_me", "is_private" to "1",
+            "wallpost" to "0", "no_comments" to "1", "album_id" to lista
+        )).optJSONObject("response") ?: throw IOException("O VK não deu o endereço de envio.")
+        val url = r.optString("upload_url").takeIf { it.startsWith("http") } ?: throw IOException("O VK não deu o endereço de envio.")
+        val vid = r.optLong("video_id")
+        val vdono = r.optLong("owner_id").takeIf { it != 0L }?.toString() ?: dono
+
+        // 2) manda o arquivo
+        try {
+            subir(ctx, url, uri, nomeArquivo(item), tamanho, progresso, cancelado)
+        } catch (e: Exception) {
+            // envio falhou: apaga a reserva para não deixar vídeo vazio na conta
+            runCatching { Vk.chamar(ctx, "video.delete", mapOf("video_id" to "$vid", "owner_id" to vdono)) }
+            throw e
+        }
+
+        // 3) garante que está na lista (o album_id do video.save às vezes é ignorado) e na ordem
+        val naLista = runCatching {
+            Vk.chamar(ctx, "video.addToAlbum", mapOf("target_id" to dono, "album_ids" to lista, "owner_id" to vdono, "video_id" to "$vid"))
+        }
+        naLista.exceptionOrNull()?.let { e ->
+            // lista apagada no VK: cria de novo e tenta mais uma vez
+            if (destino(ctx) != FIXA && (e.message ?: "").contains("album", true)) {
+                esquecerLista(ctx, item)
+                runCatching {
+                    val (nova, _) = listaPara(ctx, item)
+                    Vk.chamar(ctx, "video.addToAlbum", mapOf("target_id" to dono, "album_ids" to nova, "owner_id" to vdono, "video_id" to "$vid"))
+                }
+            }
+        }
+        val ultimo = prefs(ctx).getString("ultimo:$lista", null)
+        if (ultimo != null) runCatching {
+            val (od, ov) = ultimo.split('_', limit = 2)
+            Vk.chamar(ctx, "video.reorderVideos", mapOf("target_id" to dono, "album_id" to lista,
+                "owner_id" to vdono, "video_id" to "$vid", "after_owner_id" to od, "after_video_id" to ov))
+        }
+        prefs(ctx).edit().putString("ultimo:$lista", "${vdono}_$vid").apply()
+        return Resultado("${vdono}_$vid", nomeLista)
+    }
+
+    private fun nomeArquivo(item: Downloads.Item) = BaixarService.nomeSeguro(item.titulo) + ".mp4"
+
+    private fun subir(ctx: Context, url: String, uri: Uri, nome: String, tamanho: Long,
+                      progresso: (Int) -> Unit, cancelado: () -> Boolean) {
+        val limite = "----MeuPlayerVk" + System.currentTimeMillis()
+        val cabeca = ("--$limite\r\nContent-Disposition: form-data; name=\"video_file\"; filename=\"" +
+            nome.replace("\"", "'") + "\"\r\nContent-Type: video/mp4\r\n\r\n").toByteArray()
+        val pe = "\r\n--$limite--\r\n".toByteArray()
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 20_000
+            c.readTimeout = 15 * 60_000
+            c.doOutput = true
+            c.requestMethod = "POST"
+            c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$limite")
+            c.setFixedLengthStreamingMode(cabeca.size + tamanho + pe.size)
+            c.outputStream.use { out ->
+                out.write(cabeca)
+                val inp: InputStream = ctx.contentResolver.openInputStream(uri) ?: throw IOException("O arquivo não está mais no celular.")
+                inp.use {
+                    val buf = ByteArray(256 * 1024)
+                    var enviados = 0L
+                    var ultima = 0L
+                    while (true) {
+                        if (cancelado()) throw IOException("cancelado")
+                        val n = it.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        enviados += n
+                        val agora = System.currentTimeMillis()
+                        if (agora - ultima > 1000) {
+                            ultima = agora
+                            progresso(if (tamanho > 0) (enviados * 100 / tamanho).toInt().coerceAtMost(99) else 0)
+                        }
+                    }
+                }
+                out.write(pe)
+            }
+            val code = c.responseCode
+            val txt = (if (code in 200..299) c.inputStream else c.errorStream)?.use { String(it.readBytes()) }.orEmpty()
+            if (code !in 200..299) throw IOException("O VK recusou o arquivo (HTTP $code) ${txt.take(160)}")
+            // resposta típica: {"size":…,"video_id":…} — erro vem como {"error":…}
+            val j = runCatching { JSONObject(txt) }.getOrNull()
+            if (j?.has("error") == true) throw IOException("O VK recusou o arquivo: ${j.opt("error").toString().take(160)}")
+            progresso(100)
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** Link para tocar um vídeo que só está no VK (o arquivo já saiu do celular). */
+    fun linkParaTocar(ctx: Context, chave: String): String =
+        Vk.resolver(ctx, "https://vkvideo.ru/mp/$chave/max.mp4")
+
+    /** Aulas esperando Wi-Fi (ou cujo envio foi interrompido): manda agora, se a rede permitir. */
+    fun retomarPendentes(ctx: Context) {
+        if (!auto(ctx) || !conectado(ctx) || !redeOk(ctx)) return
+        Downloads.lista(ctx).filter { it.status == Downloads.CONCLUIDO && it.uri != null &&
+            (it.vk == "aguardando" || it.vkParado()) }.forEach { BaixarService.enviarVk(ctx, it.id) }
+    }
+}

@@ -568,6 +568,9 @@ class CapituloActivity : AppCompatActivity() {
         v.addView(aviso)
         if (Pcloud.conectado(this) && Pcloud.auto(this)) v.addView(Ui.texto(this,
             "Envio automático para o pCloud ligado: cada vídeo vai para a nuvem ao terminar.", 12.5f, R.color.mp_texto2).apply { setPadding(0, dp(6), 0, 0) })
+        if (VkEnvio.auto(this) && VkEnvio.conectado(this) && !Vk.eh(slug)) v.addView(Ui.texto(this,
+            "Envio ao VK ligado: cada vídeo vai, privado, para uma lista sua" + (if (VkEnvio.soWifi(this)) " (no Wi-Fi)." else "."),
+            12.5f, R.color.mp_texto2).apply { setPadding(0, dp(6), 0, 0) })
 
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Baixar o capítulo")

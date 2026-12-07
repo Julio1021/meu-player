@@ -129,6 +129,53 @@ class AjustesActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun escolherDestinoVk() {
+        val opcoes = arrayOf("Uma lista por capítulo (\"Curso · Capítulo\")", "Uma lista por curso", "Uma lista que eu escolher…")
+        val chaves = arrayOf(VkEnvio.POR_CAPITULO, VkEnvio.POR_CURSO, VkEnvio.FIXA)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Enviar para qual lista do VK")
+            .setSingleChoiceItems(opcoes, chaves.indexOf(VkEnvio.destino(this))) { d, i ->
+                d.dismiss()
+                if (chaves[i] == VkEnvio.FIXA) escolherListaVk() else { VkEnvio.definirDestino(this, chaves[i]); montar() }
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    /** Lê as listas da conta e deixa escolher uma (as novas aulas vão sempre para ela). */
+    private fun escolherListaVk() {
+        Ui.aviso(this, "Lendo suas listas do VK…")
+        Thread {
+            val r = runCatching {
+                val dono = Vk.usuario(this)!!
+                val todas = ArrayList<Pair<String, String>>()
+                var off = 0
+                while (off < 1000) {
+                    val resp = Vk.chamar(this, "video.getAlbums", mapOf("owner_id" to dono, "count" to "100", "offset" to "$off", "need_system" to "0"))
+                        .optJSONObject("response") ?: break
+                    val its = resp.optJSONArray("items") ?: break
+                    for (i in 0 until its.length()) its.optJSONObject(i)?.let { a -> todas += a.optLong("id").toString() to a.optString("title") }
+                    off += its.length()
+                    if (its.length() == 0 || off >= resp.optInt("count")) break
+                }
+                todas
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                r.onSuccess { todas ->
+                    if (todas.isEmpty()) { Ui.aviso(this, "Nenhuma lista encontrada"); return@onSuccess }
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle("Escolha a lista")
+                        .setItems(todas.map { it.second }.toTypedArray()) { _, i ->
+                            VkEnvio.definirDestino(this, VkEnvio.FIXA, todas[i]); montar()
+                        }
+                        .setNegativeButton("Cancelar", null)
+                        .show()
+                }.onFailure { Ui.aviso(this, "Não consegui ler as listas: ${it.message}") }
+            }
+        }.start()
+    }
+
     private fun testarEnvioVk() {
         val espera = MaterialAlertDialogBuilder(this)
             .setTitle("Testando o envio ao VK…")
@@ -244,6 +291,27 @@ class AjustesActivity : AppCompatActivity() {
         divisor(nuvem)
         linha(nuvem, null, "Liberar espaço depois de enviar", "Apaga do celular; a aula toca direto do pCloud",
             interruptor(Pcloud.apagar(this), conectado) { Pcloud.definir(this, Pcloud.auto(this), it) })
+
+        // VK Vídeo: envio automático dos downloads (como o pCloud)
+        val vkSec = secao("VK Vídeo")
+        val vkOk = VkEnvio.conectado(this)
+        linha(vkSec, R.drawable.ms_nuvem, if (vkOk) "Conectado" else "Não conectado",
+            if (vkOk) "Conta ${Vk.usuario(this)}  ·  pelo login da aba Site" else "Entre no VK Vídeo pela aba Site")
+        divisor(vkSec)
+        linha(vkSec, null, "Enviar downloads ao VK", "Cada aula baixada vai, privada, para uma lista sua",
+            interruptor(VkEnvio.auto(this), vkOk) { VkEnvio.definir(this, auto = it); montar() })
+        divisor(vkSec)
+        linha(vkSec, null, "Para qual lista", when (VkEnvio.destino(this)) {
+            VkEnvio.POR_CURSO -> "Uma lista por curso (criada sozinha)"
+            VkEnvio.FIXA -> "Sempre em \"${VkEnvio.listaFixa(this)?.second ?: "?"}\""
+            else -> "Uma lista por capítulo: \"Curso · Capítulo\" (criada sozinha)"
+        }) { if (vkOk) escolherDestinoVk() else Ui.aviso(this, "Entre no VK Vídeo pela aba Site primeiro") }
+        divisor(vkSec)
+        linha(vkSec, null, "Só no Wi-Fi", "Nos dados móveis, espera o Wi-Fi para enviar",
+            interruptor(VkEnvio.soWifi(this), vkOk) { VkEnvio.definir(this, soWifi = it) })
+        divisor(vkSec)
+        linha(vkSec, null, "Liberar espaço depois de enviar", "Apaga do celular; a aula toca direto do VK",
+            interruptor(VkEnvio.apagar(this), vkOk) { VkEnvio.definir(this, apagar = it) })
 
         // Aparência
         val aparencia = secao("Aparência")

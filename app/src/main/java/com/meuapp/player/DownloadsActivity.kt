@@ -176,6 +176,8 @@ class DownloadsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // aulas esperando o Wi-Fi para ir ao VK: se já está no Wi-Fi, manda agora
+        VkEnvio.retomarPendentes(this)
         assinatura = ""
         barra.aoVoltar()
         val conectado = Pcloud.conectado(this)
@@ -493,7 +495,14 @@ class DownloadsActivity : AppCompatActivity() {
                 it.nuvem == "enviando" -> selo("Enviando ${it.nuvemProgresso}%", R.color.mp_destaque, R.color.mp_destaque_suave)
                 it.nuvem == "falhou" -> selo("Falha no envio", R.color.mp_erro, R.color.mp_erro_suave)
             }
-            if (it.status == Downloads.CONCLUIDO && it.uri != null && it.nuvem != "ok")
+            when {
+                it.vk == "ok" -> selo(if (it.uri == null && it.nuvem != "ok") "Só no VK" else "No VK", R.color.mp_ok, R.color.mp_ok_suave)
+                it.vkParado() -> selo("VK: envio interrompido", R.color.mp_alerta, R.color.mp_alerta_suave)
+                it.vk == "enviando" -> selo("VK ${it.vkProgresso}%", R.color.mp_destaque, R.color.mp_destaque_suave)
+                it.vk == "aguardando" -> selo("VK: aguardando Wi-Fi", R.color.mp_texto2, R.color.mp_superficie2)
+                it.vk == "falhou" -> selo("VK: falhou", R.color.mp_erro, R.color.mp_erro_suave)
+            }
+            if (it.status == Downloads.CONCLUIDO && it.uri != null && it.nuvem != "ok" && it.vk != "ok")
                 selo("No celular", R.color.mp_texto2, R.color.mp_superficie2)
             selos.visibility = if (selos.childCount > 0) View.VISIBLE else View.GONE
 
@@ -551,6 +560,17 @@ class DownloadsActivity : AppCompatActivity() {
                     if (Pcloud.conectado(this)) { BaixarService.enviarNuvem(this, id); assinatura = "" }
                     else loginPcloud.launch(Intent(this, PcloudLoginActivity::class.java))
                 }
+            }
+            val enviandoVk = it.vk == "enviando" && !it.vkParado()
+            if (it.uri != null && it.vk != "ok" && !enviandoVk && VkEnvio.cabe(it)) {
+                acoes += "Enviar para o VK" to {
+                    if (VkEnvio.conectado(this)) { BaixarService.enviarVk(this, id); assinatura = "" }
+                    else Ui.aviso(this, "Entre no VK Vídeo pela aba Site primeiro")
+                }
+            }
+            if (it.vk == "falhou") acoes += "Ver o erro do VK" to {
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("Envio ao VK")
+                    .setMessage(it.vkErro ?: "Erro desconhecido").setPositiveButton("Fechar", null).show()
             }
             acoes += "Ver detalhes técnicos" to { mostrarDetalhes(it) }
         }

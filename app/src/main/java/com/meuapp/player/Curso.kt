@@ -281,6 +281,19 @@ object CursoApi {
         return null
     }
 
+    /** Vídeo de um bloco pela rota de navegação do site (/v3/mci/blocks/{bloco}/navigation). */
+    private fun pelaNavegacao(ctx: Context, blocoId: String, log: MutableList<String>): JSONObject? {
+        if (!UUID_RX.matches(blocoId)) return null
+        val txt = try { get(ctx, "$API/v3/mci/blocks/$blocoId/navigation") } catch (e: SemLogin) { throw e } catch (e: Exception) {
+            log += "navegação → ${e.message?.take(60)}"; return null
+        }
+        val bloco = runCatching { JSONObject(txt).optJSONObject("data") }.getOrNull()
+        val res = bloco?.optJSONObject("data")?.optJSONObject("resolved") ?: bloco?.optJSONObject("simple_data")?.optJSONObject("resolved")
+        if (res == null) { log += "navegação → sem o vídeo (${txt.take(100)})"; return null }
+        if (res.optString("type").isBlank()) res.put("type", "video")
+        return res
+    }
+
     /** Completa os blocos "videoMyDocuments" de uma resposta com o vídeo de cada documento. */
     private fun completarDocumentos(ctx: Context, json: JSONObject) {
         val subs = json.optJSONObject("data")?.optJSONArray("sub_blocks") ?: return
@@ -290,7 +303,8 @@ object CursoApi {
             if (dados.optJSONObject("resolved") != null || !sb.optString("type").contains("video", true)) continue
             val id = dados.optString("value").takeIf { UUID_RX.matches(it) } ?: continue
             val tentativas = mutableListOf<String>()
-            val res = resolverDocumento(ctx, id, tentativas)
+            // o site abre o vídeo pela "navegação" do bloco, que já traz o vídeo completo (data.resolved)
+            val res = pelaNavegacao(ctx, sb.optString("id"), tentativas) ?: resolverDocumento(ctx, id, tentativas)
             marcarPendente(ctx, id, res == null)
             if (res != null) {
                 // o título do bloco (quando o site preenche) vale mais que o nome do arquivo

@@ -184,15 +184,28 @@ object Ui {
     }
 }
 
+/** Preferências do menu lateral (alça na borda esquerda). */
+object MenuLateral {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE)
+
+    /** true: a alça lateral substitui a barra de baixo em todas as telas (não só no Site). */
+    fun emTodas(ctx: Context) = prefs(ctx).getBoolean("menu_lateral_todas", false)
+    fun definirEmTodas(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("menu_lateral_todas", v).apply()
+
+    /** Altura da alça na tela (0 = topo, 1 = rodapé), escolhida arrastando. */
+    fun posicao(ctx: Context) = prefs(ctx).getFloat("alca_y", 0.42f).coerceIn(0f, 1f)
+    fun definirPosicao(ctx: Context, v: Float) = prefs(ctx).edit().putFloat("alca_y", v.coerceIn(0f, 1f)).apply()
+}
+
 /**
- * Barra de navegação flutuante.
- * - Telas do app ([fixa] = true): fica sempre à vista; some ao rolar para baixo e
- *   volta ao rolar para cima (ou ao chegar no fim da lista).
- * - Site ([fixa] = false): discreta; aparece ao rolar para cima ou ao tocar no
- *   puxador, e some sozinha depois de alguns segundos sem uso.
+ * Navegação entre as telas principais, em dois formatos:
+ * - Barra flutuante embaixo: some ao rolar para baixo e volta ao rolar para cima.
+ * - Menu lateral: uma alça fina na borda esquerda; um toque (ou puxar para a
+ *   direita) abre o menu na vertical. É sempre assim no Site ([fixa] = false) e,
+ *   se a chave "Em todas as telas" estiver ligada, no app inteiro.
  */
 class BarraNavegacao(
-    private val act: Activity, raiz: FrameLayout, private val atual: Int,
+    private val act: Activity, private val raiz: FrameLayout, private val atual: Int,
     private val considerarBarrasDoSistema: Boolean = true,
     private val fixa: Boolean = true
 ) {
@@ -201,61 +214,64 @@ class BarraNavegacao(
     private val handler = Handler(Looper.getMainLooper())
     private var visivel = false
     private var ignorar = false
-    private val puxador: View? = if (fixa) null else View(act)
 
-    /** Botão que aparece e some junto com a barra (ex.: "Baixar" no site). */
+    /** Botão que aparece e some junto com a barra (ex.: "Baixar" no site). No menu lateral, vira um item do menu. */
     var extra: View? = null
-        set(v) { field = v; v?.let { if (!visivel) { it.alpha = 0f; it.translationY = Ui.dp(act, 24f).toFloat(); it.visibility = View.INVISIBLE } } }
+        set(v) { field = v; v?.let { if (!visivel || lateral) { it.alpha = 0f; it.translationY = Ui.dp(act, 24f).toFloat(); it.visibility = View.INVISIBLE } } }
 
-    /** Quando true (ex.: player aberto), a barra não aparece. */
+    /** Quando true (ex.: player aberto), nem a barra nem a alça aparecem. */
     var bloqueada = false
         set(v) {
             field = v
-            if (v) ocultar(true) else if (fixa) mostrar()
-            atualizarPuxador()
+            if (v) { ocultar(true); fecharPainel(false) } else if (fixa && !lateral) mostrar()
+            atualizarAlca()
         }
 
     private val esconder = Runnable { ocultar() }
+
+    /** Menu lateral em uso nesta tela? */
+    private var lateral = false
+
+    private fun dp(v: Float) = Ui.dp(act, v)
+
+    private val alturaToque get() = dp(84f)
+
+    /** Alça: área de toque estreita na borda esquerda, com um traço fino à vista. */
+    private val alca = FrameLayout(act)
+    private val traco = View(act)
+    private val camada = FrameLayout(act)          // fundo escurecido + menu (aberto)
+    private val painel = android.widget.LinearLayout(act)
+    private var aberto = false
+
+    private val voltarFecha = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = fecharPainel(true)
+    }
+
+    private val reacender = Runnable { if (!aberto) traco.animate().alpha(1f).setDuration(260).start() }
 
     init {
         view.inflateMenu(R.menu.navegacao)
         view.labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
         // vidro: leve reflexo no alto e borda na cor do tema (visível nos claros)
-        view.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+        view.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Ui.cor(act, R.color.mp_nav), Ui.cor(act, R.color.mp_nav))).apply {
-            cornerRadius = Ui.dp(act, 28f).toFloat()
-            setStroke(Ui.dp(act, 1f), if (App.brilho.escuro) 0x38FFFFFF else ((Ui.cor(act, R.color.mp_destaque) and 0x00FFFFFF) or 0x4D000000))
+            cornerRadius = dp(28f).toFloat()
+            setStroke(dp(1f), borda())
         }
-        view.elevation = Ui.dp(act, 8f).toFloat()
+        view.elevation = dp(8f).toFloat()
         view.itemActiveIndicatorColor = android.content.res.ColorStateList.valueOf(Ui.cor(act, R.color.mp_destaque_suave))
         // cores: ativo em destaque, inativos discretos
         val estados = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
         val cores = android.content.res.ColorStateList(estados, intArrayOf(Ui.cor(act, R.color.mp_destaque), Ui.cor(act, R.color.mp_texto2)))
         view.itemIconTintList = cores
         view.itemTextColor = cores
-        view.itemIconSize = Ui.dp(act, 22f)
+        view.itemIconSize = dp(22f)
         // mais baixa que o padrão (80dp)
-        runCatching { view.itemPaddingTop = Ui.dp(act, 8f); view.itemPaddingBottom = Ui.dp(act, 10f) }
-        val m = Ui.dp(act, 12f)
-        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 66f), Gravity.BOTTOM)
+        runCatching { view.itemPaddingTop = dp(8f); view.itemPaddingBottom = dp(10f) }
+        val m = dp(12f)
+        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(66f), Gravity.BOTTOM)
             .apply { setMargins(m, 0, m, m) }
         raiz.addView(view, lp)
-
-        // puxador (só no site): tracinho no rodapé que mostra a barra
-        puxador?.let { p ->
-            val alvo = FrameLayout(act).apply {
-                addView(p, FrameLayout.LayoutParams(Ui.dp(act, 40f), Ui.dp(act, 5f), Gravity.CENTER))
-                contentDescription = "Mostrar o menu"
-                setOnClickListener { mostrar() }
-                setOnTouchListener { v, e ->
-                    if (e.actionMasked == MotionEvent.ACTION_MOVE || e.actionMasked == MotionEvent.ACTION_UP) mostrar()
-                    false
-                }
-            }
-            p.background = Ui.fundo(Ui.cor(act, R.color.mp_texto2), Ui.dp(act, 3f).toFloat())
-            p.alpha = 0.55f
-            raiz.addView(alvo, FrameLayout.LayoutParams(Ui.dp(act, 96f), Ui.dp(act, 22f), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
-        }
 
         // a barra fica acima da barra de gestos do sistema
         ViewCompat.setOnApplyWindowInsetsListener(view) { v, ins ->
@@ -264,7 +280,7 @@ class BarraNavegacao(
             (v.layoutParams as FrameLayout.LayoutParams).bottomMargin = m + base
             v.setPadding(0, 0, 0, 0)
             v.requestLayout()
-            (puxador?.parent as? View)?.let { a -> (a.layoutParams as FrameLayout.LayoutParams).bottomMargin = base + Ui.dp(act, 2f); a.requestLayout() }
+            posicionarAlca()
             ins
         }
         selecionar(atual)
@@ -274,36 +290,63 @@ class BarraNavegacao(
             if (item.itemId != atual) ir(act, item.itemId)
             true
         }
-        view.setOnItemReselectedListener { item ->
-            // tocar de novo em "Site": menu com a página inicial do Estratégia
-            if (item.itemId == R.id.nav_aulas && act is MainActivity) act.menuSite()
-        }
+        view.setOnItemReselectedListener { item -> if (item.itemId == R.id.nav_aulas) tocarSiteDeNovo() }
         // segurar "Site" (de qualquer tela): vai direto para a página inicial
-        view.post {
-            view.findViewById<View>(R.id.nav_aulas)?.setOnLongClickListener {
-                if (act is MainActivity) act.irParaInicio()
-                else {
-                    act.startActivity(android.content.Intent(act, MainActivity::class.java)
-                        .putExtra("acao", "inicio").addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-                    @Suppress("DEPRECATION") act.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-                }
-                true
-            }
-        }
+        view.post { view.findViewById<View>(R.id.nav_aulas)?.setOnLongClickListener { segurarSite(); true } }
         // tocar na barra mantém ela visível
         view.setOnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_DOWN) mostrar(); false }
         view.visibility = View.INVISIBLE
+
+        criarAlca()
+        // voltar com o menu lateral aberto: só fecha o menu
+        (act as? androidx.activity.ComponentActivity)?.onBackPressedDispatcher?.addCallback(voltarFecha)
+
         view.post {
             view.translationY = view.height * 1.6f
             view.alpha = 0f
-            view.visibility = View.VISIBLE
-            if (fixa) mostrar()
-            atualizarPuxador()
+            aplicarModo()
         }
     }
 
-    /** Ao voltar para a tela: marca a aba certa e mostra a barra. */
-    fun aoVoltar() { selecionar(atual); mostrar(2200) }
+    private fun borda() = if (App.brilho.escuro) 0x38FFFFFF else ((Ui.cor(act, R.color.mp_destaque) and 0x00FFFFFF) or 0x4D000000)
+
+    private fun tocarSiteDeNovo() { if (act is MainActivity) act.menuSite() }
+
+    private fun segurarSite() {
+        if (act is MainActivity) act.irParaInicio()
+        else {
+            act.startActivity(Intent(act, MainActivity::class.java)
+                .putExtra("acao", "inicio").addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            @Suppress("DEPRECATION") act.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        }
+    }
+
+    /** Barra de baixo ou alça lateral, conforme a tela e a chave "Em todas as telas". */
+    private fun aplicarModo() {
+        val novo = !fixa || MenuLateral.emTodas(act)
+        val mudou = novo != lateral
+        lateral = novo
+        if (lateral) {
+            handler.removeCallbacks(esconder)
+            visivel = false
+            view.animate().cancel()
+            view.translationY = (view.height + dp(40f)).toFloat(); view.alpha = 0f
+            view.visibility = View.GONE
+            extra?.let { e -> e.animate().cancel(); e.alpha = 0f; e.visibility = View.INVISIBLE }
+        } else {
+            fecharPainel(false)
+            view.visibility = View.VISIBLE
+            if (mudou || fixa) mostrar()
+        }
+        atualizarAlca()
+    }
+
+    /** Ao voltar para a tela: confere o formato (a chave pode ter mudado em outra tela), marca a aba e mostra. */
+    fun aoVoltar() {
+        selecionar(atual)
+        aplicarModo()
+        if (!lateral) mostrar(2200)
+    }
 
     fun selecionar(id: Int) {
         ignorar = true
@@ -311,19 +354,19 @@ class BarraNavegacao(
         ignorar = false
     }
 
-    /** A tela rolou [dy] (positivo = para baixo). */
+    /** A tela rolou [dy] (positivo = para baixo). No menu lateral, a alça só fica mais discreta enquanto rola. */
     fun rolou(dy: Int) {
+        if (lateral) { if (dy != 0) esmaecerAlca(); return }
         if (dy < -6) mostrar() else if (dy > 12) ocultar()
     }
 
-    /** Mostra a barra; no site, ela some sozinha após [ms] sem atividade. */
+    /** Mostra a barra de baixo; no site, ela some sozinha após [ms] sem atividade. */
     fun mostrar(ms: Long = 3000) {
-        if (bloqueada) return
+        if (bloqueada || lateral) return
         if (!visivel) {
             visivel = true
             view.animate().translationY(0f).alpha(1f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
             extra?.let { e -> e.visibility = View.VISIBLE; e.animate().translationY(0f).alpha(1f).setDuration(220).start() }
-            atualizarPuxador()
         }
         handler.removeCallbacks(esconder)
         if (!fixa) handler.postDelayed(esconder, ms)
@@ -333,21 +376,272 @@ class BarraNavegacao(
         handler.removeCallbacks(esconder)
         if (!visivel && !imediato) return
         visivel = false
-        val alvo = (view.height + Ui.dp(act, 40f)).toFloat()
+        val alvo = (view.height + dp(40f)).toFloat()
         if (imediato) { view.translationY = alvo; view.alpha = 0f }
         else view.animate().translationY(alvo).alpha(0f).setDuration(200).start()
         extra?.let { e ->
             if (imediato) { e.alpha = 0f; e.visibility = View.INVISIBLE }
-            else e.animate().alpha(0f).translationY(Ui.dp(act, 24f).toFloat()).setDuration(180).withEndAction { if (!visivel) e.visibility = View.INVISIBLE }.start()
+            else e.animate().alpha(0f).translationY(dp(24f).toFloat()).setDuration(180).withEndAction { if (!visivel) e.visibility = View.INVISIBLE }.start()
         }
-        atualizarPuxador()
     }
 
-    private fun atualizarPuxador() {
-        val p = (puxador?.parent as? View) ?: return
-        val mostrar = !visivel && !bloqueada
-        p.animate().alpha(if (mostrar) 1f else 0f).setDuration(180).start()
-        p.isClickable = mostrar
+    // ================================================================ menu lateral
+
+    private fun criarAlca() {
+        // traço: 3,5 dp × 40 dp, na cor do tema, com um contorno sutil que o separa de qualquer fundo
+        traco.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(2f).toFloat()
+            setColor((Ui.cor(act, R.color.mp_destaque) and 0x00FFFFFF) or 0xC8000000.toInt())
+            setStroke(Math.max(1, dp(0.6f)), if (App.brilho.escuro) 0x55FFFFFF else 0x66FFFFFF)
+        }
+        traco.elevation = dp(2f).toFloat()
+        alca.addView(traco, FrameLayout.LayoutParams(dp(3.5f), dp(40f), Gravity.START or Gravity.CENTER_VERTICAL)
+            .apply { marginStart = dp(2f) })
+        alca.contentDescription = "Abrir o menu"
+        alca.isClickable = true
+        alca.isFocusable = true
+        alca.setOnClickListener { abrirPainel() }
+        ViewCompat.setAccessibilityDelegate(alca, object : androidx.core.view.AccessibilityDelegateCompat() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: androidx.core.view.accessibility.AccessibilityNodeInfoCompat) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = android.widget.Button::class.java.name
+            }
+        })
+        raiz.addView(alca, FrameLayout.LayoutParams(dp(20f), alturaToque, Gravity.START or Gravity.TOP))
+        alca.elevation = dp(6f).toFloat()      // acima da página e dos botões flutuantes
+        alca.visibility = View.GONE
+
+        // na borda esquerda, o Android usa o gesto de "voltar": a alça fica fora desse gesto
+        alca.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (android.os.Build.VERSION.SDK_INT >= 29)
+                ViewCompat.setSystemGestureExclusionRects(v, listOf(android.graphics.Rect(0, 0, v.width, v.height)))
+        }
+        raiz.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot) posicionarAlca() }
+
+        val toque = android.view.ViewConfiguration.get(act).scaledTouchSlop
+        var x0 = 0f; var y0 = 0f; var topo0 = 0
+        var modo = 0   // 0 = indefinido · 1 = arrastando na vertical · 2 = abriu
+        alca.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    x0 = e.rawX; y0 = e.rawY; modo = 0
+                    topo0 = (v.layoutParams as FrameLayout.LayoutParams).topMargin
+                    handler.removeCallbacks(reacender); traco.animate().cancel(); traco.alpha = 1f
+                    traco.animate().scaleX(1.5f).setDuration(120).start()
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - x0; val dy = e.rawY - y0
+                    if (modo == 0) {
+                        if (dx > toque && dx > Math.abs(dy)) { modo = 2; abrirPainel() }
+                        else if (Math.abs(dy) > toque && Math.abs(dy) > Math.abs(dx)) {
+                            modo = 1; v.parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                    }
+                    if (modo == 1) moverAlca(topo0 + dy.toInt())
+                }
+                MotionEvent.ACTION_UP -> {
+                    traco.animate().scaleX(1f).setDuration(160).start()
+                    if (modo == 1) salvarPosicao()
+                    else if (modo == 0) v.performClick()
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    traco.animate().scaleX(1f).setDuration(160).start()
+                    if (modo == 1) salvarPosicao()
+                }
+            }
+            true
+        }
+
+        // camada do menu aberto: fundo levemente escurecido; tocar fora fecha
+        camada.setBackgroundColor(if (App.brilho.escuro) 0x66000000 else 0x33000000)
+        camada.alpha = 0f
+        camada.visibility = View.GONE
+        camada.isClickable = true
+        camada.setOnClickListener { fecharPainel(true) }
+        raiz.addView(camada, FrameLayout.LayoutParams(-1, -1))
+        camada.elevation = dp(16f).toFloat()
+
+        painel.orientation = android.widget.LinearLayout.VERTICAL
+        painel.gravity = Gravity.CENTER_HORIZONTAL
+        val r = dp(24f).toFloat()
+        painel.background = GradientDrawable().apply {
+            setColor(App.brilho.superficieSolida)
+            cornerRadii = floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
+            setStroke(dp(1f), borda())
+        }
+        painel.elevation = dp(12f).toFloat()
+        painel.setPadding(dp(6f), dp(10f), dp(6f), dp(8f))
+        painel.isClickable = true        // toques no menu não fecham pela camada
+        // arrastar o menu para a esquerda fecha
+        var px0 = 0f
+        painel.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> px0 = e.rawX
+                MotionEvent.ACTION_MOVE -> painel.translationX = Math.min(0f, e.rawX - px0)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    if (painel.translationX < -dp(36f)) fecharPainel(true)
+                    else painel.animate().translationX(0f).setDuration(160).start()
+            }
+            true
+        }
+        camada.addView(painel, FrameLayout.LayoutParams(dp(92f), -2, Gravity.START or Gravity.TOP))
+    }
+
+    /** Recuos das barras do sistema (status em cima, gestos embaixo). */
+    private val margemTopo get() = ViewCompat.getRootWindowInsets(raiz)?.getInsets(WindowInsetsCompat.Type.systemBars())?.top ?: 0
+    private val margemBaixo get() = ViewCompat.getRootWindowInsets(raiz)?.getInsets(WindowInsetsCompat.Type.systemBars())?.bottom ?: 0
+
+    private fun limitesAlca(): Pair<Int, Int> {
+        val alto = raiz.height
+        val min = margemTopo + dp(56f)
+        val max = alto - margemBaixo - alturaToque - dp(72f)
+        return min to Math.max(min, max)
+    }
+
+    private fun moverAlca(topo: Int) {
+        val (min, max) = limitesAlca()
+        val lp = alca.layoutParams as FrameLayout.LayoutParams
+        lp.topMargin = topo.coerceIn(min, max)
+        alca.layoutParams = lp
+    }
+
+    private fun salvarPosicao() {
+        val (min, max) = limitesAlca()
+        val topo = (alca.layoutParams as FrameLayout.LayoutParams).topMargin
+        MenuLateral.definirPosicao(act, if (max > min) (topo - min).toFloat() / (max - min) else 0.5f)
+    }
+
+    private fun posicionarAlca() {
+        if (raiz.height == 0) return
+        val (min, max) = limitesAlca()
+        moverAlca(min + ((max - min) * MenuLateral.posicao(act)).toInt())
+    }
+
+    private fun atualizarAlca() {
+        val mostrar = lateral && !bloqueada
+        alca.visibility = if (mostrar) View.VISIBLE else View.GONE
+        if (mostrar) { posicionarAlca(); if (!aberto) traco.alpha = 1f }
+    }
+
+    /** Enquanto a página rola, a alça quase some; volta sozinha logo depois. */
+    private fun esmaecerAlca() {
+        if (aberto || alca.visibility != View.VISIBLE) return
+        if (traco.alpha > 0.3f) traco.animate().alpha(0.25f).setDuration(120).start()
+        handler.removeCallbacks(reacender)
+        handler.postDelayed(reacender, 700)
+    }
+
+    private fun item(icone: Int, titulo: String, ativo: Boolean, aoTocar: () -> Unit, aoSegurar: (() -> Unit)? = null): View {
+        val corItem = Ui.cor(act, if (ativo) R.color.mp_destaque else R.color.mp_texto2)
+        val caixa = android.widget.LinearLayout(act).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(6f), 0, dp(6f))
+            isClickable = true; isFocusable = true
+            contentDescription = titulo + if (ativo) ", aberta" else ""
+            background = TypedValue().let { tv -> act.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); ContextCompat.getDrawable(act, tv.resourceId) }
+            setOnClickListener { aoTocar() }
+            if (aoSegurar != null) setOnLongClickListener { aoSegurar(); true }
+        }
+        val pilula = FrameLayout(act).apply {
+            if (ativo) background = Ui.fundo(Ui.cor(act, R.color.mp_destaque_suave), dp(16f).toFloat())
+        }
+        pilula.addView(android.widget.ImageView(act).apply {
+            setImageResource(icone)
+            imageTintList = android.content.res.ColorStateList.valueOf(corItem)
+        }, FrameLayout.LayoutParams(dp(22f), dp(22f), Gravity.CENTER))
+        caixa.addView(pilula, android.widget.LinearLayout.LayoutParams(dp(56f), dp(32f)))
+        caixa.addView(Ui.texto(act, titulo, 11.5f, if (ativo) R.color.mp_destaque else R.color.mp_texto2, ativo).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setPadding(0, dp(3f), 0, 0)
+        })
+        return caixa
+    }
+
+    private fun montarPainel() {
+        painel.removeAllViews()
+        val menu = view.menu
+        for (i in 0 until menu.size()) {
+            val mi = menu.getItem(i)
+            val id = mi.itemId
+            val ativo = id == atual
+            val icone = when (id) {
+                R.id.nav_playlists -> R.drawable.ms_playlist
+                R.id.nav_youtube -> R.drawable.ms_youtube
+                R.id.nav_aulas -> R.drawable.ms_aulas
+                R.id.nav_downloads -> R.drawable.ms_biblioteca
+                else -> R.drawable.ms_ajustes
+            }
+            painel.addView(item(icone, mi.title.toString(), ativo, aoTocar = {
+                fecharPainel(true)
+                if (!ativo) ir(act, id) else if (id == R.id.nav_aulas) tocarSiteDeNovo()
+            }, aoSegurar = if (id == R.id.nav_aulas) ({ fecharPainel(true); segurarSite() }) else null),
+                android.widget.LinearLayout.LayoutParams(-1, -2))
+        }
+        // no Site, "Baixar" (que flutuava sobre a página) mora aqui
+        if (act is MainActivity) {
+            painel.addView(View(act).apply { setBackgroundColor(Ui.cor(act, R.color.mp_linha)) },
+                android.widget.LinearLayout.LayoutParams(dp(40f), Math.max(1, dp(1f))).apply { topMargin = dp(4f); bottomMargin = dp(4f) })
+            painel.addView(item(R.drawable.ms_baixar, "Baixar", false, aoTocar = { fecharPainel(true); act.acaoBaixar() }),
+                android.widget.LinearLayout.LayoutParams(-1, -2))
+        }
+        // chave: menu lateral em todas as telas
+        painel.addView(View(act).apply { setBackgroundColor(Ui.cor(act, R.color.mp_linha)) },
+            android.widget.LinearLayout.LayoutParams(dp(40f), Math.max(1, dp(1f))).apply { topMargin = dp(6f); bottomMargin = dp(6f) })
+        val chave = com.google.android.material.materialswitch.MaterialSwitch(act).apply {
+            isChecked = MenuLateral.emTodas(act)
+            scaleX = 0.82f; scaleY = 0.82f
+            contentDescription = "Menu lateral em todas as telas"
+            setOnCheckedChangeListener { _, v ->
+                MenuLateral.definirEmTodas(act, v)
+                Ui.aviso(act, if (v) "Menu lateral em todas as telas" else "Menu lateral só no Site")
+                // fora do Site, desligar volta a barra de baixo na hora
+                if (!v && fixa) handler.postDelayed({ fecharPainel(true); aplicarModo() }, 250)
+            }
+        }
+        painel.addView(Ui.texto(act, "Em todas\nas telas", 10.5f, R.color.mp_texto2).apply {
+            gravity = Gravity.CENTER
+            setLineSpacing(0f, 0.95f)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setOnClickListener { chave.toggle() }
+        }, android.widget.LinearLayout.LayoutParams(-2, -2))
+        painel.addView(chave, android.widget.LinearLayout.LayoutParams(-2, -2))
+    }
+
+    private fun abrirPainel() {
+        if (aberto || bloqueada || !lateral) return
+        aberto = true
+        voltarFecha.isEnabled = true
+        handler.removeCallbacks(reacender)
+        montarPainel()
+        camada.visibility = View.VISIBLE
+        // o menu se abre na altura da alça (sem sair da tela)
+        painel.measure(View.MeasureSpec.makeMeasureSpec(dp(92f), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        val h = painel.measuredHeight
+        val centro = (alca.layoutParams as FrameLayout.LayoutParams).topMargin + alturaToque / 2
+        val min = margemTopo + dp(12f)
+        val max = Math.max(min, raiz.height - margemBaixo - h - dp(12f))
+        (painel.layoutParams as FrameLayout.LayoutParams).topMargin = (centro - h / 2).coerceIn(min, max)
+        painel.requestLayout()
+        painel.translationX = -dp(100f).toFloat()
+        painel.animate().translationX(0f).setDuration(220).setInterpolator(DecelerateInterpolator(1.6f)).start()
+        camada.animate().alpha(1f).setDuration(200).start()
+        traco.animate().alpha(0f).setDuration(120).start()
+        painel.getChildAt(0)?.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED)
+    }
+
+    private fun fecharPainel(animar: Boolean) {
+        if (!aberto) return
+        aberto = false
+        voltarFecha.isEnabled = false
+        val fim = Runnable { camada.visibility = View.GONE; painel.translationX = 0f }
+        if (animar) {
+            painel.animate().translationX(-dp(100f).toFloat()).setDuration(180).start()
+            camada.animate().alpha(0f).setDuration(180).withEndAction(fim).start()
+        } else { camada.alpha = 0f; fim.run() }
+        if (lateral && !bloqueada) traco.animate().alpha(1f).setDuration(220).start()
     }
 
     companion object {

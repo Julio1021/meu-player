@@ -354,6 +354,16 @@ class AjustesActivity : AppCompatActivity() {
                     FrameLayout.LayoutParams(dp(30), dp(30)))
             }) { escolherIcone() }
 
+        divisor(aparencia)
+        linha(aparencia, R.drawable.ms_playlist, "Menu lateral em todas as telas",
+            if (MenuLateral.emTodas(this)) "A alça na borda esquerda abre o menu em todas as telas"
+            else "Desligado: a alça lateral aparece só no Site; nas outras telas, o menu fica embaixo",
+            interruptor(MenuLateral.emTodas(this), true) { v ->
+                MenuLateral.definirEmTodas(this, v)
+                barra.aoVoltar()          // aplica nesta tela na hora
+                corpo.post { montar() }
+            })
+
         // Sobre
         val sobre = secao("Sobre")
         linha(sobre, null, "Meu Player", "Versão ${versaoApp(this)}")

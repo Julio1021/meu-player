@@ -223,6 +223,13 @@ setInterval(aplicar,2000);
             override fun onWindowVisibilityChanged(visibility: Int) {
                 super.onWindowVisibilityChanged(if (fundo()) View.VISIBLE else visibility)
             }
+            // bloquear a tela com o player aberto também "esconde" a página por estes caminhos
+            override fun onVisibilityChanged(changedView: View, visibility: Int) {
+                super.onVisibilityChanged(changedView, if (fundo() && changedView !== this) View.VISIBLE else visibility)
+            }
+            override fun onVisibilityAggregated(isVisible: Boolean) {
+                super.onVisibilityAggregated(isVisible || fundo())
+            }
         }.apply {
             setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true
@@ -467,6 +474,9 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
             1, 3 -> manterAcordado(true)
             else -> manterAcordado(false)
         }
+        if (s == 2 && tocando && System.currentTimeMillis() - pausaPedidaEm > 4000 &&
+            System.currentTimeMillis() - telaApagouEm < 6000) handler.postDelayed({ retomarSeBloqueioPausou() }, 400)
+        if (s == 1) vigiarTela()
         if (s == 2 && tocando && System.currentTimeMillis() - pausaPedidaEm > 4000 && (tela == null || !telaLigada())) app?.let {
             // ajuda a achar a causa se voltar a acontecer
             Registro.info(it, "YouTube", "o vídeo pausou sem pedido (tela ${if (telaLigada()) "acesa" else "apagada"}, " +
@@ -482,6 +492,40 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         }
         notificar()
         tela?.atualizar()
+    }
+
+    /** Quando a tela apagou pela última vez (bloqueio). */
+    @Volatile private var telaApagouEm = 0L
+    private var vigiaTela: android.content.BroadcastReceiver? = null
+
+    private fun vigiarTela() {
+        val ctx = app ?: return
+        if (vigiaTela != null) return
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: android.content.Intent) {
+                if (i.action == android.content.Intent.ACTION_SCREEN_OFF) {
+                    telaApagouEm = System.currentTimeMillis()
+                    // a página pode pausar logo depois do bloqueio: confere
+                    if (tocando) handler.postDelayed({ retomarSeBloqueioPausou() }, 1500)
+                }
+            }
+        }
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(ctx, r, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+            vigiaTela = r
+        }
+    }
+
+    /** Pausa que veio do bloqueio da tela (e não de você): com o 2º plano ligado, continua tocando. */
+    private var retomadasBloqueio = 0
+    private fun retomarSeBloqueioPausou() {
+        val agora = System.currentTimeMillis()
+        if (tocando || estadoAtual != 2 || !fundo() || playlist == null) return
+        if (agora - telaApagouEm > 6000 || agora - pausaPedidaEm < 6000 || telaLigada()) return
+        if (++retomadasBloqueio > 20) return     // trava de segurança
+        app?.let { Registro.info(it, "YouTube", "a página pausou ao bloquear a tela; voltou a tocar") }
+        js("retomar()")
     }
 
     private fun telaLigada() = runCatching {

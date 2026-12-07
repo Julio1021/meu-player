@@ -602,8 +602,11 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
             web = w
         }
         web?.onResume()
-        atualizar()
         erro(m.erroCodigo)
+        // textos e botões já; a lista (pesada) depois do primeiro quadro, para não
+        // disputar com o vídeo voltando para a tela
+        atualizarTextos(); atualizarAcoes()
+        window.decorView.post { if (!isDestroyed) atualizar() }
     }
 
     override fun onPause() {

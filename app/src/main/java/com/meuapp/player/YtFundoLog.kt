@@ -22,17 +22,21 @@ object YtFundoLog {
     private const val ARQUIVO = "yt_fundo_log.txt"
     const val MAX_LINHAS = 50
 
+    /** Gravação fora da tela (ler e regravar o arquivo na thread principal dava travadinhas). */
+    private val disco = java.util.concurrent.Executors.newSingleThreadExecutor()
+
     fun registrar(
         ctx: Context, evento: String, estado: Int, tocando: Boolean,
         fundoLigado: Boolean, continuar: Boolean, ativo: Boolean, servicoLigado: Boolean
     ) {
-        runCatching {
-            val hora = SimpleDateFormat("dd/MM HH:mm:ss", Locale("pt", "BR")).format(Date())
-            val linha = "$hora $evento estado=$estado tocando=$tocando fundo=$fundoLigado continuar=$continuar ativo=$ativo servico=$servicoLigado"
-            val f = File(ctx.filesDir, ARQUIVO)
+        val hora = SimpleDateFormat("dd/MM HH:mm:ss", Locale("pt", "BR")).format(Date())
+        val linha = "$hora $evento estado=$estado tocando=$tocando fundo=$fundoLigado continuar=$continuar ativo=$ativo servico=$servicoLigado"
+        val dir = ctx.applicationContext.filesDir
+        disco.execute { runCatching {
+            val f = File(dir, ARQUIVO)
             val atuais = if (f.exists()) f.readLines() else emptyList()
             f.writeText((limitar(atuais + linha)).joinToString("\n") + "\n")
-        }
+        } }
     }
 
     fun texto(ctx: Context): String = runCatching {

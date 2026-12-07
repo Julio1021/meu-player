@@ -42,7 +42,7 @@ var b=function(e){e.stopImmediatePropagation()};
 }catch(e){}})();
 (function(){try{
 if(!/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname))return;
-var alvo=null,ultima='',ordem=['tiny','small','medium','large','hd720','hd1080','hd1440','hd2160','highres'];
+var alvo=null,ultima='',aplicado='',ordem=['tiny','small','medium','large','hd720','hd1080','hd1440','hd2160','highres'];
 function niveis(p){try{return(p.getAvailableQualityLevels()||[]).filter(function(q){return q&&q!=='auto'})}catch(e){return[]}}
 function escolher(p){var n=niveis(p);if(!n.length)return null;
  if(alvo==='max')return n[0];
@@ -50,8 +50,11 @@ function escolher(p){var n=niveis(p);if(!n.length)return null;
  if(alvo==='eco'){for(var i=0;i<n.length;i++){if(ordem.indexOf(n[i])<=ordem.indexOf('large'))return n[i]}return n[n.length-1]}
  return null}
 function aplicar(){var p=document.getElementById('movie_player');if(!p||!p.getPlaybackQuality)return;
- var q=escolher(p);
- try{if(q&&p.getPlaybackQuality()!==q){if(p.setPlaybackQualityRange)p.setPlaybackQualityRange(q,q);if(p.setPlaybackQuality)p.setPlaybackQuality(q)}}catch(e){}
+ var vid='';try{vid=(p.getVideoData()||{}).video_id||''}catch(e){}
+ var chave=vid+'|'+alvo;
+ /* uma vez por vídeo e escolha: forçar de novo a cada volta recarregava o buffer (travadinhas) */
+ if(alvo&&vid&&chave!==aplicado){var q=escolher(p);
+  if(q){try{if(p.getPlaybackQuality()!==q){if(p.setPlaybackQualityRange)p.setPlaybackQualityRange(q,q);if(p.setPlaybackQuality)p.setPlaybackQuality(q)}}catch(e){}aplicado=chave}}
  try{var at=p.getPlaybackQuality();if(at&&at!==ultima){ultima=at;if(window.Android&&Android.qualidade)Android.qualidade(at)}}catch(e){}}
 window.addEventListener('message',function(e){try{var d=e.data;if(typeof d==='string'&&d.indexOf('mpQ:')===0){alvo=d.slice(4);aplicar()}}catch(x){}});
 setInterval(aplicar,2000);
@@ -132,10 +135,35 @@ setInterval(aplicar,2000);
      * pausa a mídia de uma página que fica sem tela; assim ela nunca fica.
      * A tela do player, ao abrir, pega a página de volta ([webPara]).
      */
+    /** Tela onde a página está agora (player ou hospedeira) e a última tela que apareceu. */
+    private var hospede: java.lang.ref.WeakReference<android.app.Activity>? = null
+    private var retomada: java.lang.ref.WeakReference<android.app.Activity>? = null
+
+    private fun viva(a: android.app.Activity?) = a != null && !a.isFinishing && !a.isDestroyed
+
+    /** Chamado pelo App a cada tela que aparece. */
+    fun retomou(a: android.app.Activity) {
+        retomada = java.lang.ref.WeakReference(a)
+        hospedar(a)
+    }
+
+    /**
+     * Leva a página para [a] só quando precisa: se ela já está numa tela viva
+     * (mesmo parada, por baixo de outra), fica onde está — cada mudança de tela
+     * recria a imagem do vídeo e dá uma travadinha. Muda quando a tela atual é
+     * o player que está fechando, ou quando a página está sem tela.
+     */
     fun hospedar(a: android.app.Activity) {
         val w = web ?: return
         if (a is YtPlayerActivity || tela != null || !ativo() || !fundo()) return
+        val atual = hospede?.get()
+        if (w.parent != null && w.isAttachedToWindow && viva(atual) && atual !is YtPlayerActivity) return
+        mover(w, a)
+    }
+
+    private fun mover(w: WebView, a: android.app.Activity) {
         val raiz = a.findViewById<ViewGroup>(android.R.id.content) ?: return
+        hospede = java.lang.ref.WeakReference(a)
         if (w.parent === raiz) return
         envolto?.setBaseContext(a)
         (w.parent as? ViewGroup)?.removeView(w)
@@ -146,15 +174,20 @@ setInterval(aplicar,2000);
         app?.let { YtFundoLog.registrar(it, "hospedado:${a.javaClass.simpleName}", estadoAtual, tocando, fundo(), continuarEmFundo(), ativo(), YtFundoService.estaLigado()) }
     }
 
-    /** A tela que hospedava a página vai ser destruída: se ainda estiver nela, sai sem pausar o motor. */
+    /**
+     * A tela que tem a página vai ser destruída: a página passa para a tela que
+     * está aparecendo (sem ficar sem tela, sem pausar). Sem nenhuma tela viva
+     * (saiu do app pelo Voltar), solta.
+     */
     fun hospedeSaindo(a: android.app.Activity) {
         val w = web ?: return
-        val raiz = a.findViewById<ViewGroup>(android.R.id.content) ?: return
-        if (w.parent === raiz) {
-            app?.let { YtFundoLog.registrar(it, "sem-hospede:${a.javaClass.simpleName}", estadoAtual, tocando, fundo(), continuarEmFundo(), ativo(), YtFundoService.estaLigado()) }
-            raiz.removeView(w)
-            app?.let { envolto?.setBaseContext(it) }
-        }
+        if (hospede?.get() !== a) return
+        val prox = retomada?.get()
+        if (tela == null && ativo() && fundo() && prox !== a && viva(prox) && prox !is YtPlayerActivity) { mover(w, prox!!); return }
+        app?.let { YtFundoLog.registrar(it, "sem-hospede:${a.javaClass.simpleName}", estadoAtual, tocando, fundo(), continuarEmFundo(), ativo(), YtFundoService.estaLigado()) }
+        (w.parent as? ViewGroup)?.removeView(w)
+        hospede = null
+        app?.let { envolto?.setBaseContext(it) }
     }
 
     // ---------------------------------------------------------------- página
@@ -162,6 +195,7 @@ setInterval(aplicar,2000);
     /** A página do player, pronta para pôr na tela [ctx] (criada na primeira vez). */
     fun webPara(ctx: Context): WebView {
         val w = web ?: criar(ctx)
+        (ctx as? android.app.Activity)?.let { hospede = java.lang.ref.WeakReference(it) }
         envolto?.setBaseContext(ctx)
         (w.parent as? ViewGroup)?.removeView(w)
         // volta a ser visível (pode ter estado hospedada, invisível, em outra tela)
@@ -457,10 +491,12 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         }
     }
 
+    private var voltasRelogio = 0
     private val relogio = object : Runnable {
         override fun run() {
             // mudou a rede (Wi-Fi ↔ dados) no modo automático: ajusta a qualidade
-            if (pronto) aplicarQualidade()
+            // (confere a cada 10 s — perguntar a rede ao sistema todo segundo pesa)
+            if (pronto && ++voltasRelogio % 10 == 0) aplicarQualidade()
             if (timerFim > 0) {
                 if (System.currentTimeMillis() >= timerFim) {
                     timerFim = 0

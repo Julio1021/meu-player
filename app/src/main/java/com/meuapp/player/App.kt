@@ -43,7 +43,7 @@ class App : Application() {
             override fun onActivityCreated(a: Activity, b: Bundle?) = vestir(a)
             override fun onActivityResumed(a: Activity) {
                 // vídeo do YouTube tocando fora do player: a página vai, escondida, para esta tela
-                YtMotor.hospedar(a)
+                YtMotor.retomou(a)
                 // o tema mudou enquanto esta tela estava aberta por trás: refaz com o tema novo
                 if (temaDe[a] != null && temaDe[a] != temaAtual) a.recreate()
             }

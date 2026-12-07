@@ -59,6 +59,36 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity-alias>
+        <activity-alias
+            android:name=".IconeAzul"
+            android:targetActivity=".PlaylistsActivity"
+            android:icon="@mipmap/ic_coruja_azul"
+            android:roundIcon="@mipmap/ic_coruja_azul"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconeCinza"
+            android:targetActivity=".PlaylistsActivity"
+            android:icon="@mipmap/ic_coruja_cinza"
+            android:roundIcon="@mipmap/ic_coruja_cinza"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
 
         <activity
             android:name=".CapituloActivity"

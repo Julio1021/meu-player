@@ -347,10 +347,10 @@ class AjustesActivity : AppCompatActivity() {
         linha(aparencia, R.drawable.ms_ajustes, "Tema", temaAtual.nome + "  ·  " + temaAtual.desc,
             Temas.amostra(this, temaAtual, 26)) { escolherTema() }
         divisor(aparencia)
-        val roxo = IconeApp.atual(this) == IconeApp.ROXO
-        linha(aparencia, R.drawable.ms_coruja, "Ícone do app", (if (roxo) "Coruja roxa" else "Coruja dourada") + if (IconeApp.pendente(this) != null) "  ·  muda ao sair do app" else "",
+        val icone = IconeApp.atual(this)
+        linha(aparencia, R.drawable.ms_coruja, "Ícone do app", IconeApp.nome(icone) + if (IconeApp.pendente(this) != null) "  ·  muda ao sair do app" else "",
             FrameLayout(this).apply {
-                addView(ImageView(this@AjustesActivity).apply { setImageResource(if (roxo) R.mipmap.ic_coruja_roxa else R.mipmap.ic_coruja_dourada) },
+                addView(ImageView(this@AjustesActivity).apply { setImageResource(IconeApp.imagem(icone)) },
                     FrameLayout.LayoutParams(dp(30), dp(30)))
             }) { escolherIcone() }
 
@@ -484,7 +484,7 @@ class AjustesActivity : AppCompatActivity() {
     }
 
     private fun escolherIcone() {
-        val opcoes = listOf(IconeApp.ROXO to ("Coruja roxa" to R.mipmap.ic_coruja_roxa), IconeApp.DOURADO to ("Coruja dourada" to R.mipmap.ic_coruja_dourada))
+        val opcoes = IconeApp.TODOS.map { it to (IconeApp.nome(it) to IconeApp.imagem(it)) }
         val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
         val lista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(20)) }
         lista.addView(Ui.texto(this, "Ícone do app", 18f, R.color.mp_texto, true).apply { setPadding(dp(22), dp(4), dp(22), dp(2)) })
@@ -501,12 +501,19 @@ class AjustesActivity : AppCompatActivity() {
                     folha.dismiss()
                     if (n != IconeApp.atual(this@AjustesActivity)) {
                         IconeApp.definir(this@AjustesActivity, n)
-                        Ui.aviso(this@AjustesActivity, "Pronto: a ${par.first.lowercase()} aparece quando você sair do app")
+                        Ui.aviso(this@AjustesActivity, "Pronto: o ícone novo aparece quando você sair do app")
                         window.decorView.post { if (!isFinishing && !isDestroyed) recreate() }
                     }
                 }
             }
-            l.addView(ImageView(this).apply { setImageResource(par.second) }, LinearLayout.LayoutParams(dp(40), dp(40)))
+            l.addView(ImageView(this).apply {
+                setImageResource(par.second)
+                // recortado em círculo, como na tela inicial
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(v: View, o: android.graphics.Outline) { o.setOval(0, 0, v.width, v.height) }
+                }
+                clipToOutline = true
+            }, LinearLayout.LayoutParams(dp(44), dp(44)))
             l.addView(Ui.texto(this, par.first, 15f, R.color.mp_texto, n == atual).apply { setPadding(dp(14), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
             if (n == atual) l.addView(ImageView(this).apply {
                 setImageResource(R.drawable.ms_check); imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_destaque))

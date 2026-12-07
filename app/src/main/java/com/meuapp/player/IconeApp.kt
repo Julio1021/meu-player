@@ -15,29 +15,37 @@ import android.content.pm.PackageManager
 object IconeApp {
     const val ROXO = "IconeRoxo"
     const val DOURADO = "IconeDourado"
+    const val AZUL = "IconeAzul"
+    const val CINZA = "IconeCinza"
+    /** Todos os ícones (cada um é um "apelido" do lançador no manifesto). O roxo é o padrão. */
+    val TODOS = listOf(ROXO, DOURADO, AZUL, CINZA)
     private const val PREFS = "icone"
     private const val PENDENTE = "pendente"
 
     private fun comp(ctx: Context, nome: String) = ComponentName(ctx.packageName, "com.meuapp.player.$nome")
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun ligado(ctx: Context, nome: String, padrao: Boolean): Boolean =
+    private fun ligado(ctx: Context, nome: String): Boolean =
         when (ctx.packageManager.getComponentEnabledSetting(comp(ctx, nome))) {
             PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
-            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> padrao   // como está no manifesto
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> nome == ROXO   // como está no manifesto
             else -> false
         }
 
-    /** Ícone que está (ou vai ficar) na tela inicial. */
-    fun atual(ctx: Context): String =
-        pendente(ctx) ?: if (ligado(ctx, DOURADO, false)) DOURADO else ROXO
+    private fun ligados(ctx: Context) = TODOS.filter { ligado(ctx, it) }
 
-    fun pendente(ctx: Context): String? = prefs(ctx).getString(PENDENTE, null)
+    /** O que está na tela inicial agora. */
+    private fun emUso(ctx: Context) = ligados(ctx).let { l -> l.firstOrNull { it != ROXO } ?: l.firstOrNull() ?: ROXO }
+
+    /** Ícone que está (ou vai ficar) na tela inicial. */
+    fun atual(ctx: Context): String = pendente(ctx) ?: emUso(ctx)
+
+    fun pendente(ctx: Context): String? = prefs(ctx).getString(PENDENTE, null)?.takeIf { it in TODOS }
 
     /** Guarda a escolha; ela é aplicada quando o app sair da tela. */
     fun definir(ctx: Context, nome: String) {
-        val emUso = if (ligado(ctx, DOURADO, false)) DOURADO else ROXO
-        if (nome == emUso && !ligado(ctx, if (nome == ROXO) DOURADO else ROXO, nome == DOURADO)) {
+        if (nome !in TODOS) return
+        if (ligados(ctx) == listOf(nome)) {
             prefs(ctx).edit().remove(PENDENTE).apply()   // voltou para o que já está: nada a fazer
             return
         }
@@ -49,25 +57,39 @@ object IconeApp {
         val nome = pendente(ctx) ?: return
         runCatching {
             val pm = ctx.packageManager
-            val outro = if (nome == ROXO) DOURADO else ROXO
-            // liga o novo antes de desligar o antigo: o app nunca fica sem ícone
+            // liga o novo antes de desligar os outros: o app nunca fica sem ícone
             pm.setComponentEnabledSetting(comp(ctx, nome), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-            pm.setComponentEnabledSetting(comp(ctx, outro), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
-        }
+            TODOS.filter { it != nome }.forEach {
+                pm.setComponentEnabledSetting(comp(ctx, it), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+            }
+        }.onFailure { Registro.erro(ctx, "Ícone", "não consegui trocar o ícone para $nome", it) }
         prefs(ctx).edit().remove(PENDENTE).apply()
     }
 
     /**
      * Conserta estados quebrados de versões anteriores: nenhum ícone ligado
-     * (o app sumiria da tela inicial) ou os dois ligados (ícone duplicado).
+     * (o app sumiria da tela inicial) ou vários ligados (ícone duplicado).
      */
     fun curar(ctx: Context) = runCatching {
-        val pm = ctx.packageManager
-        val roxo = ligado(ctx, ROXO, true)
-        val dourado = ligado(ctx, DOURADO, false)
+        val l = ligados(ctx)
         when {
-            !roxo && !dourado -> pm.setComponentEnabledSetting(comp(ctx, ROXO), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-            roxo && dourado && pendente(ctx) == null -> prefs(ctx).edit().putString(PENDENTE, DOURADO).apply()
+            l.isEmpty() -> ctx.packageManager.setComponentEnabledSetting(comp(ctx, ROXO), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            l.size > 1 && pendente(ctx) == null -> prefs(ctx).edit().putString(PENDENTE, emUso(ctx)).apply()
         }
+    }
+
+    /** Nome e imagem de cada ícone (para Ajustes). */
+    fun nome(n: String) = when (n) {
+        DOURADO -> "Coruja dourada"
+        AZUL -> "Coruja no play · azul"
+        CINZA -> "Coruja no play · cinza"
+        else -> "Coruja roxa"
+    }
+
+    fun imagem(n: String) = when (n) {
+        DOURADO -> R.mipmap.ic_coruja_dourada
+        AZUL -> R.mipmap.ic_coruja_azul
+        CINZA -> R.mipmap.ic_coruja_cinza
+        else -> R.mipmap.ic_coruja_roxa
     }
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Coruja no play (arte do Júlio): a imagem inteira é o fundo, já com a coruja dentro da área segura. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_coruja_azul_fundo" />
+    <foreground android:drawable="@drawable/ic_icone_vazio" />
+</adaptive-icon>

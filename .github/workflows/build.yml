@@ -40,7 +40,10 @@ jobs:
       - name: Análise do código
         if: github.ref != 'refs/heads/main'
         continue-on-error: true
-        run: gradle lintDebug --no-daemon
+        run: |
+          gradle lintDebug --no-daemon || true
+          # mostra o resumo no próprio registro da compilação
+          grep -E ": (Error|Warning):" app/build/reports/lint-results-debug.txt | grep -v "Warning: .*(NewerVersionAvailable|GradleDependency|UnusedResources|IconMissingDensityFolder|ObsoleteSdkInt|SetTextI18n|HardcodedText)" | head -400 || true
 
       - name: Enviar análise
         if: github.ref != 'refs/heads/main'

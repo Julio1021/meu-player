@@ -493,6 +493,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         val f = MediaController.Builder(this, token).buildAsync()
         futuro = f
         f.addListener({
+            // a tela saiu (onStop) antes de a conexão terminar: este controle já foi liberado
+            if (futuro !== f || isDestroyed) return@addListener
             val c = runCatching { f.get() }.getOrNull() ?: return@addListener
             controle = c
             vista.player = c

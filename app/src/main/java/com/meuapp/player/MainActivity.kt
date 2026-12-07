@@ -1297,6 +1297,25 @@ class MainActivity : AppCompatActivity() {
         baixarComDownloadManager(url, ua, nome, mime ?: "application/octet-stream", Environment.DIRECTORY_DOWNLOADS)
     }
 
+    /** Página que falhou por falta de internet (reaberta sozinha quando a rede voltar). */
+    @Volatile private var urlSemRede: String? = null
+    private var vigiaRede: android.net.ConnectivityManager.NetworkCallback? = null
+
+    private fun vigiarRede() {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                val u = urlSemRede ?: return
+                principal.postDelayed({
+                    if (isDestroyed || urlSemRede != u) return@postDelayed
+                    urlSemRede = null
+                    webView.loadUrl(u)
+                }, 1500)   // dá um tempo para a conexão firmar
+            }
+        }
+        if (runCatching { cm.registerDefaultNetworkCallback(cb) }.isSuccess) vigiaRede = cb
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -1314,6 +1333,7 @@ class MainActivity : AppCompatActivity() {
         configurarBarras()
         configurarWebView()
         configurarVoltar()
+        vigiarRede()
         barra = BarraNavegacao(this, findViewById(R.id.root), R.id.nav_aulas, considerarBarrasDoSistema = false, fixa = false)
         webView.setOnScrollChangeListener { _, _, y, _, oy -> if (!playerAberto && customView == null) barra.rolou(y - oy) }
         // "Baixar" aparece junto com o menu (só no site, onde há vídeo para baixar)
@@ -1401,6 +1421,8 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                // navegou para outra página de verdade: esquece a que falhou sem internet
+                if (url != null && url.startsWith("http")) urlSemRede = null
                 url?.let { u -> runCatching { URL(u).let { origemPagina = "${it.protocol}://${it.host}" } } }
                 if (Midia.estado != null) {
                     Midia.estado = null
@@ -1483,9 +1505,13 @@ class MainActivity : AppCompatActivity() {
                 val codigo = error?.errorCode ?: 0
                 if (codigo == android.webkit.WebViewClient.ERROR_UNKNOWN && error?.description?.contains("ERR_ABORTED") == true) return
                 val endereco = request.url.toString()
+                val semRede = codigo == android.webkit.WebViewClient.ERROR_HOST_LOOKUP || codigo == android.webkit.WebViewClient.ERROR_CONNECT || codigo == android.webkit.WebViewClient.ERROR_TIMEOUT
+                // sem internet: a página volta sozinha quando a conexão voltar
+                urlSemRede = if (semRede) endereco else null
+                if (!semRede) Registro.info(applicationContext, "Site", "erro $codigo ao abrir ${request.url.host}")
                 val (titulo, explicacao) = when (codigo) {
                     android.webkit.WebViewClient.ERROR_HOST_LOOKUP, android.webkit.WebViewClient.ERROR_CONNECT, android.webkit.WebViewClient.ERROR_TIMEOUT ->
-                        "Sem conexão" to "Não consegui chegar ao site. Confira a internet e tente de novo."
+                        "Sem conexão" to "Não consegui chegar ao site. A página abre sozinha quando a internet voltar."
                     android.webkit.WebViewClient.ERROR_UNSUPPORTED_SCHEME ->
                         "Link não suportado" to "Este link é para outro app ou formato."
                     android.webkit.WebViewClient.ERROR_FAILED_SSL_HANDSHAKE ->
@@ -1835,6 +1861,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         principal.removeCallbacksAndMessages(null)
+        vigiaRede?.let { cb -> runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
+        vigiaRede = null
         Midia.comando = null
         Midia.estado = null
         PlayerService.atualizar(this)

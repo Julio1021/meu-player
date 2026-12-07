@@ -15,11 +15,12 @@ class YtFundoLogTest {
     }
 
     @Test
-    fun limitarFicaSoComAsUltimas50() {
-        val linhas = (1..60).map { "linha $it" }
+    fun limitarFicaSoComAsUltimas() {
+        val max = YtFundoLog.MAX_LINHAS
+        val linhas = (1..max + 10).map { "linha $it" }
         val cortadas = YtFundoLog.limitar(linhas)
-        assertEquals(50, cortadas.size)
+        assertEquals(max, cortadas.size)
         assertEquals("linha 11", cortadas.first())
-        assertEquals("linha 60", cortadas.last())
+        assertEquals("linha ${max + 10}", cortadas.last())
     }
 }

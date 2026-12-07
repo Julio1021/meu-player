@@ -129,6 +129,31 @@ class AjustesActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun testarEnvioVk() {
+        val espera = MaterialAlertDialogBuilder(this)
+            .setTitle("Testando o envio ao VK…")
+            .setMessage("Pedindo ao VK um endereço de envio e criando uma lista de teste (apagadas em seguida).")
+            .setCancelable(false)
+            .show()
+        Thread {
+            val txt = runCatching { Vk.testarEnvio(this) }.getOrElse { "Falhou: ${it.javaClass.simpleName}: ${it.message}" }
+            runOnUiThread {
+                espera.dismiss()
+                if (isDestroyed) return@runOnUiThread
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Teste de envio ao VK")
+                    .setMessage(txt)
+                    .setPositiveButton("Copiar") { _, _ ->
+                        getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Teste de envio ao VK", txt))
+                        Ui.aviso(this, "Copiado")
+                    }
+                    .setNegativeButton("Fechar", null)
+                    .show()
+            }
+        }.start()
+    }
+
     private fun mostrarErros() {
         val txt = ErrosPlayer.texto(this)
         MaterialAlertDialogBuilder(this)
@@ -274,6 +299,8 @@ class AjustesActivity : AppCompatActivity() {
         val nErros = ErrosPlayer.quantos(this)
         linha(ferr, R.drawable.ms_play, "Falhas do player", if (nErros == 0) "Nenhuma registrada"
             else "$nErros registrada${if (nErros == 1) "" else "s"}  ·  toque para ver e copiar") { mostrarErros() }
+        divisor(ferr)
+        linha(ferr, R.drawable.ms_nuvem, "Testar envio ao VK", "Confere se dá para mandar os downloads ao VK (não envia nada)") { testarEnvioVk() }
         divisor(ferr)
         linha(ferr, R.drawable.ms_aulas, "Investigar o curso", "Relatório do índice do curso (para as playlists)") {
             startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "investigar_curso")

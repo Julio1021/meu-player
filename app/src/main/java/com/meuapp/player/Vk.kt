@@ -326,6 +326,77 @@ object Vk {
         return v.optJSONObject("files")?.let { escolher(it) } ?: throw IOException("VK: vídeo sem arquivo nesta qualidade.")
     }
 
+    // ---------------------------------------------------------------- teste de envio
+
+    /** Só o endereço, sem a assinatura (o relatório não guarda nada que dê acesso). */
+    private fun semAssinatura(u: String) = u.substringBefore('?').let { if (it.length > 90) it.take(90) + "…" else it }
+
+    private fun resumoErro(e: Throwable) = when (e) {
+        is SemLogin -> "sem login (${e.message})"
+        else -> "${e.javaClass.simpleName}: ${e.message}"
+    }
+
+    /**
+     * Testa, sem enviar vídeo nenhum, se o acesso do app pode enviar vídeos e criar
+     * listas no VK: pede um endereço de envio (video.save) e apaga a reserva na hora;
+     * cria uma lista privada de teste e apaga. Devolve o relatório.
+     */
+    fun testarEnvio(ctx: Context): String {
+        val sb = StringBuilder("TESTE DE ENVIO AO VK — Meu Player ${runCatching { versaoApp(ctx) }.getOrDefault("?")}\n")
+        sb.append(java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date())).append("\n\n")
+        fun l(t: String) { sb.append(t).append('\n') }
+        appCtx = ctx.applicationContext
+        val dono = usuario(ctx)
+        l("1. Login: " + (dono?.let { "ok (conta $it)" } ?: "não encontrado — abra o VK Vídeo na aba Site"))
+        if (dono == null) return sb.toString()
+
+        // 2. reservar um envio (sem mandar arquivo) e apagar a reserva
+        var podeEnviar = false
+        for (base in listOf(API, "https://api.vk.ru/method")) {
+            val nome = if (base == API) "api.vkvideo.ru" else "api.vk.ru"
+            try {
+                val r = chamar(ctx, "video.save", mapOf("name" to "Teste do Meu Player (apagar)", "description" to "Teste automático — pode apagar",
+                    "privacy_view" to "only_me", "privacy_comment" to "only_me", "is_private" to "1", "wallpost" to "0", "no_comments" to "1"), base = base)
+                val resp = r.optJSONObject("response")
+                val url = resp?.optString("upload_url").orEmpty()
+                val vid = resp?.optLong("video_id") ?: 0L
+                l("2. Endereço de envio ($nome): " + if (url.startsWith("http")) "OK  →  ${semAssinatura(url)}" else "veio sem endereço: ${resp?.toString()?.take(200)}")
+                l("   campos da resposta: " + (resp?.keys()?.asSequence()?.joinToString(", ") ?: "—"))
+                if (url.startsWith("http")) podeEnviar = true
+                if (vid > 0) {
+                    val del = runCatching { chamar(ctx, "video.delete", mapOf("video_id" to "$vid", "owner_id" to (resp?.optLong("owner_id")?.takeIf { it != 0L }?.toString() ?: dono)), base = base) }
+                    l("   reserva de teste apagada: " + del.fold({ "ok" }, { "não (${resumoErro(it)}) — apague \"Teste do Meu Player\" no VK" }))
+                }
+                if (podeEnviar) break
+            } catch (e: Exception) {
+                l("2. Endereço de envio ($nome): RECUSADO — ${resumoErro(e)}")
+            }
+        }
+
+        // 3. criar e apagar uma lista privada
+        try {
+            val r = chamar(ctx, "video.addAlbum", mapOf("title" to "Meu Player · teste (apagar)", "privacy" to "only_me"))
+            val id = r.optJSONObject("response")?.optLong("album_id") ?: r.optLong("response")
+            l("3. Criar lista privada: " + if (id > 0) "OK (lista $id)" else "resposta inesperada: ${r.toString().take(200)}")
+            if (id > 0) {
+                val del = runCatching { chamar(ctx, "video.deleteAlbum", mapOf("album_id" to "$id")) }
+                l("   lista de teste apagada: " + del.fold({ "ok" }, { "não (${resumoErro(it)}) — apague \"Meu Player · teste\" no VK" }))
+            }
+        } catch (e: Exception) {
+            l("3. Criar lista privada: RECUSADO — ${resumoErro(e)}")
+        }
+
+        // 4. ler as listas (para escolher o destino)
+        l("4. Ler suas listas: " + runCatching {
+            chamar(ctx, "video.getAlbums", mapOf("owner_id" to dono, "count" to "1")).optJSONObject("response")?.optInt("count")
+        }.fold({ "ok ($it listas)" }, { "RECUSADO — ${resumoErro(it)}" }))
+
+        l("")
+        l(if (podeEnviar) "CONCLUSÃO: dá para enviar os downloads ao VK com o acesso atual."
+          else "CONCLUSÃO: o acesso atual não permite enviar. Próximo passo: investigar o envio pelo site do VK.")
+        return sb.toString()
+    }
+
     /** Cabeçalhos para o servidor de vídeo do VK. */
     fun cabecalhos(ctx: Context): Map<String, String> = mapOf("User-Agent" to ua(ctx), "Referer" to "$SITE/", "Origin" to SITE)
 

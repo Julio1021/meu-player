@@ -35,6 +35,21 @@ jobs:
         continue-on-error: true
         run: gradle testDebugUnitTest --no-daemon
 
+      # Análise do código (Android Lint) só nos ramos de teste: aponta erros
+      # prováveis sem atrasar nem bloquear as versões publicadas.
+      - name: Análise do código
+        if: github.ref != 'refs/heads/main'
+        continue-on-error: true
+        run: gradle lintDebug --no-daemon
+
+      - name: Enviar análise
+        if: github.ref != 'refs/heads/main'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: analise-lint
+          path: app/build/reports/lint-results-debug.*
+
       - name: Enviar APK
         uses: actions/upload-artifact@v4
         with:

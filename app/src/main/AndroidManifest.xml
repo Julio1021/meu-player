@@ -14,8 +14,8 @@
         android:hardwareAccelerated="true"
         android:largeHeap="true"
         android:name=".App"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_coruja_azul"
+        android:roundIcon="@mipmap/ic_coruja_azul"
         android:label="Meu Player"
         android:theme="@style/Theme.MeuPlayer">
 
@@ -28,43 +28,22 @@
             android:name=".PlaylistsActivity"
             android:exported="true" />
 
-        <!-- Ícone do app: roxo ou dourado (Ajustes > Ícone do app); só um fica ativo -->
-        <activity-alias
-            android:name=".IconeRoxo"
-            android:targetActivity=".PlaylistsActivity"
-            android:icon="@mipmap/ic_coruja_roxa"
-            android:roundIcon="@mipmap/ic_coruja_roxa"
-            android:enabled="true"
-            android:exported="true">
+        <!-- Ícone do app: só a coruja no play (azul é o padrão). Depois de cada atualização,
+             o receptor abaixo confere que sobrou um ícone na tela inicial. -->
+        <receiver
+            android:name=".AtualizouReceiver"
+            android:exported="false">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
-        </activity-alias>
-        <activity-alias
-            android:name=".IconeDourado"
-            android:targetActivity=".PlaylistsActivity"
-            android:icon="@mipmap/ic_coruja_dourada"
-            android:roundIcon="@mipmap/ic_coruja_dourada"
-            android:enabled="false"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
-        </activity-alias>
+        </receiver>
+
         <activity-alias
             android:name=".IconeAzul"
             android:targetActivity=".PlaylistsActivity"
             android:icon="@mipmap/ic_coruja_azul"
             android:roundIcon="@mipmap/ic_coruja_azul"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

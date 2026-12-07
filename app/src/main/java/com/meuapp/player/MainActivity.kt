@@ -89,10 +89,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun salvarArquivo(nome: String, mime: String, base64: String) {
             try {
+                val limpo = nome.substringAfterLast('/').substringAfterLast('\\')
+                    .replace(Regex("[\\x00-\\x1f:*?\"<>|]"), "_").trim().trimStart('.').take(150).ifBlank { "arquivo" }
                 val bytes = Base64.decode(base64, Base64.DEFAULT)
-                salvarEmDownloads(nome, mime.ifEmpty { "application/octet-stream" }, bytes)
-                runOnUiThread { aviso("Salvo em Downloads: $nome") }
-            } catch (e: Exception) {
+                salvarEmDownloads(limpo, mime.ifEmpty { "application/octet-stream" }, bytes)
+                runOnUiThread { aviso("Salvo em Downloads: $limpo") }
+            } catch (e: Throwable) {
+                Registro.erro(applicationContext, "Site", "não salvou o arquivo \"${nome.take(60)}\"", e)
                 runOnUiThread { aviso("Não foi possível salvar o arquivo") }
             }
         }
@@ -134,7 +137,7 @@ class MainActivity : AppCompatActivity() {
                                 .put("rotulo", "${v.altura}p" + if (v.largura > 0) "  (${v.largura}×${v.altura})" else ""))
                         }
                     runOnUiThread {
-                        webView.evaluateJavascript(
+                        if (!isDestroyed) webView.evaluateJavascript(
                             "window.__mp && window.__mp.qualidades($lista, $alvoAltura)", null)
                     }
                 }.start()
@@ -159,7 +162,10 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun abrirFora(url: String) = runOnUiThread {
-            runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            val u = runCatching { android.net.Uri.parse(url) }.getOrNull() ?: return@runOnUiThread
+            if (u.scheme != "https" && u.scheme != "http") return@runOnUiThread   // só links de site
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                .onFailure { this@MainActivity.aviso("Nenhum navegador para abrir o link") }
         }
 
         @JavascriptInterface
@@ -1323,8 +1329,16 @@ class MainActivity : AppCompatActivity() {
         barra.extra = fab
         intent?.let { tratarAcao(it) }
 
-        if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState)
+        val ui = getSharedPreferences("ui", MODE_PRIVATE)
+        if (ui.getBoolean("motorVoltarInicio", false)) {
+            // a página anterior derrubava o motor: não a reabre
+            ui.edit().remove("motorVoltarInicio").apply()
+            webView.loadUrl(URL_INICIAL)
+            principal.postDelayed({ aviso("A página anterior travava o site; voltei ao início") }, 800)
+        } else if (savedInstanceState != null && webView.restoreState(savedInstanceState) != null) {
+            // página e histórico restaurados
+        } else if (savedInstanceState != null) {
+            webView.loadUrl(ui.getString("ultimaPagina", null) ?: URL_INICIAL)
         } else {
             // Reabre na última página visitada.
             val ultima = getSharedPreferences("ui", MODE_PRIVATE).getString("ultimaPagina", null)
@@ -1411,9 +1425,17 @@ class MainActivity : AppCompatActivity() {
             override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
                 Registro.erro(applicationContext, "Site", "O Android encerrou o motor da página (" +
                     (if (detail?.didCrash() == true) "falha interna" else "falta de memória") + "); tela recriada")
-                runCatching { getSharedPreferences("ui", MODE_PRIVATE).edit().putInt("motorReiniciado",
-                    getSharedPreferences("ui", MODE_PRIVATE).getInt("motorReiniciado", 0) + 1).apply() }
-                recreate()
+                val ui = getSharedPreferences("ui", MODE_PRIVATE)
+                val agora = System.currentTimeMillis()
+                val seguidas = if (agora - ui.getLong("motorCaiuEm", 0) < 60_000) ui.getInt("motorSeguidas", 0) + 1 else 1
+                val ed = ui.edit().putLong("motorCaiuEm", agora).putInt("motorSeguidas", seguidas)
+                // caiu 3 vezes em 1 minuto: a página que estava aberta é a causa; reabre no início
+                if (seguidas >= 3) {
+                    ed.remove("ultimaPagina").putInt("motorSeguidas", 0).putBoolean("motorVoltarInicio", true)
+                    Registro.erro(applicationContext, "Site", "o motor caiu 3 vezes seguidas; voltando à página inicial")
+                }
+                ed.commit()
+                if (!isFinishing && !isDestroyed) recreate()
                 return true
             }
 
@@ -1477,13 +1499,13 @@ class MainActivity : AppCompatActivity() {
                     <h3 style="margin-bottom:8px">${esc(titulo)}</h3>
                     <p style="color:#aaa;font-size:14px;margin:0 0 6px">${esc(explicacao)}</p>
                     <p style="color:#777;font-size:12px;word-break:break-all;margin:0 0 22px">${esc(error?.description?.toString() ?: "")}<br>${esc(endereco)}</p>
-                    <button onclick="location.href='${esc(endereco)}'"
+                    <button data-u="${esc(endereco)}" onclick="location.href=this.dataset.u"
                       style="padding:12px 24px;font-size:16px;border:0;border-radius:22px;margin:6px">Tentar de novo</button><br>
                     <button onclick="MeuPlayerApp.voltarPagina()"
                       style="padding:12px 24px;font-size:16px;border:0;border-radius:22px;margin:6px;background:#2a2f38;color:#eee">Voltar</button>
                     <button onclick="MeuPlayerApp.paginaInicial()"
                       style="padding:12px 24px;font-size:16px;border:0;border-radius:22px;margin:6px;background:#2a2f38;color:#eee">Página inicial</button><br>
-                    <button onclick="MeuPlayerApp.abrirFora('${esc(endereco)}')"
+                    <button data-u="${esc(endereco)}" onclick="MeuPlayerApp.abrirFora(this.dataset.u)"
                       style="padding:12px 24px;font-size:16px;border:0;border-radius:22px;margin:6px;background:#2a2f38;color:#eee">Abrir no navegador</button>
                     <button onclick="MeuPlayerApp.abrirDownloads()"
                       style="padding:12px 24px;font-size:16px;border:0;border-radius:22px;margin:6px;background:#3ea6ff;color:#fff">Meus downloads</button>
@@ -1812,6 +1834,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        principal.removeCallbacksAndMessages(null)
         Midia.comando = null
         Midia.estado = null
         PlayerService.atualizar(this)

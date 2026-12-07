@@ -25,6 +25,21 @@ tela e a navegação é a de sempre. O player fecha de vez quando o usuário pau
 o 2º plano está desligado, a playlist terminou ou o vídeo deu erro. Cada Voltar
 fica registrado em Ajustes > Sobre > "Diagnóstico do 2º plano do YouTube".
 
+## Tema Azul Céu (v10.12)
+
+Tema claro novo em Ajustes > Aparência > Tema: fundo quase branco com
+leve tom azulado (`#F4FAFF` → `#B9DCFF`), texto azulado escuro (`#0E1E33`)
+e destaque no azul vivo do print (`#0174E9`, amostrado do balão de
+mensagem; o destaque de texto/ícone é `#0060C2`, escurecido para ler bem
+sobre branco). O vidro ficou mais nítido só neste tema: cartões brancos
+mais opacos (`#F5FFFFFF` → `#C8FFFFFF`) com borda branca cheia, sobre
+brilhos azuis mais fortes no fundo. Os menus também melhoraram: a barra
+de navegação ganhou borda na cor do tema e mais elevação, a linha do tema
+escolhido fica marcada com o destaque azul, e as folhas (menu do site,
+escolha de tema) têm mais espaçamento e o desfoque atrás dos diálogos
+subiu de 28dp para 32dp. O player, o 2º plano do YouTube, a qualidade
+automática, o VK/pCloud, o progresso e os downloads não mudam.
+
 ```bash
 gradle testDebugUnitTest  # testes da extração, sem emulador
 gradle assembleDebug      # APK em app/build/outputs/apk/debug/

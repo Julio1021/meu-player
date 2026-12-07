@@ -64,7 +64,7 @@
 
 
 
-    <!-- ===== Os cinco temas de vidro (cores das telas em TemasVidro.kt) ===== -->
+    <!-- ===== Os temas de vidro (cores das telas em TemasVidro.kt) ===== -->
     <!-- Vidro: grafite e laranja -->
     <style name="Theme.MeuPlayer.T.Vidro" parent="Theme.MeuPlayer">
         <item name="colorPrimary">#FF9F0A</item>
@@ -299,6 +299,36 @@
     </style>
 
     <style name="Theme.MeuPlayer.T.Estrategia.Video" parent="Theme.MeuPlayer.T.Estrategia">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <!-- Azul Céu: vidro branco nítido sobre céu claro, azul vivo #0174E9 -->
+    <style name="Theme.MeuPlayer.T.AzulCeu" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#0060C2</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#0060C2</item>
+        <item name="colorSecondaryContainer">#240060C2</item>
+        <item name="colorOnSecondaryContainer">#004A96</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#0E1E33</item>
+        <item name="colorOnSurfaceVariant">#4A657F</item>
+        <item name="colorSurfaceContainer">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFFFFF</item>
+        <item name="colorSurfaceContainerHigh">#F4FAFF</item>
+        <item name="colorSurfaceContainerHighest">#E6F2FF</item>
+        <item name="colorOutline">#BFD9F2</item>
+        <item name="colorOutlineVariant">#DCEEFF</item>
+        <item name="android:colorBackground">#EAF4FF</item>
+        <item name="android:windowBackground">#EAF4FF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="materialAlertDialogTheme">@style/Sobreposicao.Dialogo</item>
+        <item name="bottomSheetDialogTheme">@style/Sobreposicao.Folha</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.T.AzulCeu.Video" parent="Theme.MeuPlayer.T.AzulCeu">
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>

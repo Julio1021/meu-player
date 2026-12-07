@@ -366,8 +366,14 @@ class AjustesActivity : AppCompatActivity() {
             val l = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(22), dp(10), dp(18), dp(10))
-                background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+                setPadding(dp(22), dp(12), dp(18), dp(12))
+                // o tema escolhido fica marcado com o destaque do tema, não só com o ✓
+                if (t.id == atual) {
+                    background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(14).toFloat())
+                    foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+                } else {
+                    background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+                }
                 isClickable = true
                 contentDescription = "Tema ${t.nome}"
                 setOnClickListener {
@@ -387,7 +393,7 @@ class AjustesActivity : AppCompatActivity() {
             if (t.id == atual) l.addView(ImageView(this).apply {
                 setImageResource(R.drawable.ms_check); imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_destaque))
             }, LinearLayout.LayoutParams(dp(22), dp(22)))
-            lista.addView(l)
+            lista.addView(l, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), dp(2), dp(10), dp(2)) })
         }
         folha.setContentView(ScrollView(this).apply { addView(lista) })
         folha.show()

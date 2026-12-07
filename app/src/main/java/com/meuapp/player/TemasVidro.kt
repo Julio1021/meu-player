@@ -7,7 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 
 /**
- * Os cinco temas do app, todos de vidro: o fundo tem brilhos fortes na cor
+ * Os temas do app, todos de vidro: o fundo tem brilhos fortes na cor
  * principal (é o que dá o efeito de vidro aos cartões translúcidos por cima),
  * os cartões têm um reflexo de luz no alto e borda clara, e a cor principal
  * aparece no cartão de destaque, nos botões, nos ícones e na barra.
@@ -105,6 +105,9 @@ object TemasVidro {
     // vidro: reflexo de luz no alto, mais transparente embaixo
     private val VIDRO_ESCURO = intArrayOf(0x33FFFFFF, 0x1AFFFFFF, 0x0DFFFFFF)
     private val VIDRO_CLARO = intArrayOf(0xEBFFFFFF.toInt(), 0xC7FFFFFF.toInt(), 0xADFFFFFF.toInt())
+    // vidro mais nítido do Azul Céu: branco mais opaco do alto a baixo, para o
+    // cartão saltar sobre o fundo azul-claro (a borda branca cheia faz o contorno)
+    private val VIDRO_AZUL_CEU = intArrayOf(0xF5FFFFFF.toInt(), 0xDEFFFFFF.toInt(), 0xC8FFFFFF.toInt())
 
     /** Conteúdo do cartão de destaque em cor forte: texto branco. */
     private val HEROI_BRANCO = Brilho.Heroi(
@@ -262,10 +265,32 @@ object TemasVidro {
         heroi = HEROI_BRANCO
     )
 
+    /** Azul Céu — vidro branco nítido sobre céu claro, azul vivo do print (claro).
+     *  O destaque de texto/ícone (#0060C2) é o azul amostrado (#0174E9) escurecido
+     *  para ler bem sobre branco (contraste 6,1:1); o azul amostrado aparece
+     *  no degradê do cartão de destaque e nos brilhos do fundo. */
+    val AZUL_CEU = TemaVidro(
+        escuro = false, estilo = R.style.Theme_MeuPlayer_T_AzulCeu, estiloVideo = R.style.Theme_MeuPlayer_T_AzulCeu_Video,
+        solido = c("EAF4FF"), superficieSolida = Color.WHITE,
+        cores = claro(c("0060C2"), c("0E1E33"), c("4A657F"), 0xCCE6F2FF.toInt(), 0x240A3D91,
+            c("D9EBFF"), c("0174E9"), c("005CB8"), c("1D8752"), c("C73A2E"), c("A65F00")),
+        base = intArrayOf(c("F4FAFF"), c("DCEEFF"), c("B9DCFF")),
+        brilhos = listOf(
+            TemaVidro.Luz(0xB30174E9.toInt(), 1.0f, 0.0f, 0.58f),
+            TemaVidro.Luz(0x8056B8FF.toInt(), 0.0f, 0.92f, 0.52f),
+            TemaVidro.Luz(0x4D2E9BFF, 0.0f, 0.18f, 0.36f),
+            TemaVidro.Luz(0x8CFFFFFF.toInt(), 0.80f, 0.60f, 0.30f)
+        ),
+        vidro = VIDRO_AZUL_CEU, bordaVidro = 0xFFFFFFFF.toInt(),
+        destaque = intArrayOf(c("2E9BFF"), c("0174E9"), c("005CB8")), bordaDestaque = 0x59FFFFFF,
+        heroi = HEROI_BRANCO
+    )
+
     fun de(id: Int): TemaVidro = when (id) {
         App.TEMA_QCONCURSOS -> QCONCURSOS
         App.TEMA_CARREIRAS -> CARREIRAS
         App.TEMA_ESTRATEGIA -> ESTRATEGIA
+        App.TEMA_AZUL_CEU -> AZUL_CEU
         App.TEMA_VIDRO -> VIDRO
         App.TEMA_SAFIRA -> SAFIRA
         App.TEMA_ESMERALDA -> ESMERALDA

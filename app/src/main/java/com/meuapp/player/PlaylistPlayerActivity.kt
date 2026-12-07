@@ -56,7 +56,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
          * Monta a playlist do capítulo e abre o player no vídeo [videoId]
          * (de onde parou, se ainda não terminou).
          */
-        fun tocar(ctx: Context, slug: String, chapterId: String, nomeCapitulo: String, secoes: List<Secao>, videoId: String?) {
+        fun tocar(ctx: Context, slug: String, chapterId: String, nomeCapitulo: String, secoes: List<Secao>, videoId: String?,
+                  tocarJa: Boolean = true) {
             // YouTube: toca no player do YouTube do app (o mesmo progresso)
             if (YtSite.eh(slug)) { YtPlayerActivity.abrir(ctx, chapterId, videoId?.let { YtSite.idVideo(it) }); return }
             PlaylistAtual.slug = slug
@@ -117,7 +118,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             val e = ids.getOrNull(inicio)?.let { Progresso.de(ctx, it) }
             val pos = if (e != null && !e.concluido && (e.duracao == 0L || e.posicao < e.duracao * 95 / 100)) e.posicao else 0L
             ctx.startActivity(Intent(ctx, PlaylistPlayerActivity::class.java)
-                .putExtra("iniciar", true).putExtra("indice", inicio).putExtra("posicao", pos)
+                .putExtra("iniciar", true).putExtra("indice", inicio).putExtra("posicao", pos).putExtra("pausado", !tocarJa)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
         }
     }
@@ -561,7 +562,11 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 intent.removeExtra("iniciar")
                 c.setMediaItems(PlaylistAtual.itens.values.toList(), intent.getIntExtra("indice", 0), intent.getLongExtra("posicao", 0))
                 c.prepare()
-                c.play()
+                if (!intent.getBooleanExtra("pausado", false)) c.play()
+            } else if (c.mediaItemCount == 0) {
+                // voltou depois de um tempo com a aula pausada: o Android encerrou o player em
+                // segundo plano. Remonta a playlist parada no mesmo ponto, pronta para o play.
+                restaurar(c)
             }
             listaMontadaPara = -1
             atualizarTopo()
@@ -577,13 +582,71 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             intent.removeExtra("iniciar")
             c.setMediaItems(PlaylistAtual.itens.values.toList(), intent.getIntExtra("indice", 0), intent.getLongExtra("posicao", 0))
             c.prepare()
-            c.play()
+            if (!intent.getBooleanExtra("pausado", false)) c.play()
             listaMontadaPara = -1
+            atualizarTopo()
         }
+    }
+
+    /** Última aula aberta neste player (para remontar a playlist se o Android encerrar o player). */
+    private fun guardarUltima() {
+        val id = controle?.currentMediaItem?.mediaId ?: return
+        if (PlaylistAtual.slug.isBlank()) return
+        getSharedPreferences("player_ultimo", MODE_PRIVATE).edit()
+            .putString("slug", PlaylistAtual.slug).putString("capitulo", PlaylistAtual.chapterId)
+            .putString("nome", PlaylistAtual.nomeCapitulo).putString("id", id).apply()
+    }
+
+    private var restaurando = false
+
+    /**
+     * O player voltou vazio (serviço encerrado pelo Android com a aula pausada).
+     * Com a playlist ainda na memória, remonta na hora; se o app inteiro foi fechado
+     * pelo sistema, recarrega o capítulo (do que já está guardado no celular). Sempre pausado.
+     */
+    private fun restaurar(c: MediaController) {
+        if (restaurando) return
+        val ult = getSharedPreferences("player_ultimo", MODE_PRIVATE)
+        val idSalvo = ult.getString("id", null)
+        if (PlaylistAtual.itens.isNotEmpty()) {
+            val ids = PlaylistAtual.itens.keys.toList()
+            val i = ids.indexOf(idSalvo).coerceAtLeast(0)
+            val e = Progresso.de(this, ids[i])
+            val pos = if (!e.concluido && (e.duracao == 0L || e.posicao < e.duracao * 95 / 100)) e.posicao else 0L
+            c.setMediaItems(PlaylistAtual.itens.values.toList(), i, pos)
+            c.prepare()
+            Registro.info(this, "Player", "playlist remontada depois de o Android encerrar o player (aula pausada)")
+            return
+        }
+        val slug = ult.getString("slug", null)
+        val capId = ult.getString("capitulo", null)
+        if (slug == null || capId == null) { finish(); return }
+        restaurando = true
+        Ui.aviso(this, "Retomando a aula de onde parou…")
+        Thread {
+            val r = runCatching {
+                val ind = CursoApi.indice(this, slug, atualizar = false)
+                val cap = ind.capitulos.firstOrNull { it.chapterId == capId } ?: throw IllegalStateException("capítulo não encontrado")
+                cap to CursoApi.secoes(this, slug, cap, false) { _, _ -> }
+            }
+            runOnUiThread {
+                restaurando = false
+                if (isDestroyed) return@runOnUiThread
+                r.onSuccess { (cap, secoes) ->
+                    Registro.info(this, "Player", "playlist recarregada depois de o Android fechar o app (aula pausada)")
+                    tocar(this, slug, cap.chapterId, ult.getString("nome", null) ?: cap.nome, secoes, idSalvo, tocarJa = false)
+                }.onFailure {
+                    Registro.erro(this, "Player", "não consegui remontar a playlist ao voltar", it)
+                    Ui.aviso(this, "Não consegui retomar esta aula. Abra-a de novo pela lista.")
+                    finish()
+                }
+            }
+        }.start()
     }
 
     override fun onStop() {
         super.onStop()
+        guardarUltima()
         vista.removeCallbacks(relogio)
         PlaylistService.telaAtiva = false
         // saiu durante a contagem do "A seguir": em segundo plano segue para o próximo; fechando, só cancela

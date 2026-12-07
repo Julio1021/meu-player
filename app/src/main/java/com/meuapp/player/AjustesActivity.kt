@@ -144,6 +144,22 @@ class AjustesActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Registro do Voltar no player do YouTube (v10.5): ver e copiar, como em "Falhas do player". */
+    private fun mostrarLogFundo() {
+        val txt = YtFundoLog.texto(this)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("2º plano do YouTube")
+            .setMessage(txt)
+            .setPositiveButton("Copiar") { _, _ ->
+                getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("2º plano do YouTube", txt))
+                Ui.aviso(this, "Copiado")
+            }
+            .setNeutralButton("Limpar") { _, _ -> YtFundoLog.limpar(this); montar() }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
     private fun escolherPrecarga(dadosMoveis: Boolean) {
         val atual = if (dadosMoveis) Precarga.dados(this) else Precarga.wifi(this)
         MaterialAlertDialogBuilder(this)
@@ -298,6 +314,8 @@ class AjustesActivity : AppCompatActivity() {
         linha(sobre, null, "Projeto no GitHub", "github.com/Julio1021/meu-player") {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Julio1021/meu-player"))) }
         }
+        divisor(sobre)
+        linha(sobre, null, "Diagnóstico do 2º plano do YouTube", "Registro do Voltar  ·  toque para ver e copiar") { mostrarLogFundo() }
     }
 
     private fun tamanho(b: Long) = HlsCliente.tamanhoTexto(b).ifEmpty { "0 MB" }

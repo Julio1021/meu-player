@@ -48,3 +48,4 @@ object YtFundoLog {
     /** Puro e testável: fica só com as últimas [max] linhas. */
     fun limitar(linhas: List<String>, max: Int = MAX_LINHAS): List<String> =
         if (linhas.size <= max) linhas else linhas.takeLast(max)
+}

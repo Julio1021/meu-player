@@ -26,6 +26,8 @@ destruir o player ao trazer a lista para frente. Cada Voltar registra a
 decisão em `yt_fundo_log.txt` — veja em Ajustes > Sobre > "Diagnóstico
 do 2º plano do YouTube" (ver e copiar).
 
+<!-- retrigger: build da branch falhou 8x sem log acessível; este commit só re-dispara o CI -->
+
 ```bash
 gradle testDebugUnitTest  # testes da extração, sem emulador
 gradle assembleDebug      # APK em app/build/outputs/apk/debug/

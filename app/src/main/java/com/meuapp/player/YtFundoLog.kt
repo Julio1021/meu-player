@@ -20,7 +20,7 @@ import java.util.Locale
  */
 object YtFundoLog {
     private const val ARQUIVO = "yt_fundo_log.txt"
-    const val MAX_LINHAS = 50
+    const val MAX_LINHAS = 120
 
     /** Gravação fora da tela (ler e regravar o arquivo na thread principal dava travadinhas). */
     private val disco = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -36,6 +36,17 @@ object YtFundoLog {
             val f = File(dir, ARQUIVO)
             val atuais = if (f.exists()) f.readLines() else emptyList()
             f.writeText((limitar(atuais + linha)).joinToString("\n") + "\n")
+        } }
+    }
+
+    /** Linha livre (ex.: mudanças de estado do player, retomadas automáticas). */
+    fun evento(ctx: Context, texto: String) {
+        val hora = SimpleDateFormat("dd/MM HH:mm:ss", Locale("pt", "BR")).format(Date())
+        val dir = ctx.applicationContext.filesDir
+        disco.execute { runCatching {
+            val f = File(dir, ARQUIVO)
+            val atuais = if (f.exists()) f.readLines() else emptyList()
+            f.writeText((limitar(atuais + "$hora $texto")).joinToString("\n") + "\n")
         } }
     }
 

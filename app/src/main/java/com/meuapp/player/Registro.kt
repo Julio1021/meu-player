@@ -144,8 +144,8 @@ object Registro {
         secao("Falhas do player")
         sb.append(ErrosPlayer.texto(ctx).trim()).append('\n')
 
-        secao("2º plano do YouTube (últimas linhas)")
-        sb.append(YtFundoLog.texto(ctx).lines().takeLast(15).joinToString("\n")).append('\n')
+        secao("Player do YouTube (últimas linhas)")
+        sb.append(YtFundoLog.texto(ctx).lines().takeLast(60).joinToString("\n")).append('\n')
 
         return semSegredos(sb.toString())
     }

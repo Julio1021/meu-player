@@ -429,6 +429,10 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         YouTube.marcarUltimo(ctx, p.id, v.id)
         // "Continuar assistindo" das Playlists (YouTube como curso)
         Progresso.ultimo(ctx, YtSite.SLUG, p.id, YouTube.chave(v.id))
+        fimTratado = null
+        tempoEm = System.currentTimeMillis()
+        carregouEm = System.currentTimeMillis()
+        anotar("carregando \"${v.titulo.take(40)}\" (${indice + 1} de ${p.videos.size})")
         if (pronto) js("carregar('${v.id}',$ini)")
         tela?.atualizar()
         notificar()
@@ -468,30 +472,69 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
 
     /** Última pausa pedida pelo app (botão, notificação, fone, timer): o resto é pausa "sozinha". */
     private var pausaPedidaEm = 0L
+    /** Última pausa que ninguém pediu (pode ter sido o bloqueio da tela). */
+    private var pausaSozinhaEm = 0L
+    /** Última atualização de tempo vinda da página (para notar um vídeo que acabou sem avisar). */
+    private var tempoEm = 0L
+    /** Vídeo cujo fim já foi tratado (evita pular dois de uma vez). */
+    private var fimTratado: String? = null
+    private var retomadasAuto = 0
+    private var retomadasDesde = 0L
+
+    private fun anotar(t: String) { app?.let { YtFundoLog.evento(it, t) } }
+
+    private fun nomeEstado(s: Int) = when (s) {
+        -1 -> "não iniciado"; 0 -> "terminou"; 1 -> "tocando"; 2 -> "pausado"; 3 -> "carregando"; 5 -> "na fila"; else -> "$s"
+    }
 
     private fun aoMudarEstado(s: Int) {
+        val agora = System.currentTimeMillis()
         when (s) {
             1, 3 -> manterAcordado(true)
             else -> manterAcordado(false)
         }
-        if (s == 2 && tocando && System.currentTimeMillis() - pausaPedidaEm > 4000 &&
-            System.currentTimeMillis() - telaApagouEm < 6000) handler.postDelayed({ retomarSeBloqueioPausou() }, 400)
         if (s == 1) vigiarTela()
-        if (s == 2 && tocando && System.currentTimeMillis() - pausaPedidaEm > 4000 && (tela == null || !telaLigada())) app?.let {
-            // ajuda a achar a causa se voltar a acontecer
-            Registro.info(it, "YouTube", "o vídeo pausou sem pedido (tela ${if (telaLigada()) "acesa" else "apagada"}, " +
-                "rede ${if (Qualidade.redeMedida(it)) "dados" else "Wi-Fi"}, em ${posAtual.toInt()} s de \"${atual?.titulo?.take(40) ?: "?"}\")")
-        }
+        val sozinha = s == 2 && tocando && agora - pausaPedidaEm > 3000
+        anotar("estado: ${nomeEstado(s)}" + (if (sozinha) " (ninguém pediu)" else "") +
+            " · tela ${if (telaLigada()) "acesa" else "apagada"} · ${posAtual.toInt()}s de ${durAtual.toInt()}s")
         when (s) {
             1 -> if (pausarAoVoltar) { pausarAoVoltar = false; js("pausar()") } else {
                 estadoAtual = s; tocando = true; js("taxa($velocidade)"); aplicarQualidade(forcar = true); erroCodigo = null; tela?.erro(null) }
-            2 -> { estadoAtual = s; tocando = false; guardar() }
-            0 -> { estadoAtual = s; tocando = false; aoTerminar() }
+            2 -> {
+                estadoAtual = s; tocando = false; guardar()
+                if (sozinha) {
+                    pausaSozinhaEm = agora
+                    // pausou com a tela já apagada (ou apagando agora): foi o bloqueio, não você
+                    if (!telaLigada() || agora - telaApagouEm < 1500) retomarSozinho("a página pausou ao bloquear a tela")
+                }
+            }
+            0 -> { estadoAtual = s; tocando = false; tratarFim("o vídeo terminou") }
             // carregando (3) ou na fila (5): não muda [tocando] — o vídeo não foi pausado
-            3, 5 -> { estadoAtual = s }
+            3 -> { estadoAtual = s }
+            // vídeo seguinte só "na fila" (a página não deu o play sozinha): dá o play
+            5 -> { estadoAtual = s; if (!pausarAoVoltar && agora - pausaPedidaEm > 3000) retomarSozinho("o próximo vídeo ficou parado na fila") }
         }
         notificar()
         tela?.atualizar()
+    }
+
+    /** Dá o play de novo (com trava contra repetir sem fim). */
+    private fun retomarSozinho(motivo: String) {
+        if (!fundo() && tela == null) return
+        val agora = System.currentTimeMillis()
+        if (agora - retomadasDesde > 10 * 60_000L) { retomadasDesde = agora; retomadasAuto = 0 }
+        if (++retomadasAuto > 30) { anotar("não retomei ($motivo): muitas vezes seguidas"); return }
+        anotar("retomei: $motivo")
+        js("retomar()")
+    }
+
+    /** Fim do vídeo (pelo aviso da página ou percebido pelo tempo): passa para o próximo, uma vez só. */
+    private fun tratarFim(motivo: String) {
+        val id = atual?.id ?: return
+        if (fimTratado == id) return
+        fimTratado = id
+        anotar("fim: $motivo → próximo")
+        aoTerminar()
     }
 
     /** Quando a tela apagou pela última vez (bloqueio). */
@@ -503,11 +546,11 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         if (vigiaTela != null) return
         val r = object : android.content.BroadcastReceiver() {
             override fun onReceive(c: Context, i: android.content.Intent) {
-                if (i.action == android.content.Intent.ACTION_SCREEN_OFF) {
-                    telaApagouEm = System.currentTimeMillis()
-                    // a página pode pausar logo depois do bloqueio: confere
-                    if (tocando) handler.postDelayed({ retomarSeBloqueioPausou() }, 1500)
-                }
+                if (i.action != android.content.Intent.ACTION_SCREEN_OFF) return
+                val agora = System.currentTimeMillis()
+                telaApagouEm = agora
+                // a página pausou um instante antes do aviso de tela apagada chegar: foi o bloqueio
+                if (!tocando && estadoAtual == 2 && agora - pausaSozinhaEm < 1500) retomarSozinho("a página pausou ao bloquear a tela")
             }
         }
         runCatching {
@@ -517,16 +560,22 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         }
     }
 
-    /** Pausa que veio do bloqueio da tela (e não de você): com o 2º plano ligado, continua tocando. */
-    private var retomadasBloqueio = 0
-    private fun retomarSeBloqueioPausou() {
+    /**
+     * Vigia (a cada segundo, fora da página): com a tela apagada a página às vezes não
+     * avisa que o vídeo acabou, ou não dá o play no seguinte. Aqui isso é percebido e resolvido.
+     */
+    private fun vigiarReproducao() {
+        val v = atual ?: return
         val agora = System.currentTimeMillis()
-        if (tocando || estadoAtual != 2 || !fundo() || playlist == null) return
-        if (agora - telaApagouEm > 6000 || agora - pausaPedidaEm < 6000 || telaLigada()) return
-        if (++retomadasBloqueio > 20) return     // trava de segurança
-        app?.let { Registro.info(it, "YouTube", "a página pausou ao bloquear a tela; voltou a tocar") }
-        js("retomar()")
+        // tocando, chegou ao fim e a página parou de mandar o tempo: acabou sem avisar
+        if (estadoAtual == 1 && durAtual > 0 && posAtual >= durAtual - 1.5 && agora - tempoEm > 2500 && fimTratado != v.id)
+            tratarFim("chegou ao fim sem aviso da página")
+        // vídeo novo que não começou em 8 s (sem pausa pedida): dá o play
+        if (carregouEm > 0 && agora - carregouEm in 8000..9000 && estadoAtual != 1 && estadoAtual != 2 && agora - pausaPedidaEm > 8000)
+            retomarSozinho("o próximo vídeo não começou sozinho")
     }
+
+    private var carregouEm = 0L
 
     private fun telaLigada() = runCatching {
         (app?.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive != false
@@ -535,6 +584,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
     private fun aoTempo(pos: Double, dur: Double) {
         if (pos <= 0 && dur <= 0) return
         val ctx = app ?: return
+        if (pos != posAtual) tempoEm = System.currentTimeMillis()
         posAtual = pos
         if (dur > 0 && durAtual.toInt() != dur.toInt()) {
             durAtual = dur
@@ -566,7 +616,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
             tela?.atualizar()
             return
         }
-        if (repetir == 1) { js("irPara(0)"); return }
+        if (repetir == 1) { anotar("repetir este vídeo está ligado: recomeçando"); fimTratado = null; js("irPara(0)"); return }
         proximo(manual = false)
     }
 
@@ -634,6 +684,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
             // mudou a rede (Wi-Fi ↔ dados) no modo automático: ajusta a qualidade
             // (confere a cada 10 s — perguntar a rede ao sistema todo segundo pesa)
             if (pronto && ++voltasRelogio % 10 == 0) aplicarQualidade()
+            if (pronto) vigiarReproducao()
             if (timerFim > 0) {
                 if (System.currentTimeMillis() >= timerFim) {
                     timerFim = 0

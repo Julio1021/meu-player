@@ -283,6 +283,8 @@ class MainActivity : AppCompatActivity() {
             .any { caminho.endsWith(it) } || u.contains(".m3u8", true)
         // login usado pelo site na API: guardado para as playlists funcionarem fora do site
         if (request.url.host == "api.estrategia.com") {
+            // rotas com id (ex.: o vídeo de um "documento"): o app aprende onde o site busca cada coisa
+            runCatching { CursoApi.anotarRotaApi(this, request.url) }
             // formato exato do pedido dos dados de uma seção (parâmetros que o site usa)
             if (Regex("^/v3/mci/items/[0-9a-f-]{36}/?$").matches(request.url.path ?: "")) {
                 runCatching { CursoApi.salvarFormatoItem(this, request.url.encodedQuery) }

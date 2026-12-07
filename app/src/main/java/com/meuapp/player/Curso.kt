@@ -128,6 +128,130 @@ object CursoApi {
         e.apply()
     }
 
+    // ------------------------------------------------------------ vídeos "meus documentos"
+
+    private val UUID_RX = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOption.IGNORE_CASE)
+
+    /**
+     * O site agora guarda alguns vídeos como "documentos" (bloco videoMyDocuments, que traz
+     * só o id do documento em data.value). A aba Site anota aqui os endereços da API que
+     * levam um id assim, para o app aprender onde o site busca esse vídeo.
+     */
+    fun anotarRotaApi(ctx: Context, url: android.net.Uri) {
+        val caminho = url.path ?: return
+        if (!UUID_RX.containsMatchIn(caminho) || caminho.startsWith("/v3/mci/items/")) return
+        val modelo = url.scheme + "://" + url.host + UUID_RX.replace(caminho, "{id}") +
+            (url.encodedQuery?.let { q -> "?" + UUID_RX.replace(q, "{id}") } ?: "")
+        val p = prefs(ctx)
+        val vistas = (p.getString("rotas_api", "") ?: "").split('\n').filter { it.isNotBlank() }.toMutableList()
+        if (modelo in vistas) return
+        vistas.add(0, modelo)
+        val e = p.edit().putString("rotas_api", vistas.take(40).joinToString("\n"))
+        // rota com "document" no caminho: é a melhor candidata para o vídeo
+        if (caminho.contains("document", true)) e.putString("rota_doc", modelo)
+        e.apply()
+    }
+
+    /** Endereços que podem trazer o vídeo de um documento (o aprendido no site vem primeiro). */
+    private fun rotasDoc(ctx: Context): List<String> {
+        val p = prefs(ctx)
+        val aprendida = listOfNotNull(p.getString("rota_ok", null), p.getString("rota_doc", null))
+        val vistas = (p.getString("rotas_api", "") ?: "").split('\n')
+            .filter { it.contains("document", true) || it.contains("video", true) || it.contains("media", true) || it.contains("file", true) }
+        val palpites = listOf("v3/mci/my_documents", "v3/mci/my-documents", "v3/my_documents", "v3/my-documents",
+            "v3/mci/documents", "v3/documents", "v2/my_documents", "v2/my-documents", "v3/mci/videos", "v3/videos")
+            .map { "$API/$it/{id}" }
+        return (aprendida + vistas + palpites).distinct()
+    }
+
+    @Volatile private var rotaFalhouEm = 0L
+
+    /** Primeiro objeto com um endereço de vídeo (mp4, m3u8 ou link assinado do site). */
+    private fun objetoComVideo(x: Any?, prof: Int = 0): JSONObject? {
+        if (prof > 8) return null
+        fun video(u: String) = ehMp4(u) || ehHls(u) || (u.startsWith("http") && u.contains("/materiais/sign/"))
+        when (x) {
+            is JSONObject -> {
+                val direto = x.keys().asSequence().any { k -> (x.opt(k) as? String)?.let(::video) == true }
+                val porRes = x.optJSONObject("resolutions")?.let { r -> r.keys().asSequence().any { k -> video(r.optString(k)) } } == true
+                if (direto || porRes) return x
+                for (k in x.keys()) objetoComVideo(x.opt(k), prof + 1)?.let { return it }
+            }
+            is JSONArray -> for (i in 0 until x.length()) objetoComVideo(x.opt(i), prof + 1)?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * Busca o vídeo de um documento ([id] = data.value do bloco) e devolve no formato
+     * "resolved" que o app já sabe ler, ou null. [log] recebe o que foi tentado.
+     */
+    private val descobrindo = Any()
+
+    private fun resolverDocumento(ctx: Context, id: String, log: MutableList<String>): JSONObject? =
+        if (prefs(ctx).getString("rota_ok", null) != null) tentarRotas(ctx, id, log)
+        // sem rota conhecida: uma seção por vez descobre (as outras esperam e usam o resultado)
+        else synchronized(descobrindo) { tentarRotas(ctx, id, log) }
+
+    private fun tentarRotas(ctx: Context, id: String, log: MutableList<String>): JSONObject? {
+        val rotas = rotasDoc(ctx)
+        val conhecida = prefs(ctx).getString("rota_ok", null)
+        // sem rota que já funcionou e os palpites falharam há pouco: não insiste a cada seção
+        if (conhecida == null && System.currentTimeMillis() - rotaFalhouEm < 10 * 60_000L) return null
+        for (modelo in if (conhecida != null) listOf(conhecida) else rotas) {
+            val url = modelo.replace("{id}", id)
+            val txt = try { get(ctx, url) } catch (e: SemLogin) { throw e } catch (e: Exception) {
+                log += "${modelo.removePrefix(API)} → ${e.message?.take(40)}"; continue
+            }
+            val o = runCatching { JSONTokener(txt).nextValue() }.getOrNull()
+            val achado = objetoComVideo(o)
+            if (achado == null) { log += "${modelo.removePrefix(API)} → sem vídeo na resposta (${txt.take(120)})"; continue }
+            if (modelo != conhecida) prefs(ctx).edit().putString("rota_ok", modelo).apply()
+            val r = JSONObject(achado.toString())
+            r.put("type", "video")
+            if (r.optString("id").isBlank()) r.put("id", id)
+            // endereço principal em "data" (onde o leitor procura), se veio com outro nome
+            if (!ehMp4(r.optString("data")) && !ehHls(r.optString("data"))) {
+                r.keys().asSequence().map { r.optString(it) }.firstOrNull { ehMp4(it) || ehHls(it) || it.contains("/materiais/sign/") }
+                    ?.let { r.put("data", it) }
+            }
+            if (r.optString("name").isBlank()) listOf("title", "original_name", "file_name", "filename")
+                .firstNotNullOfOrNull { k -> r.optString(k).takeIf { it.isNotBlank() } }?.let { r.put("name", it) }
+            if (r.optString("video_duration").isBlank()) listOf("duration", "duracao", "length")
+                .firstNotNullOfOrNull { k -> r.opt(k)?.toString()?.takeIf { it.isNotBlank() && it != "null" } }?.let { r.put("video_duration", it) }
+            return r
+        }
+        if (conhecida == null) rotaFalhouEm = System.currentTimeMillis()
+        else if (log.lastOrNull()?.let { it.contains("HTTP 4") || it.contains("sem vídeo") } == true) {
+            // a rota que funcionava deixou de existir (não é só a internet falhando): descobre de novo
+            prefs(ctx).edit().remove("rota_ok").apply()
+            return resolverDocumento(ctx, id, log)
+        }
+        return null
+    }
+
+    /** Completa os blocos "videoMyDocuments" de uma resposta com o vídeo de cada documento. */
+    private fun completarDocumentos(ctx: Context, json: JSONObject) {
+        val subs = json.optJSONObject("data")?.optJSONArray("sub_blocks") ?: return
+        for (i in 0 until subs.length()) {
+            val sb = subs.optJSONObject(i) ?: continue
+            val dados = sb.optJSONObject("data") ?: continue
+            if (dados.optJSONObject("resolved") != null || !sb.optString("type").contains("video", true)) continue
+            val id = dados.optString("value").takeIf { UUID_RX.matches(it) } ?: continue
+            val tentativas = mutableListOf<String>()
+            val res = resolverDocumento(ctx, id, tentativas)
+            if (res != null) {
+                // o título do bloco (quando o site preenche) vale mais que o nome do arquivo
+                dados.optString("title").takeIf { it.isNotBlank() }?.let { res.put("name", it) }
+                dados.put("resolved", res)
+            } else dados.put("mp_tentativas", tentativas.take(12).joinToString(" | "))
+        }
+    }
+
+    /** Rotas da API vistas na aba Site (para o diagnóstico). */
+    fun rotasVistas(ctx: Context): String = (prefs(ctx).getString("rota_ok", null)?.let { "rota que funcionou: $it\n" } ?: "") +
+        ((prefs(ctx).getString("rotas_api", "") ?: "").ifBlank { "nenhuma rota anotada ainda" })
+
     /** Parâmetros que o site usa ao pedir os dados de uma seção (ex.: page=1&per_page=30). */
     fun salvarFormatoItem(ctx: Context, query: String?) {
         val q = query ?: ""
@@ -526,6 +650,9 @@ object CursoApi {
             // formato novo de vídeo (ex.: "videoMyDocuments"): procura o vídeo em qualquer campo do bloco
             procurarVideo(sb, ordem)?.let { v -> return v to "$tipo → achado em outro campo \"${v.nome.take(40)}\"" }
             val chaves = sb.keys().asSequence().joinToString(",")
+            sb.optJSONObject("data")?.optString("mp_tentativas")?.takeIf { it.isNotBlank() }?.let { t ->
+                return null to "$tipo · documento ${sb.optJSONObject("data")?.optString("value")} · não achei o vídeo: $t"
+            }
             val dados = Registro.semSegredos((sb.optJSONObject("data") ?: sb.optJSONObject("simple_data"))?.toString()?.take(600) ?: "-")
             return null to "$tipo · chaves=$chaves · data=$dados"
         }
@@ -674,7 +801,9 @@ object CursoApi {
         val temVideo = soVideos.optJSONObject("data")?.optJSONArray("sub_blocks")?.let { a ->
             (0 until a.length()).any { i -> a.optJSONObject(i)?.optString("type")?.contains("video", true) == true }
         } ?: false
-        return (if (temVideo) soVideos else baixarPaginas(ctx, itemId, false)).toString()
+        val r = if (temVideo) soVideos else baixarPaginas(ctx, itemId, false)
+        runCatching { completarDocumentos(ctx, r) }.onFailure { if (it is SemLogin) throw it }
+        return r.toString()
     }
 
     /** Junta todas as páginas de uma seção (para quando a página se repete ou acaba). */
@@ -819,6 +948,7 @@ object CursoApi {
         val r = carregarSecoes(ctx, slug, cap, cap.itens, atualizar, progresso, log)
         val achados = r.flatMap { it.videos }
         log.append("Resultado: ${achados.size} vídeos · ${achados.sumOf { it.duracao } / 60} min\n")
+        if (achados.isEmpty() && !ehConcursos(slug)) log.append("Rotas da API vistas no site:\n${Registro.semSegredos(rotasVistas(ctx))}\n")
         diagnostico = log.toString()
         if (r.isNotEmpty()) salvarResumo(ctx, slug, cap.chapterId, r)
         else File(pasta(ctx, slug), "resumo2_${cap.chapterId}.json").delete()
@@ -843,7 +973,9 @@ object CursoApi {
                     // Concursos: os links vencem; dados com mais de 50 min são buscados de novo
                     // Concursos: dados com mais de 12 h são buscados de novo (links vencidos são renovados ao tocar)
                     val velho = ec && f.exists() && System.currentTimeMillis() - f.lastModified() > 12 * 3600_000L
-                    val txt = (if (atualizar || velho) null else ler(f)) ?: try {
+                    // seção guardada com vídeos "documento" ainda sem endereço: busca de novo
+                    val semDoc = { t: String -> !ec && t.contains("videoMyDocuments") && (t.contains("\"mp_tentativas\"") || !t.contains("\"resolved\"")) }
+                    val txt = (if (atualizar || velho) null else ler(f)?.takeUnless(semDoc)) ?: try {
                         origem = "internet"
                         (if (ec) baixarAulaEc(ctx, itemId) else baixarItem(ctx, itemId)).also { gravar(f, it) }
                     } catch (e: SemLogin) {

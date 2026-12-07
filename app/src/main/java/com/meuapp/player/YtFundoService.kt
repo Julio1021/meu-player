@@ -46,12 +46,10 @@ class YtFundoService : MediaSessionService() {
         /** Liga o serviço (chame com o player na tela). */
         fun ligar(ctx: Context) {
             if (instancia != null) return
-            runCatching {
-                val i = Intent(ctx, YtFundoService::class.java)
-                // v10.5: foreground de verdade ao sair da tela — startService()
-                // não bastava quando a tela estava para ser parada
-                if (android.os.Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
-            }
+            // startService (com o app na tela): o Media3 põe o serviço em primeiro plano
+            // sozinho quando o vídeo toca. startForegroundService exigiria a notificação
+            // em até 5 s mesmo com o vídeo ainda carregando — e derrubaria o app.
+            runCatching { ctx.startService(Intent(ctx, YtFundoService::class.java)) }
         }
 
         /** Estado do vídeo para a notificação (thread principal). */

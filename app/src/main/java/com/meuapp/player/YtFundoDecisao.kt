@@ -50,10 +50,13 @@ object YtFundoDecisao {
      * Vídeo terminado (0) continua: a sequência já avançou para o próximo
      * ou o vídeo pode recomeçar pela notificação.
      */
-    fun decidirContinuar(fundoLigado: Boolean, temVideo: Boolean, estado: Int, pausadoPeloUsuario: Boolean): Boolean {
+    fun decidirContinuar(fundoLigado: Boolean, temVideo: Boolean, estado: Int, pausadoPeloUsuario: Boolean,
+                         semNadaParaTocar: Boolean = false): Boolean {
         if (!fundoLigado) return false
         if (!temVideo) return false
         if (pausadoPeloUsuario) return false
+        // playlist terminou (sem repetir) ou o vídeo deu erro: não há o que tocar fora da tela
+        if (semNadaParaTocar) return false
         return true
     }
 

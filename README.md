@@ -14,19 +14,16 @@ e sem player — com testes de unidade. A cadeia é: página
 (sem vídeos, playlist privada sem login, layout mudou ou erro de rede).
 O player, o segundo plano e a qualidade automática não mudam.
 
-## Segundo plano do YouTube (v10.5)
+## Segundo plano do YouTube (v10.6)
 
-Na v10.4 o Voltar dava `finish()` e destacava a WebView do motor — e no
-aparelho real o vídeo pausava mesmo com 2º plano ligado (provado por
-prints). Na v10.5 o Voltar mantém a tela do player viva na pilha (sem
-`finish()`, sem destacar a WebView) e traz a lista para frente por cima
-dela; a notificação traz o player de volta e o X da notificação fecha.
-A `YoutubeActivity` passou de `singleTask` para `singleTop` para não
-destruir o player ao trazer a lista para frente. Cada Voltar registra a
-decisão em `yt_fundo_log.txt` — veja em Ajustes > Sobre > "Diagnóstico
-do 2º plano do YouTube" (ver e copiar).
-
-<!-- retrigger: build da branch falhou 8x sem log acessível; este commit só re-dispara o CI -->
+O navegador do Android pausa a mídia de uma página que fica sem tela (v10.4).
+A v10.5 contornava isso deixando o player vivo por baixo da lista, o que
+prendia a navegação. Na v10.6 o Voltar fecha o player normalmente e a página
+do vídeo vai, escondida (invisível, 1 px), para a tela que aparecer em seguida
+(`YtMotor.hospedar`, chamado pelo `App` a cada tela). Assim ela nunca fica sem
+tela e a navegação é a de sempre. O player fecha de vez quando o usuário pausou,
+o 2º plano está desligado, a playlist terminou ou o vídeo deu erro. Cada Voltar
+fica registrado em Ajustes > Sobre > "Diagnóstico do 2º plano do YouTube".
 
 ```bash
 gradle testDebugUnitTest  # testes da extração, sem emulador

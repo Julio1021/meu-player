@@ -64,18 +64,15 @@
             android:name=".CapituloActivity"
             android:exported="false" />
 
-        <!-- v10.5: singleTop, não singleTask. O singleTask, ao trazer a lista
-             para frente, destrói as telas acima dela — e mataria o player do
-             YouTube que ficou vivo em 2º plano abaixo da lista. Com singleTop
-             + FLAG_ACTIVITY_REORDER_TO_FRONT (já usado pela barra de navegação),
-             a lista vem para frente sem destruir o player. O compartilhar do
-             YouTube continua funcionando: com a lista no topo, o link chega
-             por onNewIntent; senão, abre uma instância nova como antes. -->
+        <!-- singleTask: o "Compartilhar" do app do YouTube reaproveita a aba em vez de
+             empilhar cópias. (A v10.5 usava singleTop porque deixava o player vivo por
+             baixo da lista; o player agora fecha no Voltar e o vídeo segue escondido
+             na tela seguinte, então não há mais o que proteger.) -->
         <activity
             android:name=".YoutubeActivity"
             android:exported="true"
             android:label="Adicionar ao Meu Player"
-            android:launchMode="singleTop">
+            android:launchMode="singleTask">
             <!-- "Compartilhar" no app do YouTube → adiciona a playlist -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

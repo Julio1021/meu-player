@@ -120,7 +120,42 @@ setInterval(aplicar,2000);
      * esteja false (carregando ou antes do primeiro estado do IFrame).
      */
     fun continuarEmFundo(): Boolean =
-        YtFundoDecisao.decidirContinuar(fundo(), ativo(), estadoAtual, pausadoPeloUsuario)
+        YtFundoDecisao.decidirContinuar(fundo(), ativo(), estadoAtual, pausadoPeloUsuario,
+            semNadaParaTocar = terminouPlaylist || erroCodigo != null)
+
+    /** A playlist chegou ao fim (sem repetir) e nada mais vai tocar. */
+    private var terminouPlaylist = false
+
+    /**
+     * Com o player fora da tela, a página do vídeo fica "hospedada" — invisível,
+     * 1 pixel — dentro da tela do app que estiver aberta. O navegador do Android
+     * pausa a mídia de uma página que fica sem tela; assim ela nunca fica.
+     * A tela do player, ao abrir, pega a página de volta ([webPara]).
+     */
+    fun hospedar(a: android.app.Activity) {
+        val w = web ?: return
+        if (a is YtPlayerActivity || tela != null || !ativo() || !fundo()) return
+        val raiz = a.findViewById<ViewGroup>(android.R.id.content) ?: return
+        if (w.parent === raiz) return
+        envolto?.setBaseContext(a)
+        (w.parent as? ViewGroup)?.removeView(w)
+        w.alpha = 0f
+        w.isFocusable = false
+        w.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        raiz.addView(w, 0, android.widget.FrameLayout.LayoutParams(1, 1))
+        app?.let { YtFundoLog.registrar(it, "hospedado:${a.javaClass.simpleName}", estadoAtual, tocando, fundo(), continuarEmFundo(), ativo(), YtFundoService.estaLigado()) }
+    }
+
+    /** A tela que hospedava a página vai ser destruída: se ainda estiver nela, sai sem pausar o motor. */
+    fun hospedeSaindo(a: android.app.Activity) {
+        val w = web ?: return
+        val raiz = a.findViewById<ViewGroup>(android.R.id.content) ?: return
+        if (w.parent === raiz) {
+            app?.let { YtFundoLog.registrar(it, "sem-hospede:${a.javaClass.simpleName}", estadoAtual, tocando, fundo(), continuarEmFundo(), ativo(), YtFundoService.estaLigado()) }
+            raiz.removeView(w)
+            app?.let { envolto?.setBaseContext(it) }
+        }
+    }
 
     // ---------------------------------------------------------------- página
 
@@ -129,6 +164,10 @@ setInterval(aplicar,2000);
         val w = web ?: criar(ctx)
         envolto?.setBaseContext(ctx)
         (w.parent as? ViewGroup)?.removeView(w)
+        // volta a ser visível (pode ter estado hospedada, invisível, em outra tela)
+        w.alpha = 1f
+        w.isFocusable = true
+        w.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         return w
     }
 
@@ -297,6 +336,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         erroCodigo = null
         // novo vídeo carregando: o estado do anterior (ex.: pausado) não vale mais
         estadoAtual = YtFundoDecisao.ESTADO_NAO_INICIADO
+        terminouPlaylist = false
         tela?.erro(null)
         val e = Progresso.de(ctx, YouTube.chave(v.id))
         val dur = if (e.duracao > 0) e.duracao else v.duracao * 1000L
@@ -368,7 +408,13 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
             repetir == 2 || manual -> 0
             else -> -1
         }
-        if (prox < 0) { tela?.atualizar(); tela?.aviso("Fim da playlist"); return }
+        if (prox < 0) {
+            terminouPlaylist = true
+            tela?.atualizar(); tela?.aviso("Fim da playlist")
+            // fora da tela e sem mais nada para tocar: fecha tudo (some a notificação)
+            if (tela == null) encerrar()
+            return
+        }
         guardar()
         indice = prox
         if (!manual) tela?.aviso("A seguir: ${atual?.titulo}")
@@ -471,6 +517,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         pronto = false
         tocando = false
         estadoAtual = YtFundoDecisao.ESTADO_NAO_INICIADO
+        terminouPlaylist = false
         playlist = null
         qAplicada = null; qualidadeAtual = null
         timerFim = 0; timerFimDoVideo = false

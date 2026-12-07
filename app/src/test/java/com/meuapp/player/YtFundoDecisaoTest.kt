@@ -82,4 +82,12 @@ class YtFundoDecisaoTest {
         // pausado de propósito, 2º plano desligado ou sem vídeo: fecha como antes
         assertEquals(YtFundoDecisao.AcaoVoltar.FECHAR_PLAYER, YtFundoDecisao.acaoAoVoltar(false))
     }
+
+    @Test
+    fun semNadaParaTocarFecha() {
+        // playlist terminou (sem repetir) ou o vídeo deu erro: o Voltar fecha o player
+        assertFalse(YtFundoDecisao.decidirContinuar(true, true, 0, false, semNadaParaTocar = true))
+        assertFalse(YtFundoDecisao.decidirContinuar(true, true, -1, false, semNadaParaTocar = true))
+        assertTrue(YtFundoDecisao.decidirContinuar(true, true, 0, false, semNadaParaTocar = false))
+    }
 }

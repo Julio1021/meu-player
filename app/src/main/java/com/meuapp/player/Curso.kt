@@ -521,7 +521,14 @@ object CursoApi {
             ?: sb.optJSONObject("simple_data")?.optJSONObject("resolved")
         val tipo = sb.optString("type") + "/" + (res?.optString("type")?.ifBlank { "-" } ?: "sem resolved")
         if (sb.has("is_active") && !sb.optBoolean("is_active", true)) return null to "$tipo inativo"
-        if (res == null) return null to tipo
+        if (res == null) {
+            if (!sb.optString("type").contains("video", true)) return null to tipo
+            // formato novo de vídeo (ex.: "videoMyDocuments"): procura o vídeo em qualquer campo do bloco
+            procurarVideo(sb, ordem)?.let { v -> return v to "$tipo → achado em outro campo \"${v.nome.take(40)}\"" }
+            val chaves = sb.keys().asSequence().joinToString(",")
+            val dados = Registro.semSegredos((sb.optJSONObject("data") ?: sb.optJSONObject("simple_data"))?.toString()?.take(600) ?: "-")
+            return null to "$tipo · chaves=$chaves · data=$dados"
+        }
         if (res.optString("type") != "video" && !sb.optString("type").contains("video", true)) return null to tipo
         val rs = res.optJSONObject("resolutions")
         val chaves = rs?.keys()?.asSequence()?.toList().orEmpty()
@@ -554,6 +561,48 @@ object CursoApi {
             economica = (ecoMp4 ?: hls)?.takeIf { it != url },
             minima = (minMp4?.takeIf { it != url } ?: hls)?.takeIf { it != url }
         ) to "$tipo \"${nome.take(40)}\" ${res.optString("video_duration")} ${if (mp4 != null) "mp4" else "hls"}"
+    }
+
+    /**
+     * Vídeo num bloco fora do formato conhecido: varre todos os campos atrás de um
+     * endereço de vídeo (mp4, m3u8 ou o link assinado do site), da duração e do nome.
+     */
+    private fun procurarVideo(sb: JSONObject, ordem: Int): VideoAula? {
+        val campos = mutableListOf<Pair<String, Any?>>()   // (nome do campo, valor)
+        fun andar(x: Any?, chave: String, prof: Int) {
+            if (prof > 8 || campos.size > 400) return
+            when (x) {
+                is JSONObject -> x.keys().forEach { k -> andar(x.opt(k), k, prof + 1) }
+                is JSONArray -> for (i in 0 until x.length()) andar(x.opt(i), chave, prof + 1)
+                else -> campos += chave to x
+            }
+        }
+        andar(sb, "", 0)
+        val textos = campos.mapNotNull { (k, v) -> (v as? String)?.let { k.lowercase() to it } }
+        fun video(u: String) = ehMp4(u) || ehHls(u) || (u.startsWith("http") && u.contains("/materiais/sign/"))
+        val urls = textos.filter { video(it.second) }.map { it.second }.distinct()
+        if (urls.isEmpty()) return null
+        // prefere o mp4 de maior resolução indicada no nome do campo ou no endereço
+        fun altura(u: String) = Regex("(\\d{3,4})p").find(u)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val url = urls.filter(::ehMp4).maxByOrNull(::altura) ?: urls.firstOrNull { it.contains("/materiais/sign/") } ?: urls.first()
+        val duracao = campos.firstNotNullOfOrNull { (k, v) ->
+            if (!k.contains("duration", true) && !k.contains("duracao", true)) null
+            else when (v) { is Number -> v.toInt().takeIf { it > 0 }; is String -> hms(v).takeIf { it > 0 }; else -> null }
+        } ?: 0
+        val nome = listOf("name", "title", "original_name", "file_name", "filename").firstNotNullOfOrNull { n ->
+            textos.firstOrNull { it.first == n && it.second.isNotBlank() && !it.second.startsWith("http") }?.second?.trim()
+        }.orEmpty()
+        val hls = urls.firstOrNull(::ehHls)
+        return VideoAula(
+            id = sb.optString("id").ifBlank { url.substringBefore('?') },
+            nome = nome.ifBlank { "Vídeo ${ordem + 1}" },
+            url = url,
+            duracao = duracao,
+            tamanho = campos.firstNotNullOfOrNull { (k, v) -> if (k == "file_size" || k == "size") (v as? Number)?.toLong() else null } ?: 0L,
+            legenda = textos.firstOrNull { it.first.contains("caption") && it.second.startsWith("http") }?.second,
+            economica = hls?.takeIf { it != url },
+            minima = hls?.takeIf { it != url }
+        )
     }
 
     /** Resumo do conteúdo de uma resposta (para o diagnóstico): um bloco por linha. */

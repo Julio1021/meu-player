@@ -43,6 +43,12 @@ object VkEnvio {
 
     fun conectado(ctx: Context) = Vk.usuario(ctx) != null
 
+    /**
+     * Com o envio ao VK ligado, os downloads de cursos vêm sempre na melhor
+     * qualidade: o VK guarda o arquivo como chegou (nunca melhora depois).
+     */
+    fun exigeMelhor(ctx: Context, slug: String) = auto(ctx) && conectado(ctx) && !Vk.eh(slug) && !YtSite.eh(slug)
+
     /** Pode enviar agora (rede)? */
     fun redeOk(ctx: Context) = !soWifi(ctx) || !Qualidade.redeMedida(ctx)
 

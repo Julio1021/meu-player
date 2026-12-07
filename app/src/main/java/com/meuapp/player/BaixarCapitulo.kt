@@ -92,7 +92,9 @@ object BaixarCapitulo {
      * Coloca na fila os vídeos que ainda não estão no celular nem na fila
      * (e de novo os que falharam). Devolve quantos entraram.
      */
-    fun enfileirar(ctx: Context, slug: String, cap: CapituloCurso, secoes: List<Secao>, nivel: String, apenas: Set<String>? = null): Int {
+    fun enfileirar(ctx: Context, slug: String, cap: CapituloCurso, secoes: List<Secao>, nivelPedido: String, apenas: Set<String>? = null): Int {
+        // envio ao VK ligado: sempre a melhor qualidade (vale para todos os caminhos de download)
+        val nivel = if (VkEnvio.exigeMelhor(ctx, slug)) Qualidade.MAX else nivelPedido
         val todas = entradas(secoes)
         val est = estados(ctx, todas.map { it.video })
         val variasSecoes = secoes.size > 1

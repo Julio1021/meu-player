@@ -531,12 +531,16 @@ class CapituloActivity : AppCompatActivity() {
             isEnabled = minPossivel > 0
         }
         grupo.addView(rMax); grupo.addView(rEco); grupo.addView(rMin)
-        grupo.check(when (Qualidade.paraBaixar(this)) {
+        val vkExige = VkEnvio.exigeMelhor(this, slug)
+        if (vkExige) { rEco.isEnabled = false; rMin.isEnabled = false }
+        grupo.check(when (if (vkExige) Qualidade.MAX else Qualidade.paraBaixar(this)) {
             Qualidade.MIN -> if (minPossivel > 0) rMin.id else rMax.id
             Qualidade.ECO -> if (ecoPossivel > 0) rEco.id else rMax.id
             else -> rMax.id
         })
         v.addView(grupo)
+        if (vkExige) v.addView(Ui.texto(this, "Envio ao VK ligado: baixa sempre na melhor qualidade, para a cópia no VK não sair ruim.",
+            12.5f, R.color.mp_destaque).apply { setPadding(0, dp(2), 0, dp(2)) })
         val nota = Ui.texto(this, "", 12.5f, R.color.mp_texto2).apply { setPadding(0, dp(2), 0, 0) }
         v.addView(nota)
         fun atualizarNota() {
@@ -577,7 +581,8 @@ class CapituloActivity : AppCompatActivity() {
             .setView(v)
             .setPositiveButton("Baixar ${faltam.size}") { _, _ ->
                 val nivel = when (grupo.checkedRadioButtonId) { rEco.id -> Qualidade.ECO; rMin.id -> Qualidade.MIN; else -> Qualidade.MAX }
-                Qualidade.definirParaBaixar(this, nivel)
+                // com o VK forçando a melhor, não troca a escolha salva de quem desligar o envio depois
+                if (!vkExige) Qualidade.definirParaBaixar(this, nivel)
                 val n = BaixarCapitulo.enfileirar(this, slug, c, s, nivel)
                 Ui.aviso(this, "$n ${if (n == 1) "vídeo entrou" else "vídeos entraram"} na fila de downloads")
                 montar()

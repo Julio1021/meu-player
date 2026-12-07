@@ -881,7 +881,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             else -> {}
         }
         val cap = CapituloCurso(PlaylistAtual.chapterId, PlaylistAtual.nomeCapitulo, 0, emptyList(), emptySet(), emptyMap(), 0)
-        val nivel = Qualidade.paraBaixar(this)
+        val nivel = if (VkEnvio.exigeMelhor(this, PlaylistAtual.slug)) Qualidade.MAX else Qualidade.paraBaixar(this)
         val n = BaixarCapitulo.enfileirar(this, PlaylistAtual.slug, cap, PlaylistAtual.secoes, nivel, apenas = setOf(id))
         Ui.aviso(this, if (n > 0) "Baixando este vídeo (${if (nivel == Qualidade.MAX) "melhor qualidade" else Qualidade.nome(nivel).lowercase()})" else "Não consegui baixar este vídeo")
         atualizarBaixar()

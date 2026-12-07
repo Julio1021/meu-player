@@ -298,7 +298,7 @@ class AjustesActivity : AppCompatActivity() {
         linha(vkSec, R.drawable.ms_nuvem, if (vkOk) "Conectado" else "Não conectado",
             if (vkOk) "Conta ${Vk.usuario(this)}  ·  pelo login da aba Site" else "Entre no VK Vídeo pela aba Site")
         divisor(vkSec)
-        linha(vkSec, null, "Enviar downloads ao VK", "Cada aula baixada vai, privada, para uma lista sua",
+        linha(vkSec, null, "Enviar downloads ao VK", "Cada aula baixada vai, privada, para uma lista sua — sempre na melhor qualidade",
             interruptor(VkEnvio.auto(this), vkOk) { VkEnvio.definir(this, auto = it); montar() })
         divisor(vkSec)
         linha(vkSec, null, "Para qual lista", when (VkEnvio.destino(this)) {
@@ -343,8 +343,12 @@ class AjustesActivity : AppCompatActivity() {
         linha(video, null, "Pré-carregar nos dados móveis", Precarga.nome(Precarga.dados(this)) + " à frente") { escolherPrecarga(true) }
         divisor(video)
         val nb = Qualidade.paraBaixar(this)
-        linha(video, R.drawable.ms_baixar, "Ao baixar", (if (nb == Qualidade.MAX) "Melhor qualidade" else Qualidade.nome(nb)) +
-            "  ·  usada no botão Baixar do player") { escolherParaBaixar() }
+        val vkForca = VkEnvio.auto(this) && VkEnvio.conectado(this)
+        linha(video, R.drawable.ms_baixar, "Ao baixar", if (vkForca) "Melhor qualidade  ·  sempre, enquanto o envio ao VK estiver ligado"
+            else (if (nb == Qualidade.MAX) "Melhor qualidade" else Qualidade.nome(nb)) + "  ·  usada no botão Baixar do player") {
+            if (vkForca) Ui.aviso(this, "Com o envio ao VK ligado, os downloads de cursos vêm sempre na melhor qualidade")
+            else escolherParaBaixar()
+        }
 
         // Ferramentas
         // Notificação e tela de bloqueio

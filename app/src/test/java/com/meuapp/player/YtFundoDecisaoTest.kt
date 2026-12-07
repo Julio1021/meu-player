@@ -1,5 +1,6 @@
 package com.meuapp.player
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -68,5 +69,17 @@ class YtFundoDecisaoTest {
         assertTrue(YtFundoDecisao.tocandoOuCarregando(false, 3))
         assertFalse(YtFundoDecisao.tocandoOuCarregando(false, 2))
         assertFalse(YtFundoDecisao.tocandoOuCarregando(false, -1))
+    }
+
+    @Test
+    fun voltarComContinuarMantemTelaViva() {
+        // v10.5: Voltar não dá finish() nem destaca a WebView — a tela fica viva
+        assertEquals(YtFundoDecisao.AcaoVoltar.MANTER_TELA, YtFundoDecisao.acaoAoVoltar(true))
+    }
+
+    @Test
+    fun voltarSemContinuarFechaPlayer() {
+        // pausado de propósito, 2º plano desligado ou sem vídeo: fecha como antes
+        assertEquals(YtFundoDecisao.AcaoVoltar.FECHAR_PLAYER, YtFundoDecisao.acaoAoVoltar(false))
     }
 }

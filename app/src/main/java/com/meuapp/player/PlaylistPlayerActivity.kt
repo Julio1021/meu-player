@@ -385,7 +385,10 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         avisoNotif.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
             text = "Ativar"; isAllCaps = false
             setOnClickListener {
-                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                // Android 8+: direto nas notificações do app; antes disso, na página do app
+                val i = if (Build.VERSION.SDK_INT >= 26) Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                runCatching { startActivity(i) }.onFailure { Ui.aviso(this@PlaylistPlayerActivity, "Abra Configurações › Apps › Meu Player › Notificações") }
             }
         })
         conteudo.addView(avisoNotif, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(10), dp(14), 0) })

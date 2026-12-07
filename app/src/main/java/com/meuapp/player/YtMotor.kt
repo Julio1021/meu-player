@@ -233,7 +233,7 @@ setInterval(aplicar,2000);
                 // O Android encerrou o motor das páginas (falta de memória, quase sempre em 2º plano).
                 // Sem isto o app inteiro fecharia: recria a página e continua de onde parou.
                 override fun onRenderProcessGone(v: WebView, d: android.webkit.RenderProcessGoneDetail?): Boolean {
-                    val falha = d?.didCrash() == true
+                    val falha = android.os.Build.VERSION.SDK_INT >= 26 && d?.didCrash() == true
                     app?.let { Registro.erro(it, "YouTube", "O Android encerrou o motor da página (" +
                         (if (falha) "falha interna" else "falta de memória") + "); recriando o player") }
                     handler.post { renascer(v) }

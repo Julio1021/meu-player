@@ -634,6 +634,7 @@ class BaixarService : Service() {
         val anotado = File(dest.path + ".total")
         var link = url
         var falhas = 0
+        var quedas = 0
         var renovacoes = 0
         var ultima = 0L
         var avisouEspaco = false
@@ -705,8 +706,9 @@ class BaixarService : Service() {
                 if ((e.message ?: "").contains("ENOSPC", true)) throw Aviso("O celular ficou sem espaço durante o download.")
                 // só conta como falha seguida quando nada avançou (queda no meio de um arquivo grande é normal)
                 falhas = if (avancou) 1 else falhas + 1
+                quedas++
                 t.anota("Conexão interrompida (${e.javaClass.simpleName}: ${e.message}) · tentativa $falhas")
-                if (falhas > 8) throw Aviso("A conexão caiu várias vezes. Toque em \"Tentar de novo\" — continua de onde parou.")
+                if (falhas > 8 || quedas > 40) throw Aviso("A conexão caiu várias vezes. Toque em \"Tentar de novo\" — continua de onde parou.")
                 esperarRede(t)
                 Thread.sleep(minOf(30_000L, 1000L shl (falhas - 1).coerceAtMost(5)))
             } finally {

@@ -208,25 +208,37 @@ object Gran {
         return JSONObject().put("nome", nome ?: "").put("caps", caps)
     }
 
-    /** Índice guardado; busca de novo se pedido ou se tem mais de 1 dia (o curso ganha aulas novas). */
+    @Volatile private var atualizandoPorTras = false
+
+    /**
+     * Índice guardado (abre na hora); busca de novo quando pedido ([atualizar]) ou quando
+     * ainda não há. Com mais de 1 dia, atualiza por trás (o curso ganha aulas novas).
+     */
     private fun arvore(ctx: Context, slug: String, atualizar: Boolean, rede: Boolean, log: StringBuilder = StringBuilder()): JSONObject {
         val f = File(pasta(ctx, slug), "indice_gr.json")
         val salvo = if (f.exists()) runCatching { JSONObject(f.readText()) }.getOrNull() else null
-        val velho = System.currentTimeMillis() - f.lastModified() > 24 * 3600_000L
-        if (salvo != null && (!rede || (!atualizar && !velho))) return salvo
-        return try {
-            montarArvore(ctx, slug, log).also { novo ->
-                // o nome que o site deu antes continua se agora não veio
-                if (novo.optString("nome").isBlank()) salvo?.optString("nome")?.let { novo.put("nome", it) }
-                gravar(f, novo.toString())
+        if (salvo != null && !atualizar) {
+            if (rede && !atualizandoPorTras && System.currentTimeMillis() - f.lastModified() > 24 * 3600_000L) {
+                atualizandoPorTras = true
+                val app = ctx.applicationContext
+                Thread {
+                    try { baixarArvore(app, slug, f, salvo, StringBuilder()) }
+                    catch (e: Exception) { if (e !is SemLogin) Registro.erro(app, "Gran", "não atualizou a lista de aulas", e) }
+                    finally { atualizandoPorTras = false }
+                }.start()
             }
-        } catch (e: Exception) {
-            if (salvo != null && !atualizar) {
-                Registro.erro(ctx, "Gran", "não atualizou o índice (usando o guardado)", e)
-                salvo
-            } else throw e
+            return salvo
         }
+        if (!rede) return salvo ?: throw IOException("A lista de aulas deste curso do Gran ainda não foi carregada.")
+        return baixarArvore(ctx, slug, f, salvo, log)
     }
+
+    private fun baixarArvore(ctx: Context, slug: String, f: File, salvo: JSONObject?, log: StringBuilder): JSONObject =
+        montarArvore(ctx, slug, log).also { novo ->
+            // o nome que o site deu antes continua se agora não veio
+            if (novo.optString("nome").isBlank()) salvo?.optString("nome")?.let { novo.put("nome", it) }
+            synchronized(this) { gravar(f, novo.toString()) }
+        }
 
     fun indice(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
         val a = arvore(ctx, slug, atualizar, rede = true)
@@ -267,7 +279,7 @@ object Gran {
      * permite atualizar o índice quando ele não existe ainda.
      */
     fun secoes(ctx: Context, slug: String, cap: CapituloCurso, rede: Boolean, atualizar: Boolean, log: StringBuilder): List<Secao> {
-        val a = arvore(ctx, slug, false, rede = rede && !File(pasta(ctx, slug), "indice_gr.json").exists(), log = log)
+        val a = arvore(ctx, slug, false, rede = rede, log = log)
         val c = (0 until (a.optJSONArray("caps")?.length() ?: 0)).mapNotNull { a.getJSONArray("caps").optJSONObject(it) }
             .firstOrNull { it.optString("id") == cap.chapterId } ?: return emptyList()
         val curso = curso(slug)
@@ -386,7 +398,7 @@ object Gran {
                         c.connectTimeout = 10_000; c.readTimeout = 20_000
                         CursoApi.cabecalhosPara(ctx, leg).forEach { (k, x) -> c.setRequestProperty(k, x) }
                         if (c.responseCode in 200..299) {
-                            val t = c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }.removePrefix("﻿")
+                            val t = c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }.trimStart('\uFEFF')
                             val vtt = paraVtt(t)
                             if (vtt != null) { gravar(File(dir, "${v.id}.vtt"), vtt); feitas.incrementAndGet() } else semLegenda += v.id
                         }

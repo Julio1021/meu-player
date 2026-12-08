@@ -68,7 +68,17 @@ class BaixarService : Service() {
                 criado = Downloads.obter(ctx, id)?.criado ?: System.currentTimeMillis()
             ))
             val i = Intent(ctx, BaixarService::class.java).putExtra("id", id)
-            ContextCompat.startForegroundService(ctx, i)
+            try {
+                ContextCompat.startForegroundService(ctx, i)
+            } catch (e: Exception) {
+                // o Android não deixou começar agora (app fora da tela): não fica "na fila" para sempre
+                ativos -= id
+                Downloads.alterar(ctx, id) {
+                    it.status = Downloads.FALHOU
+                    it.erro = "O Android não deixou começar o download com o app fechado. Toque em \"Tentar de novo\"."
+                }
+                Registro.erro(ctx, "Download", "não consegui iniciar o serviço de download", e)
+            }
             return id
         }
 
@@ -92,7 +102,11 @@ class BaixarService : Service() {
         /** Tenta de novo (na ordem em que foram pedidos); os diretos continuam de onde pararam. */
         fun tentarDeNovo(ctx: Context, itens: List<Downloads.Item>): Int {
             var n = 0
-            itens.sortedBy { it.criado }.forEach { d ->
+            // capítulos: do primeiro ao último vídeo (como na tela); avulsos: na ordem em que foram pedidos
+            val (dePlaylist, avulsos) = itens.partition { d ->
+                runCatching { JSONObject(d.pedido ?: "{}").optString("playlist_capitulo").isNotBlank() }.getOrDefault(false)
+            }
+            (dePlaylist.sortedByDescending { it.criado } + avulsos.sortedBy { it.criado }).forEach { d ->
                 val p = d.pedido?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return@forEach
                 runCatching { iniciar(ctx, p, d.id); n++ }
                     .onFailure { Registro.erro(ctx, "Download", "não consegui recomeçar \"${d.titulo.take(60)}\"", it) }
@@ -487,6 +501,15 @@ class BaixarService : Service() {
             src.startsWith("http") && !semQuery.endsWith(".m3u8") && !semQuery.endsWith(".mpd")
         // arquivo direto: o pedaço de uma tentativa anterior fica (continua de onde parou)
         val tmp = File(cacheDir, "dl_" + t.id).apply { if (!modoDireto) deleteRecursively(); mkdirs() }
+        if (modoDireto) {
+            // o pedaço guardado só vale para o mesmo vídeo na mesma qualidade
+            val marca = File(tmp, "origem")
+            val esta = origem.substringBefore('?') + "|" + t.p.optString("nivel")
+            if (runCatching { marca.readText() }.getOrNull() != esta) {
+                tmp.listFiles()?.forEach { it.delete() }
+                runCatching { marca.writeText(esta) }
+            } else if (File(tmp, "video").exists()) t.anota("Continuando de ${File(tmp, "video").length() / 1048576} MB já baixados")
+        }
         var guardarPedaco = false
         try {
             t.p.optJSONArray("juntar")?.let { return juntarVideos(t, h, it, tmp) }
@@ -577,8 +600,26 @@ class BaixarService : Service() {
     private fun direto(t: Tarefa, h: HlsCliente, url: String, tmp: File, renovar: () -> String?): Pair<Uri, Long> {
         t.anota("Modo: arquivo direto")
         val dest = File(tmp, "video")
+        // velocidade média dos últimos ~10 s, para mostrar quanto falta
+        val amostras = ArrayDeque<Pair<Long, Long>>()
         baixarArquivo(t, h, url, dest, renovar) { lidos, total ->
-            progresso(t, if (total > 0) (lidos * 100 / total).toInt().coerceAtMost(99) else 0)
+            val agora = System.currentTimeMillis()
+            if (amostras.isNotEmpty() && lidos < amostras.last().second) amostras.clear()   // recomeçou
+            amostras.addLast(agora to lidos)
+            while (amostras.size > 2 && agora - amostras.first().first > 10_000) amostras.removeFirst()
+            val (t0, b0) = amostras.first()
+            val bps = if (agora - t0 >= 2000) (lidos - b0) * 1000 / (agora - t0) else 0L
+            val extra = buildString {
+                if (total > 0) append("${lidos / 1048576} de ${total / 1048576} MB")
+                if (bps > 0) {
+                    append(" · ").append(String.format(java.util.Locale("pt", "BR"), "%.1f MB/s", bps / 1048576.0))
+                    if (total > lidos) {
+                        val seg = (total - lidos) / bps
+                        append(" · faltam ").append(if (seg >= 60) "${(seg + 30) / 60} min" else "$seg s")
+                    }
+                }
+            }.ifBlank { null }
+            progresso(t, if (total > 0) (lidos * 100 / total).toInt().coerceAtMost(99) else 0, extra)
         }
         return salvarNaGaleria(dest, nomeSeguro(t.titulo) + ".mp4", "video/mp4")
     }
@@ -1079,7 +1120,7 @@ class BaixarService : Service() {
 
     @Volatile private var gravadoEm = 0L
 
-    private fun progresso(t: Tarefa, pct: Int) {
+    private fun progresso(t: Tarefa, pct: Int, extra: String? = null) {
         // a tela lê da memória; o arquivo da lista é regravado no máximo a cada 10 s (não a cada segundo)
         val agora = System.currentTimeMillis()
         val gravar = pct < 0 || agora - gravadoEm > 10_000
@@ -1088,7 +1129,7 @@ class BaixarService : Service() {
             if (pct >= 0) it.progresso = pct
             it.detalhes = t.log.toString()
         }
-        nm.notify(ID_PROGRESSO, notifProgresso(t.titulo, pct, 100))
+        nm.notify(ID_PROGRESSO, notifProgresso(t.titulo, pct, 100, extra))
     }
 
     private fun abrirTela(id: String?): PendingIntent {
@@ -1101,18 +1142,20 @@ class BaixarService : Service() {
         )
     }
 
-    private fun notifProgresso(titulo: String, atual: Int, max: Int): Notification =
+    private fun notifProgresso(titulo: String, atual: Int, max: Int, extra: String? = null): Notification =
         NotificationCompat.Builder(this, CANAL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(titulo)
             .setContentText(
                 when {
                     atual < 0 -> "Finalizando o arquivo…"
-                    max > 0 && atual > 0 -> "Baixando… $atual%"
+                    max > 0 && atual > 0 -> "Baixando… $atual%" + (extra?.let { " · $it" } ?: "")
                     else -> "Preparando download…"
                 }
             )
             .setProgress(100, atual.coerceAtLeast(0), atual <= 0)
+            // capítulo na fila: quantos ainda faltam depois deste
+            .apply { (pendentes.get() - 1).takeIf { it > 0 }?.let { setSubText("mais $it na fila") } }
             .setContentIntent(abrirTela(null))
             .setOngoing(true)
             .setOnlyAlertOnce(true)

@@ -28,6 +28,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.progressindicator.CircularProgressIndicator
@@ -45,6 +46,12 @@ class DownloadsActivity : AppCompatActivity() {
     private lateinit var lista: RecyclerView
     private val adaptador = Adaptador()
     private lateinit var resumo: TextView
+    private lateinit var botaoTentar: MaterialButton
+
+    /** Downloads que dá para tentar de novo: falharam ou ficaram no meio. */
+    private fun paraTentar() = Downloads.lista(this).filter {
+        (it.status == Downloads.FALHOU || it.interrompido()) && it.pedido != null
+    }
     private lateinit var cartaoPcloud: LinearLayout
     private lateinit var cartaoVk: LinearLayout
     private lateinit var vazio: View
@@ -93,6 +100,18 @@ class DownloadsActivity : AppCompatActivity() {
         resumo = Ui.texto(this, "", 13.5f, R.color.mp_texto2)
         titulos.addView(resumo)
         cab.addView(titulos, LinearLayout.LayoutParams(0, -2, 1f))
+        // falhas e interrompidos: tenta tudo de novo num toque (os diretos continuam de onde pararam)
+        botaoTentar = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            isAllCaps = false; textSize = 13f
+            setIconResource(R.drawable.ms_atualizar); iconSize = dp(18); iconPadding = dp(6)
+            visibility = View.GONE
+            setOnClickListener {
+                val n = BaixarService.tentarDeNovo(this@DownloadsActivity, paraTentar())
+                assinatura = ""
+                Ui.aviso(this@DownloadsActivity, if (n == 1) "Baixando de novo" else "$n downloads na fila de novo")
+            }
+        }
+        cab.addView(botaoTentar, LinearLayout.LayoutParams(-2, -2))
         conteudo.addView(cab)
 
         // ---- para onde vão as aulas: pCloud e VK, lado a lado
@@ -312,6 +331,9 @@ class DownloadsActivity : AppCompatActivity() {
         resumo.text = if (todos.isEmpty()) "Suas aulas para assistir sem internet"
             else "${todos.size} ${if (todos.size == 1) "aula" else "aulas"}  ·  " +
                 (if (ocupa > 0) "${tamanho(ocupa)} no celular" else "nada ocupando o celular")
+        val tentaveis = todos.count { (it.status == Downloads.FALHOU || it.interrompido()) && it.pedido != null }
+        botaoTentar.text = "Tentar de novo ($tentaveis)"
+        botaoTentar.visibility = if (tentaveis > 0) View.VISIBLE else View.GONE
         // só aparecem os filtros que têm algo (Todos sempre)
         chips.forEach { (k, c) ->
             val n = if (k == "todos") todos.size else todos.count { passa(it, k) }

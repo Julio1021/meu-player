@@ -45,6 +45,8 @@ class App : Application() {
             override fun onActivityResumed(a: Activity) {
                 // vídeo do YouTube tocando fora do player: a página vai, escondida, para esta tela
                 YtMotor.retomou(a)
+                // downloads que o Android interrompeu (app fechado no meio): continuam
+                runCatching { BaixarService.retomarInterrompidos(a.applicationContext) }
                 // o tema mudou enquanto esta tela estava aberta por trás: refaz com o tema novo
                 if (temaDe[a] != null && temaDe[a] != temaAtual) a.recreate()
             }

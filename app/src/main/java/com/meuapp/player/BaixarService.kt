@@ -74,6 +74,32 @@ class BaixarService : Service() {
 
         fun cancelar(id: String) { cancelados += id }
 
+        @Volatile private var retomou = false
+
+        /**
+         * Downloads que ficaram no meio porque o Android fechou o app: continuam sozinhos
+         * (uma vez por abertura do app, com ele na tela), na ordem em que foram pedidos.
+         */
+        fun retomarInterrompidos(ctx: Context) {
+            if (retomou) return
+            retomou = true
+            val parados = Downloads.lista(ctx).filter { it.interrompido() && it.pedido != null }
+            if (parados.isEmpty()) return
+            Registro.info(ctx, "Download", "continuando ${parados.size} download(s) interrompido(s)")
+            tentarDeNovo(ctx, parados)
+        }
+
+        /** Tenta de novo (na ordem em que foram pedidos); os diretos continuam de onde pararam. */
+        fun tentarDeNovo(ctx: Context, itens: List<Downloads.Item>): Int {
+            var n = 0
+            itens.sortedBy { it.criado }.forEach { d ->
+                val p = d.pedido?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return@forEach
+                runCatching { iniciar(ctx, p, d.id); n++ }
+                    .onFailure { Registro.erro(ctx, "Download", "não consegui recomeçar \"${d.titulo.take(60)}\"", it) }
+            }
+            return n
+        }
+
         /** Envia uma aula já baixada para o pCloud. */
         fun enviarNuvem(ctx: Context, id: String) {
             Downloads.alterar(ctx, id) { it.nuvem = "enviando"; it.nuvemProgresso = 0; it.nuvemErro = null }
@@ -115,9 +141,14 @@ class BaixarService : Service() {
         super.onCreate()
         // Se o app fechar por erro durante um download, registra o motivo nele.
         if (!vigiaInstalada) instalarVigia()
-        // Limpa restos de downloads interrompidos.
-        cacheDir.listFiles()?.filter { it.name.startsWith("dl_") && it.name.removePrefix("dl_") !in ativos }
-            ?.forEach { it.deleteRecursively() }
+        // Limpa restos de downloads, menos o pedaço já baixado dos que falharam ou foram
+        // interrompidos (até 3 dias): "Tentar de novo" continua de onde parou.
+        val guardar = Downloads.lista(this).filter { it.status == Downloads.FALHOU || it.status == Downloads.BAIXANDO }.map { it.id }.toSet()
+        cacheDir.listFiles()?.filter { it.name.startsWith("dl_") }?.forEach { d ->
+            val id = d.name.removePrefix("dl_")
+            val velho = System.currentTimeMillis() - d.lastModified() > 3 * 24 * 3600_000L
+            if (id !in ativos && (id !in guardar || velho)) d.deleteRecursively()
+        }
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(
                 NotificationChannel(CANAL, "Downloads", NotificationManager.IMPORTANCE_LOW)
@@ -152,6 +183,7 @@ class BaixarService : Service() {
             this, ID_PROGRESSO, notifProgresso(item?.titulo ?: "Download", 0, 0),
             if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
         )
+        segurarAcordado(true)
         if (intent?.getBooleanExtra("vk", false) == true && item != null) {
             pendentes.incrementAndGet()
             executor.execute {
@@ -206,6 +238,7 @@ class BaixarService : Service() {
         } catch (e: Cancelado) {
             Downloads.remover(this, t.id)
         } catch (e: Throwable) {
+            if (esgotado) { ativos.remove(t.id); return }
             t.anota("ERRO: ${e.javaClass.simpleName}: ${e.message}")
             e.stackTrace.take(4).forEach { t.anota("  em $it") }
             val msg = if (e is Aviso) (e.message ?: "falha") else "Erro inesperado (${e.message ?: e.javaClass.simpleName})"
@@ -228,13 +261,53 @@ class BaixarService : Service() {
         principal.post {
             // um pedido novo chegou enquanto este terminava: o serviço continua (e a fila não é perdida)
             if (pendentes.get() > 0) return@post
+            segurarAcordado(false)
             if (stopSelfResult(ultimoPedido)) ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         }
     }
 
     override fun onDestroy() {
         executor.shutdownNow()
+        segurarAcordado(false)
         super.onDestroy()
+    }
+
+    // ---- celular acordado enquanto baixa (com a tela apagada o Android desliga o processador e o Wi-Fi)
+    private var trava: android.os.PowerManager.WakeLock? = null
+    private var travaWifi: android.net.wifi.WifiManager.WifiLock? = null
+
+    @Synchronized
+    private fun segurarAcordado(sim: Boolean) {
+        if (sim) {
+            if (trava?.isHeld != true) trava = runCatching {
+                getSystemService(android.os.PowerManager::class.java)
+                    .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "MeuPlayer:baixar")
+                    .apply { setReferenceCounted(false); acquire(6 * 3600_000L) }
+            }.getOrNull()
+            if (travaWifi?.isHeld != true) travaWifi = runCatching {
+                @Suppress("DEPRECATION")
+                val modo = if (Build.VERSION.SDK_INT >= 29) android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                    else android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                (applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager)
+                    .createWifiLock(modo, "MeuPlayer:baixar").apply { setReferenceCounted(false); acquire() }
+            }.getOrNull()
+        } else {
+            runCatching { trava?.takeIf { it.isHeld }?.release() }
+            runCatching { travaWifi?.takeIf { it.isHeld }?.release() }
+            trava = null; travaWifi = null
+        }
+    }
+
+    /** O Android 15 limita o tempo de serviço de transferência: para sem marcar falha (continua ao abrir o app). */
+    @Volatile private var esgotado = false
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        esgotado = true
+        Registro.info(this, "Download", "o Android pediu para pausar os downloads (tempo-limite); continuam ao abrir o app")
+        executor.shutdownNow()
+        segurarAcordado(false)
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     /** Envios automáticos ao terminar um download: VK (se ligado) e depois pCloud. */
@@ -388,6 +461,7 @@ class BaixarService : Service() {
     private fun baixar(t: Tarefa): Pair<Uri, Long> {
         val h = HlsCliente(t.p) { t.anota(it) }
         var src = t.p.optString("src")
+        val origem = src
         // vídeo da playlist do Concursos: o link assinado vence; renova antes de baixar
         val ecSlug = t.p.optString("playlist_slug")
         if (CursoApi.ehConcursos(ecSlug)) runCatching {
@@ -407,14 +481,20 @@ class BaixarService : Service() {
         val hosts = t.p.optJSONObject("cabecalhos")?.keys()?.asSequence()?.joinToString()
         t.anota("Cabeçalhos capturados de: " + (hosts?.ifEmpty { null } ?: "nenhum"))
 
-        val tmp = File(cacheDir, "dl_" + t.id).apply { deleteRecursively(); mkdirs() }
+        val semQuery = src.substringBefore('?').lowercase()
+        val variante = t.p.optString("variante")
+        val modoDireto = t.p.optJSONArray("juntar") == null && variante.isEmpty() &&
+            src.startsWith("http") && !semQuery.endsWith(".m3u8") && !semQuery.endsWith(".mpd")
+        // arquivo direto: o pedaço de uma tentativa anterior fica (continua de onde parou)
+        val tmp = File(cacheDir, "dl_" + t.id).apply { if (!modoDireto) deleteRecursively(); mkdirs() }
+        var guardarPedaco = false
         try {
-            val semQuery = src.substringBefore('?').lowercase()
-            val variante = t.p.optString("variante")
             t.p.optJSONArray("juntar")?.let { return juntarVideos(t, h, it, tmp) }
             return when {
                 variante.isNotEmpty() -> hls(t, h, variante, t.p.optString("audio").ifEmpty { null }, tmp)
-                src.startsWith("http") && !semQuery.endsWith(".m3u8") && !semQuery.endsWith(".mpd") -> direto(t, h, src, tmp)
+                modoDireto -> try {
+                    direto(t, h, src, tmp) { linkNovo(t, origem) }
+                } catch (e: Cancelado) { throw e } catch (e: Throwable) { guardarPedaco = true; throw e }
                 h.lista("m3u8").isNotEmpty() || semQuery.endsWith(".m3u8") -> {
                     val vs = h.analisar()   // da melhor para a pior
                     // econômica: a melhor até 480p; economia máxima: a menor que houver
@@ -430,13 +510,52 @@ class BaixarService : Service() {
                 else -> throw Aviso("Não achei o endereço do vídeo. Dê play, deixe tocar uns segundos e tente de novo.")
             }
         } finally {
-            tmp.deleteRecursively()
+            if (!guardarPedaco) tmp.deleteRecursively()
         }
+    }
+
+    /** Pede de novo o link do vídeo (o anterior venceu): VK, Gran e Estratégia Concursos. */
+    private fun linkNovo(t: Tarefa, origem: String): String? = runCatching {
+        when {
+            Vk.ehPseudo(origem) -> { Vk.esquecer(origem); Vk.resolver(this, origem) }
+            Gran.ehPseudo(origem) -> { Gran.esquecer(origem); Gran.resolver(this, origem) }
+            CursoApi.ehConcursos(t.p.optString("playlist_slug")) ->
+                CursoApi.renovarLink(this, t.p.optString("playlist_slug"), t.p.optString("playlist_capitulo"), origem)
+            else -> null
+        }
+    }.onFailure { t.anota("Não consegui um link novo: ${it.message}") }.getOrNull()?.also { t.anota("Link do vídeo renovado") }
+
+    // ---------------------------------------------------------------- rede
+
+    private fun temInternet(): Boolean = runCatching {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return true
+        val n = cm.activeNetwork ?: return false
+        cm.getNetworkCapabilities(n)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }.getOrDefault(true)
+
+    /** Sem internet: espera ela voltar (até 30 min), com aviso na notificação, e segue de onde parou. */
+    private fun esperarRede(t: Tarefa) {
+        if (temInternet()) return
+        t.anota("Sem internet: aguardando a conexão voltar")
+        nm.notify(ID_PROGRESSO, NotificationCompat.Builder(this, CANAL)
+            .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(t.titulo)
+            .setContentText("Sem internet — continua sozinho quando a conexão voltar")
+            .setProgress(0, 0, true).setOngoing(true).setOnlyAlertOnce(true)
+            .setContentIntent(abrirTela(null)).build())
+        val limite = System.currentTimeMillis() + 30 * 60_000L
+        while (!temInternet()) {
+            if (t.id in cancelados) throw Cancelado()
+            if (System.currentTimeMillis() > limite)
+                throw Aviso("Ficou sem internet por 30 minutos. Toque em \"Tentar de novo\" — continua de onde parou.")
+            Thread.sleep(3000)
+        }
+        t.anota("Internet voltou")
     }
 
     private fun getComRetentativa(h: HlsCliente, url: String, t: Tarefa): ByteArray {
         var erro: IOException? = null
-        repeat(4) { n ->
+        val esperas = longArrayOf(1, 2, 4, 8, 15, 30)
+        repeat(esperas.size + 1) { n ->
             if (t.id in cancelados) throw Cancelado()
             try {
                 return h.get(url, anotar = false)
@@ -444,49 +563,115 @@ class BaixarService : Service() {
                 throw e
             } catch (e: IOException) {
                 erro = e
-                Thread.sleep(1000L * (n + 1))
+                if (n == esperas.size) return@repeat
+                esperarRede(t)
+                Thread.sleep(esperas[n] * 1000)
             }
         }
-        t.anota("Segmento falhou 4x: ${h.curto(url)}")
+        t.anota("Segmento falhou ${esperas.size + 1}x: ${h.curto(url)}")
         throw erro ?: IOException("falha de rede")
     }
 
     // ---------------------------------------------------------------- arquivo direto
 
-    private fun direto(t: Tarefa, h: HlsCliente, url: String, tmp: File): Pair<Uri, Long> {
+    private fun direto(t: Tarefa, h: HlsCliente, url: String, tmp: File, renovar: () -> String?): Pair<Uri, Long> {
         t.anota("Modo: arquivo direto")
         val dest = File(tmp, "video")
-        val c = h.abrir(url)
-        try {
-            val code = c.responseCode
-            t.anota("GET ${h.curto(url)} → HTTP $code · ${c.contentType} · ${c.contentLengthLong / 1048576} MB")
-            if (code == 401 || code == 403) throw Aviso("O servidor recusou o acesso ao vídeo (HTTP $code).")
-            if (code !in 200..299) throw Aviso("O servidor respondeu com erro (HTTP $code).")
-            val total = c.contentLengthLong
-            var lidos = 0L
-            var ultima = 0L
-            c.inputStream.use { inp ->
-                FileOutputStream(dest).use { out ->
-                    val buf = ByteArray(256 * 1024)
-                    while (true) {
-                        if (t.id in cancelados) throw Cancelado()
-                        val n = inp.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        lidos += n
-                        val agora = System.currentTimeMillis()
-                        if (agora - ultima > 1000) {
-                            ultima = agora
-                            progresso(t, if (total > 0) (lidos * 100 / total).toInt() else 0)
+        baixarArquivo(t, h, url, dest, renovar) { lidos, total ->
+            progresso(t, if (total > 0) (lidos * 100 / total).toInt().coerceAtMost(99) else 0)
+        }
+        return salvarNaGaleria(dest, nomeSeguro(t.titulo) + ".mp4", "video/mp4")
+    }
+
+    /**
+     * Baixa um arquivo continuando de onde parou: se a conexão cai, espera a internet
+     * e pede só o que falta (Range); se o link vence (401/403/404/410), pede um novo.
+     * O tamanho total fica anotado ao lado, para não emendar arquivos diferentes.
+     */
+    private fun baixarArquivo(t: Tarefa, h: HlsCliente, url: String, dest: File, renovar: (() -> String?)?,
+                              aoAvancar: (Long, Long) -> Unit) {
+        val anotado = File(dest.path + ".total")
+        var link = url
+        var falhas = 0
+        var renovacoes = 0
+        var ultima = 0L
+        var avisouEspaco = false
+        while (true) {
+            if (t.id in cancelados) throw Cancelado()
+            val ja = if (dest.exists()) dest.length() else 0L
+            val totalAnotado = runCatching { anotado.readText().trim().toLong() }.getOrDefault(-1L)
+            if (ja > 0 && ja == totalAnotado) { t.anota("Arquivo já estava completo (${ja / 1048576} MB)"); return }
+            val c = h.abrir(link)
+            if (ja > 0) c.setRequestProperty("Range", "bytes=$ja-")
+            var avancou = false
+            try {
+                val code = c.responseCode
+                if (ja > 0 || falhas > 0) t.anota("GET (${ja / 1048576} MB já baixados) → HTTP $code")
+                else t.anota("GET ${h.curto(link)} → HTTP $code · ${c.contentType} · ${c.contentLengthLong / 1048576} MB")
+                if (code == 416 && ja > 0) {
+                    // pediu além do fim: o pedaço guardado não confere — recomeça
+                    dest.delete(); anotado.delete(); continue
+                }
+                if (code in setOf(401, 403, 404, 410) && renovar != null && renovacoes < 3) {
+                    renovacoes++
+                    val novo = renovar()
+                    if (novo != null && novo.startsWith("http")) { link = novo; continue }
+                }
+                if (code == 401 || code == 403) throw Aviso("O servidor recusou o acesso ao vídeo (HTTP $code).")
+                if (code == 404 || code == 410) throw Aviso("O vídeo não foi encontrado no servidor (HTTP $code).")
+                if (code !in 200..299) throw IOException("servidor respondeu $code")
+                val parcial = code == 206 && ja > 0
+                val total = if (parcial) {
+                    c.getHeaderField("Content-Range")?.substringAfter('/')?.trim()?.toLongOrNull() ?: -1L
+                } else c.contentLengthLong
+                if (!parcial && ja > 0) { t.anota("O servidor não continua downloads: recomeçando"); dest.delete() }
+                if (parcial && totalAnotado > 0 && total > 0 && total != totalAnotado) {
+                    t.anota("O arquivo no servidor mudou: recomeçando"); dest.delete(); anotado.delete(); continue
+                }
+                if (total > 0) anotado.writeText(total.toString())
+                // espaço: o arquivo inteiro aqui e a cópia na galeria
+                if (total > 0 && !avisouEspaco) {
+                    avisouEspaco = true
+                    val livre = runCatching { android.os.StatFs(cacheDir.path).availableBytes }.getOrDefault(Long.MAX_VALUE)
+                    val falta = (total - (if (parcial) ja else 0L)) + total + 50L * 1048576
+                    if (livre < falta) throw Aviso("Falta espaço no celular: este vídeo precisa de uns " +
+                        "${falta / 1048576} MB livres (há ${livre / 1048576} MB).")
+                }
+                var lidos = if (parcial) ja else 0L
+                c.inputStream.use { inp ->
+                    FileOutputStream(dest, parcial).use { out ->
+                        val buf = ByteArray(256 * 1024)
+                        while (true) {
+                            if (t.id in cancelados) throw Cancelado()
+                            val n = inp.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            lidos += n
+                            avancou = true
+                            val agora = System.currentTimeMillis()
+                            if (agora - ultima > 1000) { ultima = agora; aoAvancar(lidos, total) }
                         }
                     }
                 }
+                if (total > 0 && lidos < total) throw IOException("conexão caiu (${lidos / 1048576} de ${total / 1048576} MB)")
+                aoAvancar(lidos, total)
+                return
+            } catch (e: Cancelado) {
+                throw e
+            } catch (e: Aviso) {
+                throw e
+            } catch (e: IOException) {
+                if ((e.message ?: "").contains("ENOSPC", true)) throw Aviso("O celular ficou sem espaço durante o download.")
+                // só conta como falha seguida quando nada avançou (queda no meio de um arquivo grande é normal)
+                falhas = if (avancou) 1 else falhas + 1
+                t.anota("Conexão interrompida (${e.javaClass.simpleName}: ${e.message}) · tentativa $falhas")
+                if (falhas > 8) throw Aviso("A conexão caiu várias vezes. Toque em \"Tentar de novo\" — continua de onde parou.")
+                esperarRede(t)
+                Thread.sleep(minOf(30_000L, 1000L shl (falhas - 1).coerceAtMost(5)))
+            } finally {
+                c.disconnect()
             }
-            if (total > 0 && lidos < total) throw Aviso("A conexão caiu no meio do download.")
-        } finally {
-            c.disconnect()
         }
-        return salvarNaGaleria(dest, nomeSeguro(t.titulo) + ".mp4", "video/mp4")
     }
 
     // ---------------------------------------------------------------- juntar vídeos
@@ -504,36 +689,14 @@ class BaixarService : Service() {
         itens.forEachIndexed { i, o ->
             val url = o.getString("url")
             val dest = File(tmp, "parte_$i.mp4")
-            val c = h.abrir(url)
+            t.anota("Parte ${i + 1}: ${nomes[i]}")
             try {
-                val code = c.responseCode
-                if (code == 401 || code == 403) throw Aviso("O servidor recusou o vídeo \"${nomes[i]}\" (HTTP $code). Recarregue a página e tente de novo.")
-                if (code !in 200..299) throw Aviso("Erro ao baixar \"${nomes[i]}\" (HTTP $code).")
-                val total = c.contentLengthLong
-                t.anota("Parte ${i + 1}: ${nomes[i]} · ${total / 1048576} MB")
-                var lidos = 0L
-                var ultima = 0L
-                c.inputStream.use { inp ->
-                    FileOutputStream(dest).use { out ->
-                        val buf = ByteArray(256 * 1024)
-                        while (true) {
-                            if (t.id in cancelados) throw Cancelado()
-                            val n = inp.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            lidos += n
-                            val agora = System.currentTimeMillis()
-                            if (agora - ultima > 1000) {
-                                ultima = agora
-                                val frac = if (total > 0) lidos.toDouble() / total else 0.0
-                                progresso(t, (((feito + pesos[i] * frac) / totalPeso) * 95).toInt())
-                            }
-                        }
-                    }
+                baixarArquivo(t, h, url, dest, null) { lidos, total ->
+                    val frac = if (total > 0) lidos.toDouble() / total else 0.0
+                    progresso(t, (((feito + pesos[i] * frac) / totalPeso) * 95).toInt())
                 }
-                if (total > 0 && lidos < total) throw Aviso("A conexão caiu durante \"${nomes[i]}\".")
-            } finally {
-                c.disconnect()
+            } catch (e: Aviso) {
+                throw Aviso("\"${nomes[i].take(60)}\": ${e.message}")
             }
             if (!ehFmp4(dest)) throw Aviso("\"${nomes[i]}\" não veio como MP4.")
             feito += pesos[i]
@@ -914,8 +1077,14 @@ class BaixarService : Service() {
 
     // ---------------------------------------------------------------- progresso / notificações
 
+    @Volatile private var gravadoEm = 0L
+
     private fun progresso(t: Tarefa, pct: Int) {
-        Downloads.alterar(this, t.id) {
+        // a tela lê da memória; o arquivo da lista é regravado no máximo a cada 10 s (não a cada segundo)
+        val agora = System.currentTimeMillis()
+        val gravar = pct < 0 || agora - gravadoEm > 10_000
+        if (gravar) gravadoEm = agora
+        Downloads.alterar(this, t.id, gravarAgora = gravar) {
             if (pct >= 0) it.progresso = pct
             it.detalhes = t.log.toString()
         }

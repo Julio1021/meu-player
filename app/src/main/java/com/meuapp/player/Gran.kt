@@ -146,22 +146,21 @@ object Gran {
      * Aulas em vídeo de uma matéria, na ordem do site: a matéria é dividida em
      * tópicos ("conteúdos": 1 Estado, governo e Administração…, 2 …), cada um com
      * as suas aulas. Junta tópico por tópico, na ordem dos tópicos e, dentro de
-     * cada um, na ordem das aulas ("nr_ordem" só vale dentro do tópico).
+     * cada um, na ordem em que o site entrega as aulas.
      */
     private fun aulas(ctx: Context, ce: String, disc: String, log: StringBuilder): List<JSONObject> {
         val base = "$API/curso/conteudo/aula/codigo/$ce/tipo/video/disciplina/${enc(disc)}"
         // tópicos da matéria; se o site não listar, segue pelos números (1, 2, 3…)
         val topicos = runCatching {
-            paginas(ctx, "$base?audiobooks=true") { o -> texto(o, "id") }
-                .withIndex().sortedWith(compareBy({ it.value.optInt("index", Int.MAX_VALUE) }, { it.index }))
-                .mapNotNull { texto(it.value, "id") }
+            paginas(ctx, "$base?audiobooks=true") { o -> texto(o, "id") }.mapNotNull { texto(it, "id") }
         }.onFailure { if (it is SemLogin) throw it }.getOrDefault(emptyList())
         val achadas = LinkedHashMap<String, JSONObject>()
         fun lerTopico(t: String): Int {
+            // na ordem em que o site entrega (é a ordem que ele mostra): o "nr_ordem" não serve —
+            // aula reaproveitada de outro curso traz o número de lá (ex.: 58 no meio do tópico)
             val vs = paginas(ctx, "$base/conteudo/${enc(t)}?audiobooks=true") { o -> texto(o, "id_video") }
-                .withIndex().sortedWith(compareBy({ it.value.optInt("nr_ordem", Int.MAX_VALUE) }, { it.index }))
             var novas = 0
-            vs.forEach { (_, o) -> if (achadas.putIfAbsent(o.getString("id_video"), o) == null) novas++ }
+            vs.forEach { o -> if (achadas.putIfAbsent(o.getString("id_video"), o.put("_tp", t)) == null) novas++ }
             return novas
         }
         if (topicos.isNotEmpty()) {
@@ -217,6 +216,7 @@ object Gran {
             if (lista.isEmpty()) return@forEachIndexed
             val vs = lista.mapIndexed { n, o ->
                 JSONObject().put("id", o.optString("id_video")).put("t", titulo(o, n + 1)).put("d", duracao(o))
+                    .put("tp", o.optString("_tp")).put("nr", o.optString("nr_ordem"))
             }
             log.append("  • $dnome: ${vs.size} aulas\n")
             // uma playlist por matéria, em lista corrida, na ordem do site
@@ -237,7 +237,7 @@ object Gran {
      * ainda não há. Com mais de 1 dia, atualiza por trás (o curso ganha aulas novas).
      */
     private fun arvore(ctx: Context, slug: String, atualizar: Boolean, rede: Boolean, log: StringBuilder = StringBuilder()): JSONObject {
-        val f = File(pasta(ctx, slug), "indice_gr4.json")
+        val f = File(pasta(ctx, slug), "indice_gr5.json")
         val salvo = if (f.exists()) runCatching { JSONObject(f.readText()) }.getOrNull() else null
         if (salvo != null && !atualizar) {
             if (rede && !atualizandoPorTras && System.currentTimeMillis() - f.lastModified() > 24 * 3600_000L) {
@@ -312,6 +312,13 @@ object Gran {
             Secao(s.getString("id"), s.optString("t"), videos).takeIf { videos.isNotEmpty() }
         }
         val n = r.sumOf { it.videos.size }
+        // ordem montada (tópico do site e número de ordem de cada aula), para conferir no diagnóstico
+        (0 until secoes.length()).forEach { i ->
+            val vs = secoes.getJSONObject(i).optJSONArray("v") ?: JSONArray()
+            for (j in 0 until vs.length()) vs.optJSONObject(j)?.let { v ->
+                log.append("  ${j + 1}. ${v.optString("t").take(60)}  [tópico ${v.optString("tp").ifBlank { "?" }} · ordem ${v.optString("nr").ifBlank { "?" }}]\n")
+            }
+        }
         log.append("Gran Cursos · capítulo ${cap.chapterId} · $n vídeos · login salvo: ${
             CursoApi.cabecalhosPara(ctx, "$API/").keys.filter { LOGIN.containsMatchIn(it) || it == "Cookie" }.joinToString().ifBlank { "nenhum" }}\n")
         return r

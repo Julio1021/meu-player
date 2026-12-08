@@ -18,8 +18,9 @@ import java.util.concurrent.TimeUnit
  * Cursos do Gran Cursos Online como playlists.
  *
  * Índice: a API da "jornada do aluno" lista as matérias do curso
- * (/curso/conteudo/aula/codigo/{curso}/tipo/video) e as aulas de cada uma
- * (.../disciplina/{id}/conteudo/{n}), com título, ordem e duração.
+ * (/curso/conteudo/aula/codigo/{curso}/tipo/video), os tópicos de cada matéria
+ * (.../disciplina/{id}) e as aulas de cada tópico (.../conteudo/{tópico}), com
+ * título, ordem e duração — tudo de 30 em 30, como o site pede.
  * Cada matéria vira uma playlist em lista corrida, na ordem do site (toca em sequência).
  *
  * Vídeo: a "sala de aula" (/aluno/sala-de-aula/video/co/{curso}/a/{aula}) traz os
@@ -31,6 +32,7 @@ object Gran {
     const val SITE = "https://www.grancursosonline.com.br"
     const val API = "https://jornada-aluno-api.grancursosonline.com.br"
     private const val MP = "$SITE/mp/"
+    private const val POR_PAGINA = 30
 
 
     fun eh(slug: String) = slug.startsWith("gr-")
@@ -121,30 +123,62 @@ object Gran {
         return t.replace(Regex("\\s+"), " ").trim()
     }
 
-    /**
-     * Aulas em vídeo de uma matéria, na ordem do site. "conteudo/1" traz a lista;
-     * se o site dividir em mais partes (conteudo/2, 3…), lê também — para quando
-     * uma parte não traz nada novo.
-     */
-    private fun aulas(ctx: Context, ce: String, disc: String, log: StringBuilder): List<JSONObject> {
-        val achadas = LinkedHashMap<String, JSONObject>()
-        for (n in 1..12) {
-            val txt = try {
-                get(ctx, "$API/curso/conteudo/aula/codigo/$ce/tipo/video/disciplina/${enc(disc)}/conteudo/$n?audiobooks=true")
-            } catch (e: SemLogin) { throw e } catch (e: NaoAchado) { break } catch (e: Exception) { if (n == 1) throw e else break }
-            val a = runCatching { lista(txt) }.getOrElse { JSONArray() }
-            var novas = 0
+    /** Lê todas as páginas de uma lista do site (o site pede de 30 em 30: "pag" e "limit"). */
+    private fun paginas(ctx: Context, base: String, chave: (JSONObject) -> String?): List<JSONObject> {
+        val achados = LinkedHashMap<String, JSONObject>()
+        for (pag in 1..60) {
+            val a = lista(get(ctx, "$base${if ('?' in base) '&' else '?'}pag=$pag&limit=$POR_PAGINA"))
+            var novos = 0
             for (i in 0 until a.length()) {
                 val o = a.optJSONObject(i) ?: continue
-                val id = o.optString("id_video").takeIf { it.isNotBlank() && it != "null" } ?: continue
-                if (achadas.putIfAbsent(id, o) == null) novas++
+                val k = chave(o) ?: continue
+                if (achados.putIfAbsent(k, o) == null) novos++
             }
-            if (n > 1 && novas > 0) synchronized(log) { log.append("  matéria $disc: parte $n trouxe $novas aulas\n") }
-            if (novas == 0) break
+            // página incompleta, vazia ou repetida (site que ignora "pag"): acabou
+            if (a.length() < POR_PAGINA || novos == 0) break
         }
-        return achadas.values.withIndex()
-            .sortedWith(compareBy({ it.value.optInt("nr_ordem", Int.MAX_VALUE) }, { it.index }))
-            .map { it.value }
+        return achados.values.toList()
+    }
+
+    private fun texto(o: JSONObject, k: String) = o.optString(k).takeIf { it.isNotBlank() && it != "null" }
+
+    /**
+     * Aulas em vídeo de uma matéria, na ordem do site: a matéria é dividida em
+     * tópicos ("conteúdos": 1 Estado, governo e Administração…, 2 …), cada um com
+     * as suas aulas. Junta tópico por tópico, na ordem dos tópicos e, dentro de
+     * cada um, na ordem das aulas ("nr_ordem" só vale dentro do tópico).
+     */
+    private fun aulas(ctx: Context, ce: String, disc: String, log: StringBuilder): List<JSONObject> {
+        val base = "$API/curso/conteudo/aula/codigo/$ce/tipo/video/disciplina/${enc(disc)}"
+        // tópicos da matéria; se o site não listar, segue pelos números (1, 2, 3…)
+        val topicos = runCatching {
+            paginas(ctx, "$base?audiobooks=true") { o -> texto(o, "id") }
+                .withIndex().sortedWith(compareBy({ it.value.optInt("index", Int.MAX_VALUE) }, { it.index }))
+                .mapNotNull { texto(it.value, "id") }
+        }.onFailure { if (it is SemLogin) throw it }.getOrDefault(emptyList())
+        val achadas = LinkedHashMap<String, JSONObject>()
+        fun lerTopico(t: String): Int {
+            val vs = paginas(ctx, "$base/conteudo/${enc(t)}?audiobooks=true") { o -> texto(o, "id_video") }
+                .withIndex().sortedWith(compareBy({ it.value.optInt("nr_ordem", Int.MAX_VALUE) }, { it.index }))
+            var novas = 0
+            vs.forEach { (_, o) -> if (achadas.putIfAbsent(o.getString("id_video"), o) == null) novas++ }
+            return novas
+        }
+        if (topicos.isNotEmpty()) {
+            topicos.forEach { t ->
+                try { lerTopico(t) } catch (e: SemLogin) { throw e } catch (e: NaoAchado) { }
+            }
+        } else {
+            var vazios = 0
+            for (n in 1..80) {
+                val novas = try { lerTopico("$n") } catch (e: SemLogin) { throw e } catch (e: NaoAchado) { 0 }
+                    catch (e: Exception) { if (n == 1) throw e else 0 }
+                vazios = if (novas == 0) vazios + 1 else 0
+                if (vazios >= 3) break
+            }
+        }
+        synchronized(log) { log.append("  matéria $disc: ${topicos.size.takeIf { it > 0 }?.let { "$it tópicos" } ?: "tópicos pelos números"} · ${achadas.size} aulas\n") }
+        return achadas.values.toList()
     }
 
     private fun montarArvore(ctx: Context, slug: String, log: StringBuilder): JSONObject {
@@ -168,12 +202,17 @@ object Gran {
             pool.invokeAll(disciplinas.map { (id, _) -> Callable { runCatching { aulas(ctx, ce, id, log) } } }, 3, TimeUnit.MINUTES)
                 .map { f -> runCatching { f.get() }.getOrElse { Result.failure(it) } }
         } finally { pool.shutdownNow() }
-        porMateria.firstOrNull { it.exceptionOrNull() is SemLogin }?.let { r -> if (porMateria.all { it.isFailure }) throw r.exceptionOrNull()!! }
+        // lista incompleta não substitui a guardada: qualquer matéria que falhou interrompe (tenta de novo depois)
+        porMateria.forEachIndexed { i, r ->
+            r.exceptionOrNull()?.let { e ->
+                log.append("  ✗ ${disciplinas[i].second}: ${e.javaClass.simpleName}: ${e.message}\n")
+                throw e
+            }
+        }
 
         val caps = JSONArray()
         disciplinas.forEachIndexed { i, (did, dnome) ->
             val r = porMateria[i]
-            r.exceptionOrNull()?.let { log.append("  ✗ $dnome: ${it.javaClass.simpleName}: ${it.message}\n") }
             val lista = r.getOrNull().orEmpty()
             if (lista.isEmpty()) return@forEachIndexed
             val vs = lista.mapIndexed { n, o ->
@@ -198,7 +237,7 @@ object Gran {
      * ainda não há. Com mais de 1 dia, atualiza por trás (o curso ganha aulas novas).
      */
     private fun arvore(ctx: Context, slug: String, atualizar: Boolean, rede: Boolean, log: StringBuilder = StringBuilder()): JSONObject {
-        val f = File(pasta(ctx, slug), "indice_gr3.json")
+        val f = File(pasta(ctx, slug), "indice_gr4.json")
         val salvo = if (f.exists()) runCatching { JSONObject(f.readText()) }.getOrNull() else null
         if (salvo != null && !atualizar) {
             if (rede && !atualizandoPorTras && System.currentTimeMillis() - f.lastModified() > 24 * 3600_000L) {

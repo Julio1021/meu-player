@@ -452,6 +452,13 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
     @Suppress("DEPRECATION")
     private fun manterAcordado(sim: Boolean) {
         val ctx = app ?: return
+        // O motor da página (processo separado) perde a prioridade quando a página some
+        // da tela — bloqueio, outra tela, 2º plano. No Android 14 ele é então congelado
+        // (o vídeo pausa e fica "carregando" até a tela acender) ou encerrado por falta
+        // de memória. Enquanto toca, a página mantém a prioridade mesmo fora da tela.
+        if (android.os.Build.VERSION.SDK_INT >= 26) runCatching {
+            web?.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, !sim)
+        }
         runCatching {
             if (sim) {
                 val cpu = travaCpu ?: (ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
@@ -489,10 +496,8 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
 
     private fun aoMudarEstado(s: Int) {
         val agora = System.currentTimeMillis()
-        when (s) {
-            1, 3 -> manterAcordado(true)
-            else -> manterAcordado(false)
-        }
+        // acordado tocando e também na troca de vídeo (fim → próximo carregando): só solta na pausa
+        manterAcordado(s != 2)
         if (s == 1) vigiarTela()
         val sozinha = s == 2 && tocando && agora - pausaPedidaEm > 3000
         anotar("estado: ${nomeEstado(s)}" + (if (sozinha) " (ninguém pediu)" else "") +
@@ -630,6 +635,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         }
         if (prox < 0) {
             terminouPlaylist = true
+            manterAcordado(false)       // nada mais vai tocar
             tela?.atualizar(); tela?.aviso("Fim da playlist")
             // fora da tela e sem mais nada para tocar: fecha tudo (some a notificação)
             if (tela == null) encerrar()

@@ -129,7 +129,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         raiz.addView(espacoTopo, LinearLayout.LayoutParams(-1, 0))
 
         // ---- vídeo (player oficial do YouTube, que vive no motor)
-        areaVideo = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        areaVideo = CaixaSempreVisivel(this).apply { setBackgroundColor(Color.BLACK) }
         val w = m.webPara(this)
         areaVideo.addView(w, FrameLayout.LayoutParams(-1, -1))
         areaVideo.addView(ImageButton(this).apply {
@@ -226,7 +226,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         raiz.addView(painel, LinearLayout.LayoutParams(-1, 0, 1f))
 
         moldura.addView(raiz, FrameLayout.LayoutParams(-1, -1))
-        telaCheia = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
+        telaCheia = CaixaSempreVisivel(this).apply { setBackgroundColor(Color.BLACK); visibility = View.GONE }
         moldura.addView(telaCheia, FrameLayout.LayoutParams(-1, -1))
         setContentView(moldura)
 

@@ -181,16 +181,27 @@ HTMLMediaElement.prototype.pause=function(){
         mover(w, a)
     }
 
+    private const val CAIXA_FUNDO = "mp_caixa_fundo"
+
+    /** Tira a página de onde está (e a caixinha de 2º plano que a guardava, se for o caso). */
+    private fun tirarDoLugar(w: WebView) {
+        val pai = w.parent as? ViewGroup ?: return
+        pai.removeView(w)
+        if (pai.tag == CAIXA_FUNDO) (pai.parent as? ViewGroup)?.removeView(pai)
+    }
+
     private fun mover(w: WebView, a: android.app.Activity) {
         val raiz = a.findViewById<ViewGroup>(android.R.id.content) ?: return
         hospede = java.lang.ref.WeakReference(a)
-        if (w.parent === raiz) return
+        if (w.parent === raiz || (w.parent as? View)?.parent === raiz) return
         envolto?.setBaseContext(a)
-        (w.parent as? ViewGroup)?.removeView(w)
+        tirarDoLugar(w)
         w.alpha = 0f
         w.isFocusable = false
         w.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        raiz.addView(w, 0, android.widget.FrameLayout.LayoutParams(1, 1))
+        val caixa = CaixaSempreVisivel(a).apply { tag = CAIXA_FUNDO; alpha = 0f; isFocusable = false }
+        caixa.addView(w, android.widget.FrameLayout.LayoutParams(1, 1))
+        raiz.addView(caixa, 0, android.widget.FrameLayout.LayoutParams(1, 1))
         app?.let { YtFundoLog.registrar(it, "hospedado:${a.javaClass.simpleName}", estadoAtual, tocando, fundo(), continuarEmFundo(), ativo(), YtFundoService.estaLigado()) }
     }
 
@@ -205,7 +216,7 @@ HTMLMediaElement.prototype.pause=function(){
         val prox = retomada?.get()
         if (tela == null && ativo() && fundo() && prox !== a && viva(prox) && prox !is YtPlayerActivity) { mover(w, prox!!); return }
         app?.let { YtFundoLog.registrar(it, "sem-hospede:${a.javaClass.simpleName}", estadoAtual, tocando, fundo(), continuarEmFundo(), ativo(), YtFundoService.estaLigado()) }
-        (w.parent as? ViewGroup)?.removeView(w)
+        tirarDoLugar(w)
         hospede = null
         app?.let { envolto?.setBaseContext(it) }
     }
@@ -217,7 +228,7 @@ HTMLMediaElement.prototype.pause=function(){
         val w = web ?: criar(ctx)
         (ctx as? android.app.Activity)?.let { hospede = java.lang.ref.WeakReference(it) }
         envolto?.setBaseContext(ctx)
-        (w.parent as? ViewGroup)?.removeView(w)
+        tirarDoLugar(w)
         // volta a ser visível (pode ter estado hospedada, invisível, em outra tela)
         w.alpha = 1f
         w.isFocusable = true
@@ -227,7 +238,7 @@ HTMLMediaElement.prototype.pause=function(){
 
     /** A tela fechou: a página continua viva (sem prender a tela antiga). */
     fun soltar(w: WebView?) {
-        (w?.parent as? ViewGroup)?.removeView(w)
+        w?.let { tirarDoLugar(it) }
         app?.let { envolto?.setBaseContext(it) }
     }
 
@@ -569,7 +580,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         if (!fundo() && tela == null) return
         val agora = System.currentTimeMillis()
         if (agora - retomadasDesde > 10 * 60_000L) { retomadasDesde = agora; retomadasAuto = 0 }
-        if (++retomadasAuto > 30) { anotar("não retomei ($motivo): muitas vezes seguidas"); return }
+        if (++retomadasAuto > 30) { if (retomadasAuto == 31) anotar("parei de retomar sozinho: muitas vezes em 10 min ($motivo)"); return }
         anotar("retomei: $motivo")
         js("retomar()")
     }
@@ -589,17 +600,25 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
      * novo (onResume recalcula a visibilidade com os valores que o app fornece) e o
      * vídeo continua — com novas tentativas, porque o aviso pode chegar mais de uma vez.
      */
+    private var recuperandoDesde = 0L
+
     fun aoEsconderPagina(motivo: String) {
         if (!fundo() || web == null || playlist == null || terminouPlaylist) return
-        if (System.currentTimeMillis() - pausaPedidaEm < 4000) return   // a pausa foi pedida
+        val agora = System.currentTimeMillis()
+        if (agora - pausaPedidaEm < 4000) return            // a pausa foi pedida
+        if (agora - recuperandoDesde < 5000) return          // já há uma recuperação em andamento
+        recuperandoDesde = agora
         reafirmarVisivel()
-        for (atraso in longArrayOf(150, 700, 1600, 3200)) handler.postDelayed({
+        for (atraso in longArrayOf(250, 1500)) handler.postDelayed({
             if (estadoAtual != 1 && System.currentTimeMillis() - pausaPedidaEm > 4000 && fundo() && playlist != null) {
                 reafirmarVisivel()
                 retomarSozinho(motivo)
             }
         }, atraso)
     }
+
+    /** Com o 2º plano ligado e um vídeo carregado, a página não deve ser dada como escondida. */
+    fun manterVisivel() = fundo() && ativo()
 
     /** Página "visível" de novo para o navegador (sem mexer no que toca). */
     fun reafirmarVisivel() {
@@ -835,4 +854,25 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         erroCodigo = null
         pausarAoVoltar = false
     }
+}
+
+
+/**
+ * Caixa onde o vídeo do YouTube aparece (normal e em tela cheia). Com o 2º plano
+ * ligado, não repassa ao vídeo os avisos de "escondido" que o Android manda ao
+ * bloquear a tela ou sair (janela oculta, tela apagada, vista escondida).
+ * Em tela cheia o vídeo não fica na página, e sim numa vista à parte do navegador;
+ * sem esta caixa, bloquear a tela em tela cheia pausava o vídeo.
+ */
+class CaixaSempreVisivel(ctx: Context) : android.widget.FrameLayout(ctx) {
+    private fun manter() = YtMotor.manterVisivel()
+    override fun dispatchWindowVisibilityChanged(visibility: Int) =
+        super.dispatchWindowVisibilityChanged(if (manter()) View.VISIBLE else visibility)
+    override fun dispatchVisibilityChanged(changedView: View, visibility: Int) =
+        super.dispatchVisibilityChanged(changedView, if (manter() && changedView !== this) View.VISIBLE else visibility)
+    override fun dispatchScreenStateChanged(screenState: Int) =
+        super.dispatchScreenStateChanged(if (manter()) View.SCREEN_STATE_ON else screenState)
+    @Suppress("DEPRECATION")
+    override fun dispatchDisplayHint(hint: Int) =
+        super.dispatchDisplayHint(if (manter()) View.VISIBLE else hint)
 }

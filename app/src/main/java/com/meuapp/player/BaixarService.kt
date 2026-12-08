@@ -398,6 +398,10 @@ class BaixarService : Service() {
         if (Vk.ehPseudo(src)) {
             src = Vk.resolver(this, src); t.p.put("src", src); t.anota("Link do VK obtido")
         }
+        // Gran Cursos: o endereço do app vira o link atual do .mp4 na qualidade pedida
+        if (Gran.ehPseudo(src)) {
+            src = Gran.resolver(this, src); t.p.put("src", src); t.anota("Link do Gran obtido")
+        }
         t.anota("Fonte do <video>: " + if (src.isEmpty()) "(vazia)" else h.curto(src))
         t.anota("Playlists HLS vistas: ${h.lista("m3u8").size} · DASH vistas: ${h.lista("mpd").size}")
         val hosts = t.p.optJSONObject("cabecalhos")?.keys()?.asSequence()?.joinToString()

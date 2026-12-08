@@ -195,6 +195,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var origemPagina = "https://cj.estrategia.com"
 
     @Volatile private var ultimoCab = 0L
+    private val ultimoCabGr = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** Guarda o curso aberto e o login que o site usa (para as playlists). */
     private fun guardarAcesso(url: String?) {
@@ -207,6 +208,16 @@ class MainActivity : AppCompatActivity() {
             CursoApi.registrarCurso(this, "qc-$c")
             CursoApi.selecionar(this, "qc-$c")
             CursoApi.salvarCabecalhos(this, emptyMap(), webView.settings.userAgentString)
+        }
+        // Gran Cursos: .../aluno/curso/video/codigo/{curso}/... ou .../sala-de-aula/.../co/{curso}
+        Regex("grancursosonline\\.com\\.br/aluno/[^?#]*?/(?:codigo|co)/([^/?#]+)").find(url ?: "")?.groupValues?.get(1)?.let { bruto ->
+            val id = android.net.Uri.decode(bruto)
+            if (Gran.codigoValido(id)) {
+                val slug = Gran.slugDe(id)
+                CursoApi.registrarCurso(this, slug)
+                CursoApi.selecionar(this, slug)
+                CursoApi.salvarCabecalhos(this, emptyMap(), webView.settings.userAgentString)
+            }
         }
         // Estratégia Concursos: .../app/dashboard/cursos/{id}/...
         Regex("estrategiaconcursos\\.com\\.br/app/dashboard/cursos/(\\d+)").find(url ?: "")?.groupValues?.get(1)?.let { id ->
@@ -316,6 +327,16 @@ class MainActivity : AppCompatActivity() {
         // login do Estratégia Concursos (guardado à parte: é outro sistema)
         if (request.url.host == "api.estrategiaconcursos.com.br" && request.requestHeaders.keys.any { it.equals("authorization", true) }) {
             runCatching { CursoApi.salvarCabecalhos(this, HashMap(request.requestHeaders), null, "cab_ec") }
+        }
+        // login do Gran Cursos: cabeçalhos que o site usa na API da jornada do aluno e nas páginas do aluno
+        val hostGr = request.url.host ?: ""
+        if (hostGr.endsWith("grancursosonline.com.br") && !request.isForMainFrame) {
+            val chave = when { hostGr.startsWith("jornada-aluno-api.") -> "cab_gr"; hostGr == "www.grancursosonline.com.br" -> "cab_gr_www"; else -> null }
+            val agora = System.currentTimeMillis()
+            if (chave != null && request.requestHeaders.isNotEmpty() && agora - (ultimoCabGr[chave] ?: 0L) > 15_000) {
+                ultimoCabGr[chave] = agora
+                runCatching { CursoApi.salvarCabecalhos(this, HashMap(request.requestHeaders), null, chave) }
+            }
         }
         if (investigando) {
             synchronized(requisicoesInv) { if (requisicoesInv.size < 6000) requisicoesInv += u }

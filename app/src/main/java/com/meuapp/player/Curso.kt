@@ -107,6 +107,7 @@ object CursoApi {
     /** Endereço do curso no site (para "Abrir no site"). */
     fun urlDoCurso(slug: String): String = when {
         Qc.eh(slug) -> "${Qc.SITE}/cursos/${Qc.curso(slug)}/central-de-preparacao"
+        Gran.eh(slug) -> Gran.urlDoCurso(slug)
         Vk.eh(slug) -> "${Vk.SITE}/my_albums"
         YtSite.eh(slug) -> "${YtSite.SITE}/feed/playlists"
         ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/app/dashboard/cursos/${slug.removePrefix("ec-")}"
@@ -370,6 +371,13 @@ object CursoApi {
             m["Referer"] = "https://www.estrategiaconcursos.com.br/"
         }
         if (host.endsWith("qconcursos.com") || host.endsWith("grupoq.io")) return Qc.cabecalhos(ctx, url, prefs(ctx).getString("ua", null))
+        if (host.endsWith("grancursosonline.com.br")) {
+            // login da API do Gran: o que o site usou na API (jornada do aluno) ou nas páginas do aluno
+            val chave = when { host.startsWith("jornada-aluno-api.") -> "cab_gr"; host == "www.grancursosonline.com.br" -> "cab_gr_www"; else -> null }
+            val salvos = chave?.let { k -> runCatching { JSONObject(prefs(ctx).getString(k, "{}")) }.getOrNull() }
+                ?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } }.orEmpty()
+            return Gran.cabecalhos(ctx, url, prefs(ctx).getString("ua", null), salvos)
+        }
         if (Vk.ehHostVideo(host) || host.endsWith("vkvideo.ru")) return Vk.cabecalhos(ctx)
         prefs(ctx).getString("ua", null)?.let { m["User-Agent"] = it }
         CookieManager.getInstance().getCookie(url)?.let { m["Cookie"] = it }
@@ -416,6 +424,7 @@ object CursoApi {
         if (!atualizar) memIndice[slug]?.let { (t, ind) -> if (arq.lastModified() == t) return ind }
         val ind = when {
             Qc.eh(slug) -> Qc.indice(ctx, slug, atualizar)
+            Gran.eh(slug) -> Gran.indice(ctx, slug, atualizar)
             Vk.eh(slug) -> Vk.indice(ctx, slug, atualizar)
             YtSite.eh(slug) -> YtSite.indice(ctx, slug, atualizar)
             ehConcursos(slug) -> indiceEc(ctx, slug, atualizar)
@@ -620,7 +629,11 @@ object CursoApi {
 
     /** Duração (s) lida do cabeçalho do .mp4: começo do arquivo e, se preciso, o fim. */
     private fun duracaoDoArquivo(ctx: Context, link: String): Int = runCatching {
-        val url = if (link.contains("/materiais/sign/")) enderecoFinal(ctx, link) else link
+        val url = when {
+            link.contains("/materiais/sign/") -> enderecoFinal(ctx, link)
+            Gran.ehPseudo(link) -> Gran.resolver(ctx, link)
+            else -> link
+        }
         val (ini, total) = faixa(url, 0, 64 * 1024 - 1)
         duracaoMvhd(ini).takeIf { it > 0 }
             ?: if (total > 64 * 1024) duracaoMvhd(faixa(url, (total - 1024 * 1024).coerceAtLeast(0), total - 1).first) else 0
@@ -1004,8 +1017,9 @@ object CursoApi {
         val log = StringBuilder()
         log.append("Capítulo: ${cap.nome} (${cap.chapterId}) · seções: ${cap.itens.size} · com vídeo pelo índice: ${cap.itensComVideo.size}\n")
         log.append("Tempo de vídeo pelo site: ${cap.estimativa / 60} min\n")
-        if (Qc.eh(slug) || Vk.eh(slug) || YtSite.eh(slug)) {
+        if (Qc.eh(slug) || Vk.eh(slug) || YtSite.eh(slug) || Gran.eh(slug)) {
             val r = when {
+                Gran.eh(slug) -> Gran.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, log = log)
                 Vk.eh(slug) -> Vk.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, progresso = progresso, log = log)
                 YtSite.eh(slug) -> YtSite.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, log = log)
                 else -> Qc.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, progresso = progresso, log = log)
@@ -1087,6 +1101,8 @@ object CursoApi {
             .getOrNull()?.takeIf { it.isNotEmpty() }
         if (Qc.eh(slug)) return runCatching { Qc.secoes(ctx, slug, cap, rede = false, atualizar = false, progresso = { _, _ -> }, log = StringBuilder()) }
             .getOrNull()?.takeIf { it.isNotEmpty() }
+        if (Gran.eh(slug)) return runCatching { Gran.secoes(ctx, slug, cap, rede = false, atualizar = false, log = StringBuilder()) }
+            .getOrNull()?.takeIf { it.isNotEmpty() }
         val ec = ehConcursos(slug)
         val dir = File(pasta(ctx, slug), "itens2")
         val duracoes = runCatching { JSONObject(ler(File(pasta(ctx, slug), "duracoes.json")) ?: "{}") }.getOrElse { JSONObject() }
@@ -1125,7 +1141,9 @@ object CursoApi {
     /** Baixa as legendas que faltam (para não depender da internet na hora de tocar). */
     fun baixarLegendas(ctx: Context, videos: List<VideoAula>) {
         val dir = File(ctx.filesDir, "legendas").apply { mkdirs() }
-        videos.filter { it.legenda != null && legendaLocal(ctx, it) == null }.take(80).forEach { v ->
+        // Gran: o endereço da legenda vem da sala de aula de cada vídeo (lida em paralelo)
+        Gran.baixarLegendas(ctx, videos.filter { Gran.ehPseudo(it.legenda) && legendaLocal(ctx, it) == null }.take(80), dir) { f, t -> gravar(f, t) }
+        videos.filter { it.legenda != null && !Gran.ehPseudo(it.legenda) && legendaLocal(ctx, it) == null }.take(80).forEach { v ->
             runCatching {
                 val c = URL(v.legenda).openConnection() as HttpURLConnection
                 try {

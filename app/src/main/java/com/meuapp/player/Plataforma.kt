@@ -14,12 +14,14 @@ enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val log
     CJ("CJ", "Estratégia Carreiras Jurídicas", 0xFFB7762F.toInt(), R.drawable.logo_cj),
     EC("EC", "Estratégia Concursos", 0xFF8C74DB.toInt(), R.drawable.logo_ec),
     QC("QC", "Qconcursos", 0xFFFF6512.toInt(), R.drawable.logo_qc),
+    GR("GR", "Gran Cursos", 0xFF2A62E8.toInt(), R.drawable.logo_gr),
     VK("VK", "VK Vídeo", 0xFFFF2B42.toInt(), R.drawable.logo_vk),
     YT("YT", "YouTube", 0xFFFF0033.toInt(), R.drawable.logo_yt);
 
     companion object {
         fun de(slug: String) = when {
             Qc.eh(slug) -> QC
+            Gran.eh(slug) -> GR
             Vk.eh(slug) -> VK
             YtSite.eh(slug) -> YT
             CursoApi.ehConcursos(slug) -> EC

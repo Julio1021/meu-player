@@ -1,0 +1,408 @@
+package com.meuapp.player
+
+import android.content.Context
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Cursos do Gran Cursos Online como playlists.
+ *
+ * Índice: a API da "jornada do aluno" lista as matérias do curso
+ * (/curso/conteudo/aula/codigo/{curso}/tipo/video) e as aulas de cada uma
+ * (.../disciplina/{id}/conteudo/{n}), com título, ordem e duração.
+ * Matéria pequena vira um capítulo; matéria grande (como 122 aulas) vira
+ * capítulos de até ~40 aulas, agrupados pelo nome da matéria.
+ *
+ * Vídeo: a "sala de aula" (/aluno/sala-de-aula/video/co/{curso}/a/{aula}) traz os
+ * arquivos .mp4 em várias qualidades e a legenda. O app guarda um endereço fixo
+ * por aula (e qualidade) e troca pelo link atual na hora de tocar ou baixar — se o
+ * link do site vencer, pede outro sozinho.
+ */
+object Gran {
+    const val SITE = "https://www.grancursosonline.com.br"
+    const val API = "https://jornada-aluno-api.grancursosonline.com.br"
+    private const val MP = "$SITE/mp/"
+
+    /** Matéria com mais aulas do que isso é dividida em partes. */
+    private const val GRANDE = 60
+    private const val PARTE = 40
+
+    fun eh(slug: String) = slug.startsWith("gr-")
+
+    // os códigos do site são base64 ("Okcvt5H31AQ="): "+" e "/" viram "-" e "_" no app
+    // (o código vira nome de pasta/arquivo); a troca é reversível
+    private fun seguro(id: String) = id.replace('+', '-').replace('/', '_')
+    private fun original(s: String) = s.replace('-', '+').replace('_', '/')
+    private fun enc(id: String) = java.net.URLEncoder.encode(id, "UTF-8")
+
+    fun slugDe(idCurso: String) = "gr-" + seguro(idCurso)
+    fun curso(slug: String) = original(slug.removePrefix("gr-"))
+
+    /** Código de curso válido do Gran (base64 curto, como "Okcvt5H31AQ="). */
+    fun codigoValido(id: String) = id.length in 6..48 && Regex("^[A-Za-z0-9+/]+={0,2}$").matches(id)
+
+    fun urlDoCurso(slug: String) = "$SITE/aluno/curso/video/codigo/${enc(curso(slug))}"
+
+    // ---------------------------------------------------------------- rede
+
+    private class NaoAchado : IOException("não encontrado")
+
+    /** Cabeçalhos que só servem para a API (login); nunca vão para o servidor de vídeo. */
+    private val LOGIN = Regex("authorization|token|^x-|session|client|tenant", RegexOption.IGNORE_CASE)
+
+    /**
+     * Cabeçalhos para o site/API do Gran e para os arquivos de vídeo: o login vem dos
+     * cookies da aba Site e, na API, dos cabeçalhos que o próprio site usou ([salvos]).
+     */
+    fun cabecalhos(ctx: Context, url: String, ua: String?, salvos: Map<String, String> = emptyMap()): Map<String, String> {
+        val m = LinkedHashMap<String, String>()
+        salvos.forEach { (k, v) -> if (LOGIN.containsMatchIn(k) && !k.equals("x-requested-with", true) && v.isNotBlank()) m[k] = v }
+        val host = runCatching { URL(url).host }.getOrDefault("")
+        val api = host == "www.grancursosonline.com.br" || host.startsWith("jornada-aluno-api.")
+        m["User-Agent"] = ua ?: runCatching { WebSettings.getDefaultUserAgent(ctx) }.getOrDefault("Mozilla/5.0")
+        m["Referer"] = "$SITE/"
+        if (api) m["Origin"] = SITE
+        CookieManager.getInstance().getCookie(url)?.let { m["Cookie"] = it }
+        return m
+    }
+
+    private fun get(ctx: Context, url: String): String {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15_000; c.readTimeout = 40_000
+            CursoApi.cabecalhosPara(ctx, url).forEach { (k, v) -> c.setRequestProperty(k, v) }
+            c.setRequestProperty("Accept", "application/json, text/plain, */*")
+            if (url.startsWith(SITE)) c.setRequestProperty("X-Requested-With", "XMLHttpRequest")
+            val code = c.responseCode
+            if (code == 401 || code == 403 || code == 419) throw SemLogin("O Gran Cursos pediu login de novo (HTTP $code).")
+            if (code == 404) throw NaoAchado()
+            if (code !in 200..299) throw IOException("Gran Cursos: HTTP $code")
+            val t = c.inputStream.use { String(it.readBytes()) }
+            // página em vez de dados: o site mandou para a tela de login
+            if (t.trimStart().startsWith("<")) throw SemLogin("O Gran Cursos mostrou a página de login.")
+            return t
+        } finally { c.disconnect() }
+    }
+
+    /** A resposta pode vir como lista ou como objeto com a lista dentro ("data", "aulas"…). */
+    private fun lista(txt: String): JSONArray {
+        val t = txt.trimStart()
+        if (t.startsWith("[")) return JSONArray(t)
+        val o = JSONObject(t)
+        for (k in listOf("data", "aulas", "videos", "itens", "items", "conteudo", "disciplinas", "result", "results")) {
+            o.optJSONArray(k)?.let { return it }
+            o.optJSONObject(k)?.let { d -> d.keys().forEach { kk -> d.optJSONArray(kk)?.let { a -> if (a.optJSONObject(0) != null) return a } } }
+        }
+        o.keys().forEach { k -> o.optJSONArray(k)?.let { a -> if (a.optJSONObject(0) != null) return a } }
+        return JSONArray()
+    }
+
+    private fun pasta(ctx: Context, slug: String) = File(File(ctx.filesDir, "cursos"), slug).apply { mkdirs() }
+    private fun gravar(f: File, t: String) { val tmp = File(f.path + ".tmp"); tmp.writeText(t); tmp.renameTo(f) }
+
+    // ---------------------------------------------------------------- índice
+
+    private fun duracao(o: JSONObject): Int {
+        o.optInt("_tempo_duracao", 0).takeIf { it > 0 }?.let { return it }
+        val p = o.optString("st_tempo_duracao").split(':').mapNotNull { it.trim().toIntOrNull() }
+        return when (p.size) { 3 -> p[0] * 3600 + p[1] * 60 + p[2]; 2 -> p[0] * 60 + p[1]; else -> 0 }
+    }
+
+    private fun titulo(o: JSONObject, n: Int): String {
+        val t = listOf("st_titulo_novo", "st_titulo", "titulo", "nome").firstNotNullOfOrNull { k ->
+            o.optString(k).takeIf { it.isNotBlank() && it != "null" }
+        } ?: return "Aula $n"
+        return t.replace(Regex("\\s+"), " ").trim()
+    }
+
+    /**
+     * Aulas em vídeo de uma matéria, na ordem do site. "conteudo/1" traz a lista;
+     * se o site dividir em mais partes (conteudo/2, 3…), lê também — para quando
+     * uma parte não traz nada novo.
+     */
+    private fun aulas(ctx: Context, ce: String, disc: String, log: StringBuilder): List<JSONObject> {
+        val achadas = LinkedHashMap<String, JSONObject>()
+        for (n in 1..12) {
+            val txt = try {
+                get(ctx, "$API/curso/conteudo/aula/codigo/$ce/tipo/video/disciplina/${enc(disc)}/conteudo/$n?audiobooks=true")
+            } catch (e: SemLogin) { throw e } catch (e: NaoAchado) { break } catch (e: Exception) { if (n == 1) throw e else break }
+            val a = runCatching { lista(txt) }.getOrElse { JSONArray() }
+            var novas = 0
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                val id = o.optString("id_video").takeIf { it.isNotBlank() && it != "null" } ?: continue
+                if (achadas.putIfAbsent(id, o) == null) novas++
+            }
+            if (n > 1 && novas > 0) synchronized(log) { log.append("  matéria $disc: parte $n trouxe $novas aulas\n") }
+            if (novas == 0) break
+        }
+        return achadas.values.withIndex()
+            .sortedWith(compareBy({ it.value.optInt("nr_ordem", Int.MAX_VALUE) }, { it.index }))
+            .map { it.value }
+    }
+
+    private fun montarArvore(ctx: Context, slug: String, log: StringBuilder): JSONObject {
+        val c = curso(slug)
+        val ce = enc(c)
+        val nome = runCatching { JSONObject(get(ctx, "$SITE/aluno/sala-de-aula/curso/co/$ce")).optString("nome").trim() }
+            .getOrNull()?.takeIf { it.isNotBlank() && it != "null" }
+        val ds = lista(get(ctx, "$API/curso/conteudo/aula/codigo/$ce/tipo/video?audiobooks=true"))
+        val disciplinas = (0 until ds.length()).mapNotNull { i ->
+            val o = ds.optJSONObject(i) ?: return@mapNotNull null
+            val id = listOf("id", "id_disciplina", "disciplina_id").firstNotNullOfOrNull { k -> o.optString(k).takeIf { it.isNotBlank() && it != "null" } }
+                ?: return@mapNotNull null
+            id to (o.optString("nome").ifBlank { o.optString("st_nome") }.trim().ifBlank { "Matéria ${i + 1}" })
+        }.distinctBy { it.first }
+        if (disciplinas.isEmpty()) throw IOException("O Gran Cursos não mostrou matérias em vídeo neste curso.")
+        log.append("Gran Cursos · ${disciplinas.size} matérias\n")
+
+        // matérias em paralelo (poucos pedidos por vez, como o site)
+        val pool = Executors.newFixedThreadPool(4)
+        val porMateria = try {
+            pool.invokeAll(disciplinas.map { (id, _) -> Callable { runCatching { aulas(ctx, ce, id, log) } } }, 3, TimeUnit.MINUTES)
+                .map { f -> runCatching { f.get() }.getOrElse { Result.failure(it) } }
+        } finally { pool.shutdownNow() }
+        porMateria.firstOrNull { it.exceptionOrNull() is SemLogin }?.let { r -> if (porMateria.all { it.isFailure }) throw r.exceptionOrNull()!! }
+
+        val caps = JSONArray()
+        disciplinas.forEachIndexed { i, (did, dnome) ->
+            val r = porMateria[i]
+            r.exceptionOrNull()?.let { log.append("  ✗ $dnome: ${it.javaClass.simpleName}: ${it.message}\n") }
+            val lista = r.getOrNull().orEmpty()
+            if (lista.isEmpty()) return@forEachIndexed
+            val vs = lista.mapIndexed { n, o ->
+                JSONObject().put("id", o.optString("id_video")).put("t", titulo(o, n + 1)).put("d", duracao(o))
+            }
+            log.append("  • $dnome: ${vs.size} aulas\n")
+            if (vs.size <= GRANDE) {
+                caps.put(JSONObject().put("id", "d$did").put("t", dnome).put("de", "")
+                    .put("s", JSONArray().put(JSONObject().put("id", "d$did").put("t", dnome).put("v", JSONArray(vs)))))
+            } else {
+                // partes de tamanho parecido, até 40 aulas cada (ex.: 122 → 31 + 31 + 31 + 29)
+                val partes = (vs.size + PARTE - 1) / PARTE
+                val tam = (vs.size + partes - 1) / partes
+                vs.chunked(tam).forEachIndexed { p, bloco ->
+                    val ini = p * tam + 1
+                    val fim = ini + bloco.size - 1
+                    val t = "Aulas $ini a $fim"
+                    caps.put(JSONObject().put("id", "d$did-$p").put("t", t).put("de", dnome)
+                        .put("ass", "${bloco.first().optString("t")} → ${bloco.last().optString("t")}")
+                        .put("s", JSONArray().put(JSONObject().put("id", "d$did-$p").put("t", t).put("v", JSONArray(bloco)))))
+                }
+            }
+        }
+        if (caps.length() == 0) {
+            porMateria.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
+            throw IOException("O Gran Cursos não mostrou aulas em vídeo neste curso.")
+        }
+        return JSONObject().put("nome", nome ?: "").put("caps", caps)
+    }
+
+    /** Índice guardado; busca de novo se pedido ou se tem mais de 1 dia (o curso ganha aulas novas). */
+    private fun arvore(ctx: Context, slug: String, atualizar: Boolean, rede: Boolean, log: StringBuilder = StringBuilder()): JSONObject {
+        val f = File(pasta(ctx, slug), "indice_gr.json")
+        val salvo = if (f.exists()) runCatching { JSONObject(f.readText()) }.getOrNull() else null
+        val velho = System.currentTimeMillis() - f.lastModified() > 24 * 3600_000L
+        if (salvo != null && (!rede || (!atualizar && !velho))) return salvo
+        return try {
+            montarArvore(ctx, slug, log).also { novo ->
+                // o nome que o site deu antes continua se agora não veio
+                if (novo.optString("nome").isBlank()) salvo?.optString("nome")?.let { novo.put("nome", it) }
+                gravar(f, novo.toString())
+            }
+        } catch (e: Exception) {
+            if (salvo != null && !atualizar) {
+                Registro.erro(ctx, "Gran", "não atualizou o índice (usando o guardado)", e)
+                salvo
+            } else throw e
+        }
+    }
+
+    fun indice(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
+        val a = arvore(ctx, slug, atualizar, rede = true)
+        val cs = a.optJSONArray("caps") ?: JSONArray()
+        val caps = (0 until cs.length()).mapNotNull { i ->
+            val c = cs.optJSONObject(i) ?: return@mapNotNull null
+            val secoes = c.optJSONArray("s") ?: JSONArray()
+            val itens = (0 until secoes.length()).map { j -> secoes.getJSONObject(j).let { it.getString("id") to it.optString("t") } }
+            val vids = (0 until secoes.length()).flatMap { j ->
+                val v = secoes.getJSONObject(j).optJSONArray("v") ?: JSONArray()
+                (0 until v.length()).mapNotNull { v.optJSONObject(it) }
+            }
+            val n = vids.size
+            val de = c.optString("de")
+            val ass = c.optString("ass")
+            // "Matéria · primeira → última aula": agrupa as partes da mesma matéria na lista
+            val desc = when {
+                de.isNotBlank() && ass.isNotBlank() -> "$de · $ass"
+                de.isNotBlank() -> "$de · $n ${if (n == 1) "vídeo" else "vídeos"}"
+                else -> "$n ${if (n == 1) "vídeo" else "vídeos"}"
+            }
+            CapituloCurso(c.getString("id"), c.optString("t").ifBlank { "Capítulo ${i + 1}" }, i, itens, itens.map { it.first }.toSet(),
+                emptyMap(), vids.sumOf { it.optInt("d") }, desc)
+        }
+        val nome = a.optString("nome").ifBlank { "Curso do Gran" }
+        CursoApi.registrarCurso(ctx, slug, nome)
+        return IndiceCurso(slug, curso(slug), nome, caps)
+    }
+
+    // ---------------------------------------------------------------- vídeos
+
+    private fun pseudo(curso: String, aula: String, q: String) = "$MP${seguro(curso)}/${seguro(aula)}/$q.mp4"
+    private fun pseudoLegenda(curso: String, aula: String) = "$MP${seguro(curso)}/${seguro(aula)}/legenda.vtt"
+    fun ehPseudo(u: String?) = u != null && u.startsWith(MP)
+
+    /**
+     * Seções do capítulo com os vídeos. Tudo vem do índice guardado; [rede] só
+     * permite atualizar o índice quando ele não existe ainda.
+     */
+    fun secoes(ctx: Context, slug: String, cap: CapituloCurso, rede: Boolean, atualizar: Boolean, log: StringBuilder): List<Secao> {
+        val a = arvore(ctx, slug, false, rede = rede && !File(pasta(ctx, slug), "indice_gr.json").exists(), log = log)
+        val c = (0 until (a.optJSONArray("caps")?.length() ?: 0)).mapNotNull { a.getJSONArray("caps").optJSONObject(it) }
+            .firstOrNull { it.optString("id") == cap.chapterId } ?: return emptyList()
+        val curso = curso(slug)
+        val secoes = c.optJSONArray("s") ?: JSONArray()
+        val r = (0 until secoes.length()).mapNotNull { i ->
+            val s = secoes.getJSONObject(i)
+            val vs = s.optJSONArray("v") ?: JSONArray()
+            val videos = (0 until vs.length()).mapNotNull { j ->
+                val v = vs.optJSONObject(j) ?: return@mapNotNull null
+                val id = v.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                if (atualizar) esquecerAula(curso, id)
+                VideoAula("gr-" + seguro(id), v.optString("t"), pseudo(curso, id, "max"), v.optInt("d"), 0L,
+                    pseudoLegenda(curso, id), economica = pseudo(curso, id, "eco"), minima = pseudo(curso, id, "min"))
+            }
+            Secao(s.getString("id"), s.optString("t"), videos).takeIf { videos.isNotEmpty() }
+        }
+        val n = r.sumOf { it.videos.size }
+        log.append("Gran Cursos · capítulo ${cap.chapterId} · $n vídeos · login salvo: ${
+            CursoApi.cabecalhosPara(ctx, "$API/").keys.filter { LOGIN.containsMatchIn(it) || it == "Cookie" }.joinToString().ifBlank { "nenhum" }}\n")
+        return r
+    }
+
+    /** Arquivos de uma aula, lidos da sala de aula do site (guardados por um tempo). */
+    private class Info(val quando: Long, val fontes: List<Pair<Int, String>>, val legenda: String?)
+    private val infos = ConcurrentHashMap<String, Info>()
+
+    /** Aulas sem legenda no site (não pergunta de novo a cada abertura). */
+    private val semLegenda: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    private fun esquecerAula(curso: String, aula: String) { infos.remove("$curso|$aula") }
+
+    /** Esquece o link guardado (endereço do app ou id "gr-…"): o próximo uso pede um novo. */
+    fun esquecer(u: String?) {
+        if (u == null) return
+        when {
+            ehPseudo(u) -> u.removePrefix(MP).split('/').let { p -> if (p.size >= 2) esquecerAula(original(p[0]), original(p[1])) }
+            u.startsWith("gr-") -> { val a = original(u.removePrefix("gr-")); infos.keys.filter { it.endsWith("|$a") }.forEach { infos.remove(it) } }
+        }
+    }
+
+    /** "1080p" → 1080, "720" → 720, "HD" → 720, "Full HD" → 1080; desconhecido → 0. */
+    private fun altura(rotulo: String): Int {
+        Regex("(\\d{3,4})").find(rotulo)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+        val r = rotulo.lowercase()
+        return when { "full" in r || "fhd" in r -> 1080; "hd" in r -> 720; "sd" in r -> 480; else -> 0 }
+    }
+
+    private fun absoluto(u: String) = when {
+        u.startsWith("http") -> u
+        u.startsWith("//") -> "https:$u"
+        u.startsWith("/") -> SITE + u
+        else -> u
+    }
+
+    private fun vence(u: String): Long? = Regex("[?&](?:expires|exp|e|Expires)=(\\d{9,13})").find(u)?.groupValues?.get(1)?.toLongOrNull()
+        ?.let { if (it > 10_000_000_000L) it else it * 1000 }
+
+    private fun info(ctx: Context, curso: String, aula: String): Info {
+        val k = "$curso|$aula"
+        infos[k]?.let { i ->
+            val validade = i.fontes.mapNotNull { vence(it.second) }.minOrNull()
+            val ok = if (validade != null) validade > System.currentTimeMillis() + 10 * 60_000L
+                     else System.currentTimeMillis() - i.quando < 40 * 60_000L
+            if (ok) return i
+        }
+        val o = JSONObject(get(ctx, "$SITE/aluno/sala-de-aula/video/co/${enc(curso)}/a/${enc(aula)}"))
+        val player = o.optJSONObject("player") ?: o.optJSONObject("data")?.optJSONObject("player") ?: JSONObject()
+        val fontes = ArrayList<Pair<Int, String>>()
+        val src = player.optJSONArray("sources") ?: JSONArray()
+        for (i in 0 until src.length()) {
+            val s = src.optJSONObject(i) ?: continue
+            val f = absoluto(s.optString("file").ifBlank { s.optString("src") })
+            if (f.startsWith("http")) fontes += altura(s.optString("label")) to f
+        }
+        if (fontes.isEmpty()) player.optString("file").takeIf { it.isNotBlank() }?.let { fontes += 0 to absoluto(it) }
+        val leg = (player.optJSONObject("caption")?.optString("src")
+            ?: player.optJSONArray("captions")?.optJSONObject(0)?.optString("src")
+            ?: player.optJSONArray("tracks")?.optJSONObject(0)?.optString("file"))
+            ?.takeIf { it.isNotBlank() && it != "null" }?.let(::absoluto)
+            ?: o.optJSONObject("_links")?.optString("legenda")?.takeIf { it.isNotBlank() && it != "null" }?.let(::absoluto)
+        // altura desconhecida vai para o fim (tratada como a melhor) só se for a única
+        val ordenadas = fontes.distinctBy { it.second }.sortedBy { it.first }
+        return Info(System.currentTimeMillis(), ordenadas, leg).also { infos[k] = it }
+    }
+
+    /** Troca o endereço fixo do app pelo link atual do arquivo na qualidade pedida. */
+    fun resolver(ctx: Context, pseudo: String): String {
+        val p = pseudo.removePrefix(MP).split('/')
+        if (p.size < 3) return pseudo
+        val curso = original(p[0]); val aula = original(p[1]); val q = p[2].substringBefore('.')
+        val fs = info(ctx, curso, aula).fontes
+        if (fs.isEmpty()) throw IOException("Esta aula do Gran não tem vídeo próprio para o app tocar (pode ser só PDF ou um vídeo do YouTube).")
+        val conhecidas = fs.filter { it.first > 0 }
+        val escolhida = when (q) {
+            "eco" -> conhecidas.lastOrNull { it.first <= 480 } ?: conhecidas.firstOrNull() ?: fs.first()  // a melhor até 480p
+            "min" -> conhecidas.firstOrNull() ?: fs.first()                                                 // a menor
+            else -> conhecidas.lastOrNull() ?: fs.last()                                                    // a maior
+        }
+        return escolhida.second
+    }
+
+    /** Baixa as legendas das aulas (WebVTT; converte se o site mandar SRT). Devolve quantas gravou. */
+    fun baixarLegendas(ctx: Context, videos: List<VideoAula>, dir: File, gravar: (File, String) -> Unit): Int {
+        val alvo = videos.filter { ehPseudo(it.legenda) && it.id !in semLegenda }
+        if (alvo.isEmpty()) return 0
+        val feitas = java.util.concurrent.atomic.AtomicInteger(0)
+        val pool = Executors.newFixedThreadPool(3)
+        try {
+            pool.invokeAll(alvo.map { v -> Callable {
+                runCatching {
+                    val p = v.legenda!!.removePrefix(MP).split('/')
+                    val leg = info(ctx, original(p[0]), original(p[1])).legenda
+                    if (leg == null) { semLegenda += v.id; return@runCatching }
+                    val c = URL(leg).openConnection() as HttpURLConnection
+                    try {
+                        c.connectTimeout = 10_000; c.readTimeout = 20_000
+                        CursoApi.cabecalhosPara(ctx, leg).forEach { (k, x) -> c.setRequestProperty(k, x) }
+                        if (c.responseCode in 200..299) {
+                            val t = c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }.removePrefix("﻿")
+                            val vtt = paraVtt(t)
+                            if (vtt != null) { gravar(File(dir, "${v.id}.vtt"), vtt); feitas.incrementAndGet() } else semLegenda += v.id
+                        }
+                    } finally { c.disconnect() }
+                }
+            } }, 3, TimeUnit.MINUTES)
+        } finally { pool.shutdownNow() }
+        return feitas.get()
+    }
+
+    /** WebVTT como está; SRT vira WebVTT (vírgula dos milésimos → ponto). */
+    internal fun paraVtt(t: String): String? {
+        val s = t.trimStart()
+        if (s.startsWith("WEBVTT")) return s
+        if (!Regex("\\d{2}:\\d{2}:\\d{2},\\d{3}\\s*-->").containsMatchIn(s)) return null
+        return "WEBVTT\n\n" + s.replace("\r\n", "\n")
+            .replace(Regex("(\\d{2}:\\d{2}:\\d{2}),(\\d{3})"), "$1.$2")
+    }
+}

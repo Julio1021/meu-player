@@ -115,7 +115,7 @@ class CapituloActivity : AppCompatActivity() {
         }
         topo.addView(icone(R.drawable.ms_voltar, "Voltar") { finish() }, LinearLayout.LayoutParams(dp(44), dp(44)))
         // de qual curso/site é o capítulo: logotipo + nome do curso
-        val nomeCursoTopo = CursoApi.cursos(this).firstOrNull { it.first == slug }?.second?.takeIf { it.isNotBlank() && it != slug && !it.startsWith("ec-") && !it.startsWith("qc-") }
+        val nomeCursoTopo = CursoApi.cursos(this).firstOrNull { it.first == slug }?.second?.takeIf { it.isNotBlank() && it != slug && !it.startsWith("ec-") && !it.startsWith("qc-") && !it.startsWith("gr-") }
         val origem = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), 0, dp(8), 0) }
         origem.addView(Plataforma.selo(this, slug, 22), LinearLayout.LayoutParams(dp(22), dp(22)))
         origem.addView(Ui.texto(this, nomeCursoTopo ?: Plataforma.de(slug).nome, 13f, R.color.mp_texto2).apply {
@@ -203,7 +203,7 @@ class CapituloActivity : AppCompatActivity() {
                 Ui.aviso(this@CapituloActivity, "Diagnóstico copiado")
             }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
-        if (!CursoApi.ehConcursos(slug) && !Qc.eh(slug) && !Vk.eh(slug) && !YtSite.eh(slug)) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        if (!CursoApi.ehConcursos(slug) && !Qc.eh(slug) && !Vk.eh(slug) && !YtSite.eh(slug) && !Gran.eh(slug)) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
             text = "Investigar os nomes dos vídeos"; isAllCaps = false; textSize = 13f
             setOnClickListener { investigarNomes() }
         }, LinearLayout.LayoutParams(-1, -2))

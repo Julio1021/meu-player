@@ -67,9 +67,11 @@ object Cena {
                     url.contains("/materiais/sign/") -> CursoApi.enderecoFinal(ctx, url)
                     url.contains("cdn.estrategiaconcursos.com.br") -> CursoApi.renovarLink(ctx, slug, capitulo, url)
                     Vk.ehPseudo(url) -> Vk.resolver(ctx, url)
+                    Gran.ehPseudo(url) -> Gran.resolver(ctx, url)
                     else -> url
                 }
-                r.setDataSource(url, HashMap())
+                val host = runCatching { java.net.URL(url).host }.getOrDefault("")
+                r.setDataSource(url, if (host.endsWith("grancursosonline.com.br")) HashMap(CursoApi.cabecalhosPara(ctx, url)) else HashMap())
             }
             val us = posicaoMs.coerceAtLeast(1000) * 1000
             val quadro = if (Build.VERSION.SDK_INT >= 27)

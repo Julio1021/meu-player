@@ -31,6 +31,8 @@ object YtMotor {
      */
     private const val SEMPRE_VISIVEL = """(function(){try{
 var P=Document.prototype;
+var vr=Object.getOwnPropertyDescriptor(P,'visibilityState');
+window.__mpVisReal=function(){try{return vr.get.call(document)}catch(e){return '?'}};
 Object.defineProperty(P,'hidden',{get:function(){return false},configurable:true});
 Object.defineProperty(P,'webkitHidden',{get:function(){return false},configurable:true});
 Object.defineProperty(P,'visibilityState',{get:function(){return 'visible'},configurable:true});
@@ -68,6 +70,9 @@ var segurar=false,livreAte=0,orig=HTMLMediaElement.prototype.pause;
 window.addEventListener('message',function(e){try{var d=e.data;
  if(d==='mpPausaOk')livreAte=Date.now()+3000;
  else if(d==='mpSegurar:1')segurar=true;else if(d==='mpSegurar:0')segurar=false;}catch(x){}});
+/* pausa que não passou por pause(): veio do próprio Android/navegador (anota como a página estava) */
+document.addEventListener('pause',function(e){try{var v=e.target;if(!v||v.ended)return;
+ setTimeout(function(){try{parent.postMessage('mpPausaNativa:página '+(window.__mpVisReal?window.__mpVisReal():'?')+(document.hasFocus&&document.hasFocus()?'':' sem foco'),'*')}catch(x){}},0)}catch(x){}},true);
 HTMLMediaElement.prototype.pause=function(){
  var gesto=false;try{gesto=!!(navigator.userActivation&&navigator.userActivation.isActive)}catch(x){}
  if(!segurar||gesto||Date.now()<livreAte||this.ended||!this.currentSrc)return orig.apply(this,arguments);
@@ -245,6 +250,15 @@ HTMLMediaElement.prototype.pause=function(){
             override fun onVisibilityAggregated(isVisible: Boolean) {
                 super.onVisibilityAggregated(isVisible || fundo())
             }
+            // tela apagando: o Android avisa a página por estes caminhos também
+            override fun onScreenStateChanged(screenState: Int) {
+                super.onScreenStateChanged(if (fundo()) View.SCREEN_STATE_ON else screenState)
+            }
+            @Suppress("DEPRECATION")
+            override fun onDisplayHint(hint: Int) {
+                super.onDisplayHint(if (fundo()) View.VISIBLE else hint)
+            }
+            override fun isShown(): Boolean = super.isShown() || (fundo() && isAttachedToWindow)
         }.apply {
             setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true
@@ -341,7 +355,9 @@ function taxa(t){try{player.setPlaybackRate(t)}catch(x){}}
 function quadro(){var f=document.getElementById('p');return f&&f.contentWindow}
 function pausar(){try{quadro().postMessage('mpPausaOk','*')}catch(x){}try{player.pauseVideo()}catch(x){}}
 function segurar(v){try{quadro().postMessage('mpSegurar:'+(v?1:0),'*')}catch(x){}}
-window.addEventListener('message',function(e){try{var d=e.data;if(typeof d==='string'&&d.indexOf('mpBloqueei:')===0)Android.log('segurei uma pausa que ninguém pediu · '+d.slice(11))}catch(x){}});
+window.addEventListener('message',function(e){try{var d=e.data;if(typeof d!=='string')return;
+ if(d.indexOf('mpBloqueei:')===0)Android.log('segurei uma pausa que ninguém pediu · '+d.slice(11));
+ else if(d.indexOf('mpPausaNativa:')===0)Android.log('vídeo pausou · '+d.slice(14))}catch(x){}});
 function retomar(){try{player.playVideo()}catch(x){}}
 function irPara(s){try{player.seekTo(s,true);player.playVideo()}catch(x){}}
 function posicionar(s){try{player.seekTo(s,true)}catch(x){}}
@@ -577,6 +593,10 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
                 if (i.action != android.content.Intent.ACTION_SCREEN_OFF) return
                 val agora = System.currentTimeMillis()
                 telaApagouEm = agora
+                if (fundo()) web?.let { w ->
+                    anotar("tela apagou · janela ${if (w.windowVisibility == View.VISIBLE) "visível" else "oculta"} · tocando=$tocando")
+                    runCatching { w.onResume(); w.resumeTimers() }
+                }
                 // a página pausou um instante antes do aviso de tela apagada chegar: foi o bloqueio
                 if (!tocando && estadoAtual == 2 && agora - pausaSozinhaEm < 1500) retomarSozinho("a página pausou ao bloquear a tela")
             }

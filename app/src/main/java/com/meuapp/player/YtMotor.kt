@@ -357,7 +357,7 @@ function pausar(){try{quadro().postMessage('mpPausaOk','*')}catch(x){}try{player
 function segurar(v){try{quadro().postMessage('mpSegurar:'+(v?1:0),'*')}catch(x){}}
 window.addEventListener('message',function(e){try{var d=e.data;if(typeof d!=='string')return;
  if(d.indexOf('mpBloqueei:')===0)Android.log('segurei uma pausa que ninguém pediu · '+d.slice(11));
- else if(d.indexOf('mpPausaNativa:')===0)Android.log('vídeo pausou · '+d.slice(14))}catch(x){}});
+ else if(d.indexOf('mpPausaNativa:')===0){Android.log('vídeo pausou · '+d.slice(14));Android.pausaNativa(d.slice(14))}}catch(x){}});
 function retomar(){try{player.playVideo()}catch(x){}}
 function irPara(s){try{player.seekTo(s,true);player.playVideo()}catch(x){}}
 function posicionar(s){try{player.seekTo(s,true)}catch(x){}}
@@ -386,6 +386,8 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         @JavascriptInterface fun tempo(pos: Double, dur: Double) { handler.post { aoTempo(pos, dur) } }
         /** Avisos do player para o diagnóstico (ex.: uma pausa segurada). */
         @JavascriptInterface fun log(t: String) { handler.post { anotar(t.take(600)) } }
+        /** O navegador pausou o vídeo por achar a página escondida (bloqueio, outra tela). */
+        @JavascriptInterface fun pausaNativa(como: String) { handler.post { if (como.contains("hidden")) aoEsconderPagina("o Android escondeu a página") } }
         /** Qualidade que o player do YouTube está usando agora (vem de dentro do player). */
         @JavascriptInterface fun qualidade(q: String) { handler.post { qualidadeAtual = nomeQualidade(q); tela?.atualizar() } }
     }
@@ -581,6 +583,39 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         aoTerminar()
     }
 
+    /**
+     * O Android marcou a página como escondida (tela bloqueada, outra tela por cima) e o
+     * navegador pausou o vídeo. Com o 2º plano ligado, a página é dada como visível de
+     * novo (onResume recalcula a visibilidade com os valores que o app fornece) e o
+     * vídeo continua — com novas tentativas, porque o aviso pode chegar mais de uma vez.
+     */
+    fun aoEsconderPagina(motivo: String) {
+        if (!fundo() || web == null || playlist == null || terminouPlaylist) return
+        if (System.currentTimeMillis() - pausaPedidaEm < 4000) return   // a pausa foi pedida
+        reafirmarVisivel()
+        for (atraso in longArrayOf(150, 700, 1600, 3200)) handler.postDelayed({
+            if (estadoAtual != 1 && System.currentTimeMillis() - pausaPedidaEm > 4000 && fundo() && playlist != null) {
+                reafirmarVisivel()
+                retomarSozinho(motivo)
+            }
+        }, atraso)
+    }
+
+    /** Página "visível" de novo para o navegador (sem mexer no que toca). */
+    fun reafirmarVisivel() {
+        if (!fundo()) return
+        web?.let { w -> runCatching { w.onResume(); w.resumeTimers() } }
+    }
+
+    /** Uma tela do app parou (bloqueio, Início, outra tela): se ela mostrava a página, reafirma a visibilidade. */
+    fun aoPararTela(a: android.app.Activity) {
+        val w = web ?: return
+        if (!fundo() || (w.context as? MutableContextWrapper)?.baseContext !== a) return
+        reafirmarVisivel()
+        handler.postDelayed({ reafirmarVisivel() }, 400)
+        if (tocando) handler.postDelayed({ if (estadoAtual != 1) aoEsconderPagina("a tela do app parou") }, 900)
+    }
+
     /** Quando a tela apagou pela última vez (bloqueio). */
     @Volatile private var telaApagouEm = 0L
     private var vigiaTela: android.content.BroadcastReceiver? = null
@@ -597,6 +632,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
                     anotar("tela apagou · janela ${if (w.windowVisibility == View.VISIBLE) "visível" else "oculta"} · tocando=$tocando")
                     runCatching { w.onResume(); w.resumeTimers() }
                 }
+                if (!tocando && agora - pausaSozinhaEm < 3000) aoEsconderPagina("a página pausou ao bloquear a tela")
                 // a página pausou um instante antes do aviso de tela apagada chegar: foi o bloqueio
                 if (!tocando && estadoAtual == 2 && agora - pausaSozinhaEm < 1500) retomarSozinho("a página pausou ao bloquear a tela")
             }

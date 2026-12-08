@@ -53,6 +53,8 @@ class App : Application() {
             override fun onActivityPaused(a: Activity) {}
             override fun onActivityStopped(a: Activity) {
                 visiveis = (visiveis - 1).coerceAtLeast(0)
+                // a tela que mostrava o vídeo do YouTube parou (bloqueio, Início): ele continua
+                YtMotor.aoPararTela(a)
                 // troca de ícone só com o app fora da tela (girar a tela não conta)
                 if (visiveis == 0 && !a.isChangingConfigurations) IconeApp.aplicarPendente(this@App)
             }

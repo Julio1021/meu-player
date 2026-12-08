@@ -20,8 +20,8 @@ import java.util.concurrent.TimeUnit
  * Índice: a API da "jornada do aluno" lista as matérias do curso
  * (/curso/conteudo/aula/codigo/{curso}/tipo/video) e as aulas de cada uma
  * (.../disciplina/{id}/conteudo/{n}), com título, ordem e duração.
- * Matéria pequena vira um capítulo; matéria grande (como 122 aulas) vira
- * capítulos de até ~40 aulas, agrupados pelo nome da matéria.
+ * Cada matéria vira uma playlist (toca em sequência, como no site); as grandes
+ * (como 122 aulas) ganham blocos recolhíveis de 20 aulas na lista do capítulo.
  *
  * Vídeo: a "sala de aula" (/aluno/sala-de-aula/video/co/{curso}/a/{aula}) traz os
  * arquivos .mp4 em várias qualidades e a legenda. O app guarda um endereço fixo
@@ -33,9 +33,9 @@ object Gran {
     const val API = "https://jornada-aluno-api.grancursosonline.com.br"
     private const val MP = "$SITE/mp/"
 
-    /** Matéria com mais aulas do que isso é dividida em partes. */
-    private const val GRANDE = 60
-    private const val PARTE = 40
+    /** Matéria com mais aulas do que isso ganha blocos de [BLOCO] aulas na lista (a playlist continua uma só). */
+    private const val GRANDE = 25
+    private const val BLOCO = 20
 
     fun eh(slug: String) = slug.startsWith("gr-")
 
@@ -184,22 +184,18 @@ object Gran {
                 JSONObject().put("id", o.optString("id_video")).put("t", titulo(o, n + 1)).put("d", duracao(o))
             }
             log.append("  • $dnome: ${vs.size} aulas\n")
+            // uma playlist por matéria (como no site, tocando em sequência); as matérias grandes
+            // ganham blocos de 20 aulas dentro do capítulo, só para navegar
+            val secoes = JSONArray()
             if (vs.size <= GRANDE) {
-                caps.put(JSONObject().put("id", "d$did").put("t", dnome).put("de", "")
-                    .put("s", JSONArray().put(JSONObject().put("id", "d$did").put("t", dnome).put("v", JSONArray(vs)))))
+                secoes.put(JSONObject().put("id", "d$did").put("t", dnome).put("v", JSONArray(vs)))
             } else {
-                // partes de tamanho parecido, até 40 aulas cada (ex.: 122 → 31 + 31 + 31 + 29)
-                val partes = (vs.size + PARTE - 1) / PARTE
-                val tam = (vs.size + partes - 1) / partes
-                vs.chunked(tam).forEachIndexed { p, bloco ->
-                    val ini = p * tam + 1
-                    val fim = ini + bloco.size - 1
-                    val t = "Aulas $ini a $fim"
-                    caps.put(JSONObject().put("id", "d$did-$p").put("t", t).put("de", dnome)
-                        .put("ass", "${bloco.first().optString("t")} → ${bloco.last().optString("t")}")
-                        .put("s", JSONArray().put(JSONObject().put("id", "d$did-$p").put("t", t).put("v", JSONArray(bloco)))))
+                vs.chunked(BLOCO).forEachIndexed { p, bloco ->
+                    val ini = p * BLOCO + 1
+                    secoes.put(JSONObject().put("id", "d$did-$p").put("t", "Aulas $ini a ${ini + bloco.size - 1}").put("v", JSONArray(bloco)))
                 }
             }
+            caps.put(JSONObject().put("id", "d$did").put("t", dnome).put("de", "").put("s", secoes))
         }
         if (caps.length() == 0) {
             porMateria.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
@@ -215,7 +211,7 @@ object Gran {
      * ainda não há. Com mais de 1 dia, atualiza por trás (o curso ganha aulas novas).
      */
     private fun arvore(ctx: Context, slug: String, atualizar: Boolean, rede: Boolean, log: StringBuilder = StringBuilder()): JSONObject {
-        val f = File(pasta(ctx, slug), "indice_gr.json")
+        val f = File(pasta(ctx, slug), "indice_gr2.json")
         val salvo = if (f.exists()) runCatching { JSONObject(f.readText()) }.getOrNull() else null
         if (salvo != null && !atualizar) {
             if (rede && !atualizandoPorTras && System.currentTimeMillis() - f.lastModified() > 24 * 3600_000L) {
@@ -252,14 +248,7 @@ object Gran {
                 (0 until v.length()).mapNotNull { v.optJSONObject(it) }
             }
             val n = vids.size
-            val de = c.optString("de")
-            val ass = c.optString("ass")
-            // "Matéria · primeira → última aula": agrupa as partes da mesma matéria na lista
-            val desc = when {
-                de.isNotBlank() && ass.isNotBlank() -> "$de · $ass"
-                de.isNotBlank() -> "$de · $n ${if (n == 1) "vídeo" else "vídeos"}"
-                else -> "$n ${if (n == 1) "vídeo" else "vídeos"}"
-            }
+            val desc = "$n ${if (n == 1) "vídeo" else "vídeos"}" + if (secoes.length() > 1) " · ${secoes.length()} blocos" else ""
             CapituloCurso(c.getString("id"), c.optString("t").ifBlank { "Capítulo ${i + 1}" }, i, itens, itens.map { it.first }.toSet(),
                 emptyMap(), vids.sumOf { it.optInt("d") }, desc)
         }

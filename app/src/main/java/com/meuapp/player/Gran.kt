@@ -20,8 +20,7 @@ import java.util.concurrent.TimeUnit
  * Índice: a API da "jornada do aluno" lista as matérias do curso
  * (/curso/conteudo/aula/codigo/{curso}/tipo/video) e as aulas de cada uma
  * (.../disciplina/{id}/conteudo/{n}), com título, ordem e duração.
- * Cada matéria vira uma playlist (toca em sequência, como no site); as grandes
- * (como 122 aulas) ganham blocos recolhíveis de 20 aulas na lista do capítulo.
+ * Cada matéria vira uma playlist em lista corrida, na ordem do site (toca em sequência).
  *
  * Vídeo: a "sala de aula" (/aluno/sala-de-aula/video/co/{curso}/a/{aula}) traz os
  * arquivos .mp4 em várias qualidades e a legenda. O app guarda um endereço fixo
@@ -33,9 +32,6 @@ object Gran {
     const val API = "https://jornada-aluno-api.grancursosonline.com.br"
     private const val MP = "$SITE/mp/"
 
-    /** Matéria com mais aulas do que isso ganha blocos de [BLOCO] aulas na lista (a playlist continua uma só). */
-    private const val GRANDE = 25
-    private const val BLOCO = 20
 
     fun eh(slug: String) = slug.startsWith("gr-")
 
@@ -184,17 +180,8 @@ object Gran {
                 JSONObject().put("id", o.optString("id_video")).put("t", titulo(o, n + 1)).put("d", duracao(o))
             }
             log.append("  • $dnome: ${vs.size} aulas\n")
-            // uma playlist por matéria (como no site, tocando em sequência); as matérias grandes
-            // ganham blocos de 20 aulas dentro do capítulo, só para navegar
-            val secoes = JSONArray()
-            if (vs.size <= GRANDE) {
-                secoes.put(JSONObject().put("id", "d$did").put("t", dnome).put("v", JSONArray(vs)))
-            } else {
-                vs.chunked(BLOCO).forEachIndexed { p, bloco ->
-                    val ini = p * BLOCO + 1
-                    secoes.put(JSONObject().put("id", "d$did-$p").put("t", "Aulas $ini a ${ini + bloco.size - 1}").put("v", JSONArray(bloco)))
-                }
-            }
+            // uma playlist por matéria, em lista corrida, na ordem do site
+            val secoes = JSONArray().put(JSONObject().put("id", "d$did").put("t", dnome).put("v", JSONArray(vs)))
             caps.put(JSONObject().put("id", "d$did").put("t", dnome).put("de", "").put("s", secoes))
         }
         if (caps.length() == 0) {
@@ -211,7 +198,7 @@ object Gran {
      * ainda não há. Com mais de 1 dia, atualiza por trás (o curso ganha aulas novas).
      */
     private fun arvore(ctx: Context, slug: String, atualizar: Boolean, rede: Boolean, log: StringBuilder = StringBuilder()): JSONObject {
-        val f = File(pasta(ctx, slug), "indice_gr2.json")
+        val f = File(pasta(ctx, slug), "indice_gr3.json")
         val salvo = if (f.exists()) runCatching { JSONObject(f.readText()) }.getOrNull() else null
         if (salvo != null && !atualizar) {
             if (rede && !atualizandoPorTras && System.currentTimeMillis() - f.lastModified() > 24 * 3600_000L) {
@@ -248,7 +235,7 @@ object Gran {
                 (0 until v.length()).mapNotNull { v.optJSONObject(it) }
             }
             val n = vids.size
-            val desc = "$n ${if (n == 1) "vídeo" else "vídeos"}" + if (secoes.length() > 1) " · ${secoes.length()} blocos" else ""
+            val desc = "$n ${if (n == 1) "vídeo" else "vídeos"}"
             CapituloCurso(c.getString("id"), c.optString("t").ifBlank { "Capítulo ${i + 1}" }, i, itens, itens.map { it.first }.toSet(),
                 emptyMap(), vids.sumOf { it.optInt("d") }, desc)
         }

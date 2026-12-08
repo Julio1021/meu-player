@@ -99,7 +99,7 @@ object ControlesNotif {
         capas[p]?.let { return it }
         val (c1, c2, c3) = when (p) {
             Plataforma.QC -> Triple(0xFFFF8A3D.toInt(), 0xFFFF6512.toInt(), 0xFFB83C00.toInt())
-            Plataforma.GR -> Triple(0xFF5C8DFF.toInt(), 0xFF2A62E8.toInt(), 0xFF12348F.toInt())
+            Plataforma.GR -> Triple(0xFF3A438F.toInt(), 0xFF1B2270.toInt(), 0xFF0A0E3A.toInt())
             Plataforma.CJ -> Triple(0xFFE6AE66.toInt(), 0xFFB7762F.toInt(), 0xFF5E3410.toInt())
             Plataforma.EC -> Triple(0xFFA996F5.toInt(), 0xFF7A62E0.toInt(), 0xFF332A8F.toInt())
             Plataforma.VK -> Triple(0xFFFF6B7C.toInt(), 0xFFFF2B42.toInt(), 0xFF9C0F24.toInt())

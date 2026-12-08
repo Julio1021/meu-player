@@ -394,6 +394,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
     private fun alternarFundo() {
         val ligar = !fundoLigado()
         prefs().edit().putBoolean("yt_fundo", ligar).apply()
+        m.avisarSegurar()
         Ui.aviso(this, if (ligar) "Ao sair, o vídeo continua tocando (também com a tela desligada)"
             else "Ao sair, o vídeo pausa")
         m.notificar()

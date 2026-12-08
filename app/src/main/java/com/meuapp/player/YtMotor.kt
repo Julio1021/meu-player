@@ -58,6 +58,21 @@ function aplicar(){var p=document.getElementById('movie_player');if(!p||!p.getPl
  try{var at=p.getPlaybackQuality();if(at&&at!==ultima){ultima=at;if(window.Android&&Android.qualidade)Android.qualidade(at)}}catch(e){}}
 window.addEventListener('message',function(e){try{var d=e.data;if(typeof d==='string'&&d.indexOf('mpQ:')===0){alvo=d.slice(4);aplicar()}}catch(x){}});
 setInterval(aplicar,2000);
+}catch(e){}})();
+(function(){try{
+if(!/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname))return;
+/* Com o 2º plano ligado, só para o vídeo quem pediu: você (toque no player), o app
+   (botão, notificação, fone, timer) ou o fim do vídeo. Pausas internas do player ao
+   bloquear a tela ou sair do app são ignoradas — e anotadas no diagnóstico. */
+var segurar=false,livreAte=0,orig=HTMLMediaElement.prototype.pause;
+window.addEventListener('message',function(e){try{var d=e.data;
+ if(d==='mpPausaOk')livreAte=Date.now()+3000;
+ else if(d==='mpSegurar:1')segurar=true;else if(d==='mpSegurar:0')segurar=false;}catch(x){}});
+HTMLMediaElement.prototype.pause=function(){
+ var gesto=false;try{gesto=!!(navigator.userActivation&&navigator.userActivation.isActive)}catch(x){}
+ if(!segurar||gesto||Date.now()<livreAte||this.ended||!this.currentSrc)return orig.apply(this,arguments);
+ try{parent.postMessage('mpBloqueei:'+String((new Error()).stack||'').replace(/\s+/g,' ').slice(0,500),'*')}catch(x){}
+};
 }catch(e){}})();"""
 
     /** A tela do player (quando aberta). */
@@ -323,7 +338,10 @@ function onYouTubeIframeAPIReady(){
 }
 function carregar(id,ini){player.loadVideoById({videoId:id,startSeconds:ini})}
 function taxa(t){try{player.setPlaybackRate(t)}catch(x){}}
-function pausar(){try{player.pauseVideo()}catch(x){}}
+function quadro(){var f=document.getElementById('p');return f&&f.contentWindow}
+function pausar(){try{quadro().postMessage('mpPausaOk','*')}catch(x){}try{player.pauseVideo()}catch(x){}}
+function segurar(v){try{quadro().postMessage('mpSegurar:'+(v?1:0),'*')}catch(x){}}
+window.addEventListener('message',function(e){try{var d=e.data;if(typeof d==='string'&&d.indexOf('mpBloqueei:')===0)Android.log('segurei uma pausa que ninguém pediu · '+d.slice(11))}catch(x){}});
 function retomar(){try{player.playVideo()}catch(x){}}
 function irPara(s){try{player.seekTo(s,true);player.playVideo()}catch(x){}}
 function posicionar(s){try{player.seekTo(s,true)}catch(x){}}
@@ -340,7 +358,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
 
     /** Chamadas do player (vêm de outra thread: tudo é repassado para a principal). */
     private class Ponte {
-        @JavascriptInterface fun pronto() { handler.post { YtMotor.pronto = true; tocarAtual(); aplicarQualidade(forcar = true) } }
+        @JavascriptInterface fun pronto() { handler.post { YtMotor.pronto = true; tocarAtual(); aplicarQualidade(forcar = true); avisarSegurar() } }
         @JavascriptInterface fun estado(s: Int) { handler.post { aoMudarEstado(s) } }
         @JavascriptInterface fun erro(c: Int) { handler.post { aoErro(c) } }
         @JavascriptInterface fun taxa(t: Double) {
@@ -350,6 +368,8 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
             }
         }
         @JavascriptInterface fun tempo(pos: Double, dur: Double) { handler.post { aoTempo(pos, dur) } }
+        /** Avisos do player para o diagnóstico (ex.: uma pausa segurada). */
+        @JavascriptInterface fun log(t: String) { handler.post { anotar(t.take(600)) } }
         /** Qualidade que o player do YouTube está usando agora (vem de dentro do player). */
         @JavascriptInterface fun qualidade(q: String) { handler.post { qualidadeAtual = nomeQualidade(q); tela?.atualizar() } }
     }
@@ -370,6 +390,9 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
      * máxima, econômica (até 480p) ou economia máxima (a menor). No automático,
      * segue a rede (Wi-Fi / dados móveis).
      */
+    /** Diz ao player se deve ignorar pausas que ninguém pediu (só com o 2º plano ligado). */
+    fun avisarSegurar() = js("segurar(${fundo()})")
+
     fun aplicarQualidade(forcar: Boolean = false) {
         val ctx = app ?: return
         val q = when (Qualidade.efetiva(ctx)) { Qualidade.ECO -> "eco"; Qualidade.MIN -> "min"; else -> "max" }
@@ -504,7 +527,7 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
             " · tela ${if (telaLigada()) "acesa" else "apagada"} · ${posAtual.toInt()}s de ${durAtual.toInt()}s")
         when (s) {
             1 -> if (pausarAoVoltar) { pausarAoVoltar = false; js("pausar()") } else {
-                estadoAtual = s; tocando = true; js("taxa($velocidade)"); aplicarQualidade(forcar = true); erroCodigo = null; tela?.erro(null) }
+                estadoAtual = s; tocando = true; js("taxa($velocidade)"); aplicarQualidade(forcar = true); avisarSegurar(); erroCodigo = null; tela?.erro(null) }
             2 -> {
                 estadoAtual = s; tocando = false; guardar()
                 if (sozinha) {

@@ -374,7 +374,7 @@ object CursoApi {
         if (host.endsWith("grancursosonline.com.br")) {
             // login da API do Gran: o que o site usou na API (jornada do aluno) ou nas páginas do aluno
             val chave = when { host.startsWith("jornada-aluno-api.") -> "cab_gr"; host == "www.grancursosonline.com.br" -> "cab_gr_www"; else -> null }
-            val salvos = chave?.let { k -> runCatching { JSONObject(prefs(ctx).getString(k, "{}")) }.getOrNull() }
+            val salvos = chave?.let { k -> runCatching { JSONObject(prefs(ctx).getString(k, null) ?: "{}") }.getOrNull() }
                 ?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } }.orEmpty()
             return Gran.cabecalhos(ctx, url, prefs(ctx).getString("ua", null), salvos)
         }

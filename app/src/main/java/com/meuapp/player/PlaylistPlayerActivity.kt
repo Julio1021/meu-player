@@ -169,6 +169,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private lateinit var pBaixar: Acao
     private var tiques = 0
     private lateinit var chipTimer: TextView
+    private lateinit var chipVelocidade: TextView
+    private lateinit var botaoTravar: ImageButton
     private val relogio = object : Runnable {
         override fun run() { atualizarTimer(); vista.postDelayed(this, 1000) }
     }
@@ -314,6 +316,14 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(16).toFloat())
             setOnClickListener { escolherQualidade() }
         }
+        chipVelocidade = TextView(this).apply {
+            textSize = 12.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(16).toFloat())
+            contentDescription = "Velocidade"
+            setOnClickListener { escolherVelocidade() }
+        }
+        topo.addView(chipVelocidade, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
         topo.addView(chipQualidade, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
         chipTimer = TextView(this).apply {
             textSize = 12.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
@@ -322,12 +332,16 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             setOnClickListener { escolherTimer() }
         }
         topo.addView(chipTimer, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
+        botaoTravar = botao(R.drawable.ms_cadeado, "Travar a tela (ignora toques)") { travar() }
+        topo.addView(botaoTravar, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(2) })
         topo.addView(concluida)
         botaoListaTopo = botao(R.drawable.ms_playlist, "Lista de vídeos") { mostrarLista() }
         topo.addView(botaoListaTopo, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(6) })
         areaVideo.addView(topo, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         montarErro()
         montarASeguir()
+        montarToquesDuplos()
+        montarTrava()
         raiz.addView(areaVideo, LinearLayout.LayoutParams(-1, 0))
 
         // ---- painel de baixo (retrato): título, concluir e a lista
@@ -417,6 +431,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     }
 
     private fun voltar() {
+        if (travado) { mostrarCadeado(); return }
         if (paisagem && !emPip) orientar(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT) else finish()
     }
 
@@ -445,9 +460,13 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         concluida.visibility = if (cheia) View.VISIBLE else View.GONE
         chipQualidade.visibility = if (cheia) View.VISIBLE else View.GONE
         chipTimer.visibility = if (cheia) View.VISIBLE else View.GONE
+        chipVelocidade.visibility = if (cheia) View.VISIBLE else View.GONE
+        botaoTravar.visibility = if (cheia) View.VISIBLE else View.GONE
+        // a trava só existe em tela cheia: virou para retrato ou janela flutuante, destrava
+        if (travado && (!cheia || emPip)) destravar()
         botaoListaTopo.visibility = if (cheia) View.VISIBLE else View.GONE
-        topo.visibility = if (emPip) View.GONE else View.VISIBLE
-        vista.useController = !emPip
+        topo.visibility = if (emPip || travado) View.GONE else View.VISIBLE
+        vista.useController = !emPip && !travado
         vista.setFullscreenButtonState(paisagem)
         if (emPip) erroPainel.visibility = View.GONE
         raiz.requestLayout()
@@ -814,7 +833,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         fimDoCapitulo = false
         if (!::aSeguir.isInitialized || aSeguir.visibility != View.VISIBLE) return
         aSeguir.visibility = View.GONE
-        vista.useController = !emPip
+        vista.useController = !emPip && !travado
         if (!emPip) topo.animate().alpha(1f).setDuration(150).start()
     }
 
@@ -896,31 +915,216 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             if (ativa) (cor(corAtiva) and 0x00FFFFFF) or 0x2E000000 else cor(R.color.mp_superficie2), dp(21).toFloat())
     }
 
-    // ---- velocidade (fica salva para as próximas aulas)
-    private val velocidades = floatArrayOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+    // ---- velocidade (fica salva para as próximas aulas): 0,5x a 3x, de 0,05 em 0,05
+    private val velocidades = floatArrayOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.25f, 2.5f, 3f)
+    private val VEL_MIN = 10   // em passos de 0,05 (10 = 0,5x)
+    private val VEL_MAX = 60   // 3x
 
-    private fun nomeVelocidade(v: Float) = (if (v % 1f == 0f) "${v.toInt()}" else "$v".replace('.', ',')) + "x"
+    private fun nomeVelocidade(v: Float) = ControlesNotif.nomeVelocidade(v)
+    private fun passos(v: Float) = Math.round(v * 20f).coerceIn(VEL_MIN, VEL_MAX)
 
     private fun atualizarVelocidade() {
         val v = controle?.playbackParameters?.speed ?: getSharedPreferences("player", MODE_PRIVATE).getFloat("velocidade", 1f)
         pinte(pVelocidade, nomeVelocidade(v), R.drawable.ms_velocidade, v != 1f)
+        if (::chipVelocidade.isInitialized) {
+            chipVelocidade.text = nomeVelocidade(v)
+            chipVelocidade.background = Ui.fundo(Color.parseColor(if (v != 1f) "#66FFFFFF" else "#33FFFFFF"), dp(16).toFloat())
+        }
     }
 
+    private fun definirVelocidade(passo: Int) {
+        val v = passo.coerceIn(VEL_MIN, VEL_MAX) / 20f
+        controle?.setPlaybackSpeed(v)
+        getSharedPreferences("player", MODE_PRIVATE).edit().putFloat("velocidade", v).apply()
+        atualizarVelocidade()
+    }
+
+    /** Velocidade: atalhos comuns, ajuste fino (−/+ 0,05) e barra de 0,5x a 3x; muda na hora. */
     private fun escolherVelocidade() {
         val c = controle ?: return
-        val atual = c.playbackParameters.speed
+        var passo = passos(c.playbackParameters.speed)
+        val caixa = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val valor = Ui.texto(this, "", 30f, R.color.mp_texto, true).apply { gravity = Gravity.CENTER }
+        val barra = com.google.android.material.slider.Slider(this).apply {
+            valueFrom = VEL_MIN.toFloat(); valueTo = VEL_MAX.toFloat(); stepSize = 1f
+            setLabelFormatter { nomeVelocidade(it / 20f) }
+            contentDescription = "Velocidade"
+        }
+        val atalhos = ArrayList<TextView>()
+        fun mostrar() {
+            valor.text = nomeVelocidade(passo / 20f) + if (passo == 20) "  (normal)" else ""
+            if (barra.value.toInt() != passo) barra.value = passo.toFloat()
+            atalhos.forEach { t ->
+                val sel = passos(t.tag as Float) == passo
+                t.setTextColor(if (sel) Color.WHITE else cor(R.color.mp_texto))
+                t.background = Ui.fundo(if (sel) cor(R.color.mp_destaque) else cor(R.color.mp_superficie2), dp(16).toFloat())
+            }
+        }
+        fun mudar(p: Int) { passo = p.coerceIn(VEL_MIN, VEL_MAX); definirVelocidade(passo); mostrar() }
+        // − valor +
+        val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        fun ajuste(txt: String, desc: String, d: Int) = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = txt; textSize = 15f; isAllCaps = false; contentDescription = desc
+            setOnClickListener { mudar(passo + d) }
+        }
+        linha.addView(ajuste("−0,05", "Diminuir 0,05", -1), LinearLayout.LayoutParams(-2, -2))
+        linha.addView(valor, LinearLayout.LayoutParams(0, -2, 1f))
+        linha.addView(ajuste("+0,05", "Aumentar 0,05", 1), LinearLayout.LayoutParams(-2, -2))
+        caixa.addView(linha)
+        barra.addOnChangeListener { _, v, doUsuario -> if (doUsuario) mudar(v.toInt()) }
+        caixa.addView(barra, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        // atalhos em duas linhas
+        velocidades.toList().chunked(5).forEach { grupo ->
+            val l = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            grupo.forEach { v ->
+                val t = TextView(this).apply {
+                    text = nomeVelocidade(v); tag = v; textSize = 14f; gravity = Gravity.CENTER
+                    setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(9), 0, dp(9))
+                    setOnClickListener { mudar(passos(v)) }
+                }
+                atalhos += t
+                l.addView(t, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+            }
+            repeat(5 - grupo.size) { l.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(dp(3), 0, dp(3), 0) }) }
+            caixa.addView(l)
+        }
+        mostrar()
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Velocidade")
-            .setSingleChoiceItems(velocidades.map { nomeVelocidade(it) + if (it == 1f) "  (normal)" else "" }.toTypedArray(),
-                velocidades.indexOfFirst { it == atual }) { d, i ->
-                val v = velocidades[i]
-                c.setPlaybackSpeed(v)
-                getSharedPreferences("player", MODE_PRIVATE).edit().putFloat("velocidade", v).apply()
-                atualizarVelocidade()
-                d.dismiss()
-            }
-            .setNegativeButton("Fechar", null)
+            .setView(ScrollView(this).apply { addView(caixa) })
+            .setPositiveButton("Pronto", null)
             .show()
+    }
+
+    // ---- dois toques: volta/avança 10 s (toques seguidos somam: 20 s, 30 s…)
+    private lateinit var bolhaEsq: TextView
+    private lateinit var bolhaDir: TextView
+    private var ultimoToque = 0L
+    private var ultimoLado = 0
+    private var pularAte = 0L
+    private var ladoSoma = 0
+    private var soma = 0
+    private var consumindo = false
+    private var ladoToque = 0
+    private val esconderBolhas = Runnable {
+        listOf(bolhaEsq, bolhaDir).forEach { b -> b.animate().alpha(0f).setDuration(200).withEndAction { b.visibility = View.GONE }.start() }
+        soma = 0
+    }
+
+    /** -1 = terço esquerdo, 1 = terço direito, 0 = meio (o meio fica com o player). */
+    private fun ladoDe(x: Float): Int {
+        val w = vista.width.takeIf { it > 0 } ?: return 0
+        return when { x < w * 0.38f -> -1; x > w * 0.62f -> 1; else -> 0 }
+    }
+
+    private fun montarToquesDuplos() {
+        fun bolha(g: Int) = TextView(this).apply {
+            setTextColor(Color.WHITE); textSize = 15f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
+            background = Ui.fundo(Color.parseColor("#66000000"), dp(40).toFloat())
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            visibility = View.GONE; alpha = 0f
+            layoutParams = FrameLayout.LayoutParams(-2, -2, g or Gravity.CENTER_VERTICAL).apply { leftMargin = dp(48); rightMargin = dp(48) }
+        }
+        bolhaEsq = bolha(Gravity.START); bolhaDir = bolha(Gravity.END)
+        areaVideo.addView(bolhaEsq); areaVideo.addView(bolhaDir)
+        val janela = android.view.ViewConfiguration.getDoubleTapTimeout().toLong()
+        vista.setOnTouchListener { _, ev ->
+            if (emPip || travado || controle == null) return@setOnTouchListener false
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    val agora = android.os.SystemClock.uptimeMillis()
+                    ladoToque = ladoDe(ev.x)
+                    // segundo toque rápido no mesmo lado, ou mais toques logo depois de pular: soma
+                    consumindo = ladoToque != 0 && ((agora < pularAte && ladoToque == ladoSoma) ||
+                        (agora - ultimoToque < janela && ladoToque == ultimoLado))
+                    ultimoToque = agora; ultimoLado = ladoToque
+                    consumindo
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    if (consumindo) { consumindo = false; pularPorToque(ladoToque); ultimoToque = 0L; true } else false
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> { val c = consumindo; consumindo = false; c }
+                else -> consumindo
+            }
+        }
+    }
+
+    private fun pularPorToque(lado: Int) {
+        val c = controle ?: return
+        val agora = android.os.SystemClock.uptimeMillis()
+        if (lado != ladoSoma || agora >= pularAte) soma = 0
+        ladoSoma = lado
+        soma += 10
+        pularAte = agora + 700
+        val dur = c.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+        c.seekTo((c.currentPosition + lado * 10_000L).coerceIn(0L, dur))
+        vista.hideController()
+        val (mostra, esconde) = if (lado < 0) bolhaEsq to bolhaDir else bolhaDir to bolhaEsq
+        esconde.visibility = View.GONE; esconde.alpha = 0f
+        mostra.text = if (lado < 0) "«  $soma s" else "$soma s  »"
+        mostra.contentDescription = if (lado < 0) "Voltou $soma segundos" else "Avançou $soma segundos"
+        mostra.visibility = View.VISIBLE
+        mostra.animate().cancel(); mostra.alpha = 1f
+        mostra.removeCallbacks(esconderBolhas); mostra.postDelayed(esconderBolhas, 750)
+    }
+
+    // ---- trava de toque (tela cheia): ignora toques; o cadeado aparece ao tocar e destrava
+    private var travado = false
+    private lateinit var trava: FrameLayout
+    private lateinit var cadeado: TextView
+    private val esconderCadeado = Runnable { cadeado.animate().alpha(0f).setDuration(200).withEndAction { cadeado.visibility = View.GONE }.start() }
+
+    private fun montarTrava() {
+        trava = FrameLayout(this).apply {
+            visibility = View.GONE
+            isClickable = true; isFocusable = true
+            setOnClickListener { mostrarCadeado() }
+            contentDescription = "Tela travada. Toque para mostrar o cadeado"
+        }
+        cadeado = TextView(this).apply {
+            text = "Toque para destravar"; textSize = 14f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER_VERTICAL
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ms_cadeado, 0, 0, 0)
+            compoundDrawableTintList = ColorStateList.valueOf(Color.WHITE)
+            compoundDrawablePadding = dp(8)
+            background = Ui.fundo(Color.parseColor("#B3000000"), dp(24).toFloat())
+            setPadding(dp(16), dp(12), dp(18), dp(12))
+            visibility = View.GONE; alpha = 0f
+            setOnClickListener { destravar() }
+        }
+        trava.addView(cadeado, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(36) })
+        areaVideo.addView(trava, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun travar() {
+        if (!paisagem || emPip) return
+        travado = true
+        vista.hideController()
+        vista.useController = false
+        topo.visibility = View.GONE
+        trava.visibility = View.VISIBLE
+        Ui.aviso(this, "Tela travada: toques ignorados")
+        mostrarCadeado()
+    }
+
+    private fun mostrarCadeado() {
+        if (!travado) return
+        cadeado.visibility = View.VISIBLE
+        cadeado.animate().cancel(); cadeado.alpha = 1f
+        cadeado.removeCallbacks(esconderCadeado); cadeado.postDelayed(esconderCadeado, 2500)
+    }
+
+    private fun destravar() {
+        if (!travado) return
+        travado = false
+        cadeado.removeCallbacks(esconderCadeado)
+        cadeado.visibility = View.GONE
+        trava.visibility = View.GONE
+        if (!emPip) {
+            topo.visibility = View.VISIBLE
+            vista.useController = !(::aSeguir.isInitialized && aSeguir.visibility == View.VISIBLE)
+            if (vista.useController) vista.showController()
+        }
     }
 
     // ---- baixar este vídeo

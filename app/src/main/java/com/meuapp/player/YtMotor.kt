@@ -870,8 +870,6 @@ class CaixaSempreVisivel(ctx: Context) : android.widget.FrameLayout(ctx) {
         super.dispatchWindowVisibilityChanged(if (manter()) View.VISIBLE else visibility)
     override fun dispatchVisibilityChanged(changedView: View, visibility: Int) =
         super.dispatchVisibilityChanged(changedView, if (manter() && changedView !== this) View.VISIBLE else visibility)
-    override fun dispatchScreenStateChanged(screenState: Int) =
-        super.dispatchScreenStateChanged(if (manter()) View.SCREEN_STATE_ON else screenState)
     @Suppress("DEPRECATION")
     override fun dispatchDisplayHint(hint: Int) =
         super.dispatchDisplayHint(if (manter()) View.VISIBLE else hint)

@@ -434,6 +434,48 @@ object PcloudCurso {
         return arquivo(ctx, id, q, paraBaixar)
     }
 
+    /**
+     * Lista do vídeo em partes pronta para o player: busca a lista real e põe endereços
+     * completos em tudo o que ela aponta (o player resolveria endereços relativos a partir
+     * do endereço do app, que não é o do pCloud). Se o pCloud não devolver uma lista válida,
+     * anota o que veio e troca para o arquivo convertido.
+     */
+    fun listaParaPlayer(ctx: Context, pseudo: String): String {
+        val id = idDe(pseudo) ?: return pseudo
+        val real = resolver(ctx, pseudo)
+        if (!real.startsWith("http")) return real
+        val (codigo, txt) = runCatching {
+            val c = URL(real).openConnection() as HttpURLConnection
+            try {
+                c.connectTimeout = 20_000; c.readTimeout = 60_000
+                val cod = c.responseCode
+                cod to ((if (cod in 200..299) c.inputStream else c.errorStream)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: "")
+            } finally { c.disconnect() }
+        }.getOrElse { e -> throw IOException("pCloud: a lista do vídeo em partes não chegou (${e.message})", e) }
+        val corpo = txt.trimStart('\uFEFF').trimStart()
+        if (codigo !in 200..299 || !corpo.startsWith("#EXTM3U")) {
+            semPartes += id
+            links.keys.filter { it.startsWith("$id|partes") }.forEach { links.remove(it) }
+            Registro.info(ctx, "pCloud", "vídeo $id: o modo em partes devolveu HTTP $codigo \"${corpo.take(140).replace(Regex("\\s+"), " ")}\"; usando o arquivo convertido")
+            throw TrocarParaArquivo(id)
+        }
+        val base = URL(real)
+        fun abs(u: String) = runCatching { URL(base, u.trim()).toString() }.getOrDefault(u)
+        val reescrita = corpo.lines().joinToString("\n") { l ->
+            when {
+                l.isBlank() -> l
+                !l.startsWith("#") -> abs(l)
+                "URI=\"" in l -> l.replace(Regex("URI=\"([^\"]+)\"")) { m -> "URI=\"${abs(m.groupValues[1])}\"" }
+                else -> l
+            }
+        }
+        return "data:application/vnd.apple.mpegurl;base64," +
+            android.util.Base64.encodeToString(reescrita.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+    }
+
+    /** É a lista de um vídeo em partes ("…/eco/lista.m3u8")? */
+    fun ehLista(u: String) = ehPseudo(u) && u.endsWith("/lista.m3u8")
+
     /** Esquece os links guardados (endereço do app ou id "pc-…"). */
     fun esquecer(u: String?) {
         if (u == null) return

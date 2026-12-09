@@ -202,7 +202,9 @@ class PlaylistService : MediaSessionService() {
             .setConnectTimeoutMs(20_000)
             .setReadTimeoutMs(30_000)
         // o link "materiais/sign" leva o login e devolve o arquivo; o arquivo vai sem o login
-        val comLogin = ResolvingDataSource.Factory(http) { spec ->
+        // a troca de endereço vem antes da escolha da fonte: assim o endereço final pode ser
+        // um arquivo local, um "data:" (lista do pCloud já com endereços completos) ou internet
+        val fonte = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http)) { spec ->
             val u = spec.uri.toString()
             when {
                 !u.startsWith("http") -> spec
@@ -212,6 +214,7 @@ class PlaylistService : MediaSessionService() {
                 // Gran Cursos: endereço fixo do app → link atual do .mp4 (renovado se vencer)
                 Gran.ehPseudo(u) -> Gran.resolver(this, u).let { f -> spec.withUri(android.net.Uri.parse(f)).withAdditionalHeaders(CursoApi.cabecalhosPara(this, f)) }
                 // pCloud: endereço fixo do app → link atual do arquivo (o do pCloud vence em horas)
+                PcloudCurso.ehLista(u) -> spec.withUri(android.net.Uri.parse(PcloudCurso.listaParaPlayer(this, u)))
                 PcloudCurso.ehPseudo(u) -> spec.withUri(android.net.Uri.parse(PcloudCurso.resolver(this, u)))
                 (spec.uri.host ?: "").endsWith("grancursosonline.com.br") -> spec.withAdditionalHeaders(CursoApi.cabecalhosPara(this, u))
                 // Concursos: link assinado que vence; renova se preciso (sem login no arquivo)
@@ -229,7 +232,6 @@ class PlaylistService : MediaSessionService() {
                 else -> spec
             }
         }
-        val fonte = DefaultDataSource.Factory(this, comLogin)
 
         // margem de pré-carregamento ajustável (Ajustes): carrega até 2, 5 ou 10 min à frente
         // e volta a carregar quando cai à metade; perto do fim, o começo do próximo vídeo

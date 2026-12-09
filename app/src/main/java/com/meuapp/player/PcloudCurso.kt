@@ -151,7 +151,7 @@ object PcloudCurso {
             caps.put(JSONObject().put("id", id).put("t", t).put("de", "")
                 .put("s", JSONArray().put(JSONObject().put("id", id).put("t", t).put("v", JSONArray(resto.map { video(it, limpar(it.optString("name")), leg) }))))
                 .put("m", JSONArray(arquivos(raiz).filter(::ehPdf).sortedWith(compareBy(ordemNatural) { it.optString("name") })
-                    .map { JSONObject().put("id", it.optLong("fileid")).put("t", limpar(it.optString("name"))).put("b", it.optLong("size")) }))))
+                    .map { JSONObject().put("id", it.optLong("fileid")).put("t", limpar(it.optString("name"))).put("b", it.optLong("size")) })))
         }
         // 2) cada subpasta é um capítulo
         subpastas.forEach { f -> capitulo(f)?.let { caps.put(it.put("de", "")) } }

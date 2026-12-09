@@ -215,8 +215,6 @@ object PcloudCurso {
     }
 
     private fun pseudo(id: Long, q: String) = "$MP$id/$q.mp4"
-    /** Econômica/mínima: vídeo em partes (HLS) que o pCloud converte na hora no tamanho pedido. */
-    private fun pseudoPartes(id: Long, q: String) = "$MP$id/$q/lista.m3u8"
 
     /** Tamanho e duração de cada vídeo (para o aviso de quanto o original gasta). */
     private class Meta(val bytes: Long, val dur: Int, val w: Int, val h: Int)
@@ -236,7 +234,9 @@ object PcloudCurso {
                 if (atualizar) esquecer("pc-$id")
                 metas[id] = Meta(v.optLong("b"), v.optInt("d"), v.optInt("w"), v.optInt("h"))
                 // já em partes não deu certo nesta abertura: vai direto para o arquivo convertido
-                fun q(x: String) = if (id in semPartes) pseudo(id, x) else pseudoPartes(id, x)
+                // o "em partes" do pCloud chega como um fluxo de vídeo contínuo (não uma lista):
+                // tocado como arquivo, o player identifica o formato sozinho
+                fun q(x: String) = pseudo(id, x)
                 VideoAula("pc-$id", v.optString("t"), pseudo(id, "max"), v.optInt("d"), v.optLong("b"),
                     v.optLong("l").takeIf { it > 0 }?.let(::pseudoLegenda),
                     economica = q("eco"), minima = q("min"))
@@ -385,11 +385,15 @@ object PcloudCurso {
         var semSite = false
         val convertido = runCatching { link(Pcloud.apiConversao(ctx, "getvideolink", parametros(id, q))) }
             .onFailure { semSite = it is Pcloud.PrecisaSite; Registro.info(ctx, "pCloud", "vídeo $id convertido ($q) indisponível: ${it.message}") }.getOrNull()
-        val pronto = if (convertido != null) null else runCatching {
+        val fluxo = if (convertido != null) null else runCatching { link(Pcloud.apiConversao(ctx, "gethlslink", parametros(id, q))) }
+            .onFailure { if (it is Pcloud.PrecisaSite) semSite = true }.getOrNull()
+        if (convertido != null || fluxo != null)
+            Registro.info(ctx, "pCloud", "vídeo $id: convertido na hora, ${parametros(id, q)["resolution"]}" + if (convertido == null) " (fluxo)" else "")
+        val pronto = if (convertido != null || fluxo != null) null else runCatching {
             val vs = versoes(ctx, id)
             (if (q == "min") vs.firstOrNull() else vs.lastOrNull { it.first in 1..480 } ?: vs.firstOrNull())?.second
         }.getOrNull()
-        val u = convertido ?: pronto
+        val u = convertido ?: fluxo ?: pronto
         if (u != null) {
             links[k] = Link(u, System.currentTimeMillis() + 3 * 3600_000L)
             return u
@@ -447,16 +451,30 @@ object PcloudCurso {
         val (codigo, txt) = runCatching {
             val c = URL(real).openConnection() as HttpURLConnection
             try {
-                c.connectTimeout = 20_000; c.readTimeout = 60_000
+                c.connectTimeout = 20_000; c.readTimeout = 30_000
                 val cod = c.responseCode
-                cod to ((if (cod in 200..299) c.inputStream else c.errorStream)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: "")
+                val ent = (if (cod in 200..299) c.inputStream else c.errorStream)
+                // começo: se não for uma lista, para aqui (pode ser o próprio vídeo)
+                val buf = java.io.ByteArrayOutputStream()
+                ent?.use { inp ->
+                    val b = ByteArray(16 * 1024)
+                    var lista: Boolean? = null
+                    while (true) {
+                        val n = inp.read(b); if (n < 0) break
+                        buf.write(b, 0, n)
+                        if (lista == null && buf.size() >= 7) lista = buf.toString("UTF-8").trimStart('\uFEFF').trimStart().startsWith("#EXTM3U")
+                        if (lista == false || buf.size() > 4 * 1048576) break
+                    }
+                }
+                cod to buf.toString("UTF-8")
             } finally { c.disconnect() }
         }.getOrElse { e -> throw IOException("pCloud: a lista do vídeo em partes não chegou (${e.message})", e) }
         val corpo = txt.trimStart('\uFEFF').trimStart()
         if (codigo !in 200..299 || !corpo.startsWith("#EXTM3U")) {
             semPartes += id
             links.keys.filter { it.startsWith("$id|partes") }.forEach { links.remove(it) }
-            Registro.info(ctx, "pCloud", "vídeo $id: o modo em partes devolveu HTTP $codigo \"${corpo.take(140).replace(Regex("\\s+"), " ")}\"; usando o arquivo convertido")
+            val amostra = corpo.take(140).let { t -> if (t.count { it.isLetterOrDigit() || it.isWhitespace() } < t.length * 0.8) "dados de vídeo" else "\"${t.replace(Regex("\\s+"), " ")}\"" }
+            Registro.info(ctx, "pCloud", "vídeo $id: o modo em partes devolveu HTTP $codigo $amostra; usando o arquivo convertido")
             throw TrocarParaArquivo(id)
         }
         val base = URL(real)

@@ -320,6 +320,32 @@ object PcloudCurso {
         if (aguardandoSite == id) aguardandoSite = null
     }
 
+    /** Como cada vídeo foi convertido ("fluxo" ou "videolink"), para conferir o tamanho que chegou. */
+    private val metodo = ConcurrentHashMap<String, String>()
+
+    private fun videolinkIgnora(ctx: Context) = prefs(ctx).getBoolean("videolink_ignora", false)
+
+    /**
+     * O player viu o tamanho real do vídeo. Se pediu pequeno e veio grande, o pCloud ignorou
+     * o tamanho: esquece o link, deixa de usar aquele método e devolve true (tocar de novo).
+     */
+    fun conferirTamanho(ctx: Context, uri: String?, largura: Int, altura: Int): Boolean {
+        val id = idDe(uri) ?: return false
+        val q = uri!!.removePrefix(MP).substringAfter('/').substringBefore('.').substringBefore('/')
+        if (q != "eco" && q != "min") return false
+        val curto = minOf(largura, altura).takeIf { it > 0 } ?: return false
+        val alvo = if (q == "min") 240 else 480
+        if (curto <= alvo * 3 / 2) return false
+        val m = metodo["$id|$q"]
+        Registro.info(ctx, "pCloud", "vídeo $id: pedi ${alvo}p e chegou ${curto}p (método: ${m ?: "?"})")
+        links.remove("$id|arq-$q")
+        return when (m) {
+            "videolink" -> { prefs(ctx).edit().putBoolean("videolink_ignora", true).apply(); true }
+            "fluxo" -> { metodo["$id|$q"] = "fluxo-grande"; false }
+            else -> false
+        }
+    }
+
     /** Quanto o original gasta por hora (MB), quando se sabe. */
     fun mbPorHora(id: Long): Int? = metas[id]?.takeIf { it.bytes > 0 && it.dur > 0 }?.let { (it.bytes * 3600 / it.dur / 1048576).toInt() }
 
@@ -383,17 +409,21 @@ object PcloudCurso {
         val k = "$id|arq-$q"
         links[k]?.takeIf(::valido)?.let { return it.url }
         var semSite = false
-        val convertido = runCatching { link(Pcloud.apiConversao(ctx, "getvideolink", parametros(id, q))) }
-            .onFailure { semSite = it is Pcloud.PrecisaSite; Registro.info(ctx, "pCloud", "vídeo $id convertido ($q) indisponível: ${it.message}") }.getOrNull()
-        val fluxo = if (convertido != null) null else runCatching { link(Pcloud.apiConversao(ctx, "gethlslink", parametros(id, q))) }
-            .onFailure { if (it is Pcloud.PrecisaSite) semSite = true }.getOrNull()
-        if (convertido != null || fluxo != null)
-            Registro.info(ctx, "pCloud", "vídeo $id: convertido na hora, ${parametros(id, q)["resolution"]}" + if (convertido == null) " (fluxo)" else "")
+        // 1º o fluxo convertido (gethlslink, o que o player-pcloud usava); 2º getvideolink — que em
+        // algumas contas ignora o tamanho pedido e entrega o original (aí fica marcado e não é mais usado)
+        val fluxo = runCatching { link(Pcloud.apiConversao(ctx, "gethlslink", parametros(id, q))) }
+            .onFailure { semSite = it is Pcloud.PrecisaSite; Registro.info(ctx, "pCloud", "vídeo $id fluxo convertido ($q) indisponível: ${it.message}") }.getOrNull()
+        val convertido = if (fluxo != null || videolinkIgnora(ctx)) null else runCatching { link(Pcloud.apiConversao(ctx, "getvideolink", parametros(id, q))) }
+            .onFailure { if (it is Pcloud.PrecisaSite) semSite = true; Registro.info(ctx, "pCloud", "vídeo $id convertido ($q) indisponível: ${it.message}") }.getOrNull()
+        if (convertido != null || fluxo != null) {
+            metodo["$id|$q"] = if (fluxo != null) "fluxo" else "videolink"
+            Registro.info(ctx, "pCloud", "vídeo $id: convertido na hora, ${parametros(id, q)["resolution"]} (${metodo["$id|$q"]})")
+        }
         val pronto = if (convertido != null || fluxo != null) null else runCatching {
             val vs = versoes(ctx, id)
             (if (q == "min") vs.firstOrNull() else vs.lastOrNull { it.first in 1..480 } ?: vs.firstOrNull())?.second
         }.getOrNull()
-        val u = convertido ?: fluxo ?: pronto
+        val u = fluxo ?: convertido ?: pronto
         if (u != null) {
             links[k] = Link(u, System.currentTimeMillis() + 3 * 3600_000L)
             return u

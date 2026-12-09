@@ -255,6 +255,24 @@ class PlaylistService : MediaSessionService() {
         // velocidade escolhida antes (fica salva entre as aulas)
         getSharedPreferences("player", Context.MODE_PRIVATE).getFloat("velocidade", 1f).takeIf { it != 1f }?.let { player.setPlaybackSpeed(it) }
 
+        // pCloud: pediu qualidade menor e chegou grande → o pCloud ignorou o tamanho; pede de outro jeito
+        player.addListener(object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                val p = sessao?.player ?: return
+                val item = p.currentMediaItem ?: return
+                val u = item.localConfiguration?.uri?.toString() ?: return
+                if (!PcloudCurso.ehPseudo(u)) return
+                if (PcloudCurso.conferirTamanho(this@PlaylistService, u, videoSize.width, videoSize.height)) {
+                    val i = p.currentMediaItemIndex
+                    val pos = p.currentPosition.coerceAtLeast(0)
+                    val tocava = p.playWhenReady
+                    // endereço com marca nova: o player carrega de novo (e pede o link de novo)
+                    val novo = u.substringBefore('?') + "?r=" + System.currentTimeMillis() % 100000
+                    p.replaceMediaItem(i, item.buildUpon().setUri(novo).build())
+                    p.seekTo(i, pos); p.prepare(); p.playWhenReady = tocava
+                }
+            }
+        })
         player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (playWhenReady || reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) return

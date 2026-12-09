@@ -100,6 +100,7 @@ object PcloudCurso {
     /** Vídeo (JSON do índice): id do arquivo, título, duração, tamanho e legenda (id do .srt/.vtt). */
     private fun video(o: JSONObject, titulo: String, legendas: Map<String, Long>) = JSONObject()
         .put("id", o.optLong("fileid")).put("t", titulo).put("d", duracao(o)).put("b", o.optLong("size"))
+        .put("w", o.optInt("width")).put("h", o.optInt("height"))
         .apply { legendas[baseLegenda(o.optString("name"))]?.let { put("l", it) } }
 
     private fun legendasDe(o: JSONObject) = arquivos(o).filter(::ehLegenda)
@@ -214,6 +215,12 @@ object PcloudCurso {
     }
 
     private fun pseudo(id: Long, q: String) = "$MP$id/$q.mp4"
+    /** Econômica/mínima: vídeo em partes (HLS) que o pCloud converte na hora no tamanho pedido. */
+    private fun pseudoPartes(id: Long, q: String) = "$MP$id/$q/lista.m3u8"
+
+    /** Tamanho e duração de cada vídeo (para o aviso de quanto o original gasta). */
+    private class Meta(val bytes: Long, val dur: Int, val w: Int, val h: Int)
+    private val metas = ConcurrentHashMap<Long, Meta>()
     private fun pseudoLegenda(id: Long) = "${MP}leg/$id.vtt"
 
     fun secoes(ctx: Context, slug: String, cap: CapituloCurso, rede: Boolean, atualizar: Boolean, log: StringBuilder): List<Secao> {
@@ -227,9 +234,12 @@ object PcloudCurso {
                 val v = vs.optJSONObject(j) ?: return@mapNotNull null
                 val id = v.optLong("id").takeIf { it > 0 } ?: return@mapNotNull null
                 if (atualizar) esquecer("pc-$id")
+                metas[id] = Meta(v.optLong("b"), v.optInt("d"), v.optInt("w"), v.optInt("h"))
+                // já em partes não deu certo nesta abertura: vai direto para o arquivo convertido
+                fun q(x: String) = if (id in semPartes) pseudo(id, x) else pseudoPartes(id, x)
                 VideoAula("pc-$id", v.optString("t"), pseudo(id, "max"), v.optInt("d"), v.optLong("b"),
                     v.optLong("l").takeIf { it > 0 }?.let(::pseudoLegenda),
-                    economica = pseudo(id, "eco"), minima = pseudo(id, "min"))
+                    economica = q("eco"), minima = q("min"))
             }
             Secao(s.getString("id"), s.optString("t"), videos).takeIf { videos.isNotEmpty() }
         }
@@ -280,27 +290,130 @@ object PcloudCurso {
         }.sortedBy { it.first }.also { lista -> lista.forEach { (a, u) -> links["$id|$a"] = Link(u, fim) } }
     }
 
-    /** Troca o endereço fixo do app pelo link atual (qualidade pedida; sem versão menor, o original). */
-    fun resolver(ctx: Context, pseudo: String): String {
+    // ---- qualidade menor: em partes (HLS) → arquivo convertido → versão pronta → original (perguntando nos dados)
+
+    /** O vídeo em partes não funcionou: o player troca para o arquivo convertido (mesmo ponto). */
+    class TrocarParaArquivo(val id: Long) : IOException("pCloud: vídeo em partes indisponível; usando arquivo convertido")
+
+    /** Só há o original: nos dados móveis, o app pergunta antes de gastar. */
+    class SoOriginal(val id: Long) : IOException("pCloud: este vídeo só está na qualidade original")
+
+    /** Vídeos cujo modo em partes falhou (nesta abertura do app). */
+    val semPartes: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+    /** Vídeos liberados para tocar o original nos dados móveis (nesta abertura do app). */
+    private val liberados: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+    /** Vídeo esperando a resposta "tocar o original mesmo assim?" (lido pela tela do player). */
+    @Volatile var aguardando: Long? = null
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("pcloud", Context.MODE_PRIVATE)
+    fun sempreOriginal(ctx: Context) = prefs(ctx).getBoolean("original_nos_dados", false)
+    fun liberarOriginal(ctx: Context, id: Long, sempre: Boolean) {
+        liberados += id
+        if (sempre) prefs(ctx).edit().putBoolean("original_nos_dados", true).apply()
+        if (aguardando == id) aguardando = null
+    }
+
+    /** Quanto o original gasta por hora (MB), quando se sabe. */
+    fun mbPorHora(id: Long): Int? = metas[id]?.takeIf { it.bytes > 0 && it.dur > 0 }?.let { (it.bytes * 3600 / it.dur / 1048576).toInt() }
+
+    /** Endereço de arquivo para o vídeo que estava em partes ("…/eco/lista.m3u8" → "…/eco.mp4"). */
+    fun semPartesUrl(u: String): String = Regex("^(${Regex.escape(MP)}\\d+)/(eco|min)/.*$").find(u)
+        ?.let { "${it.groupValues[1]}/${it.groupValues[2]}.mp4" } ?: u
+
+    fun idDe(u: String?): Long? = u?.takeIf(::ehPseudo)?.removePrefix(MP)?.substringBefore('/')?.toLongOrNull()
+
+    /** Tamanho pedido ao pCloud: altura alvo, mantendo a proporção (números pares). */
+    private fun tamanho(id: Long, q: String): Pair<Int, Int> {
+        val alvo = if (q == "min") 240 else 480
+        val m = metas[id]
+        if (m == null || m.w <= 0 || m.h <= 0) return (if (q == "min") 426 else 854) to alvo
+        val deitado = m.w >= m.h
+        val curto = minOf(m.w, m.h); val longo = maxOf(m.w, m.h)
+        val l = ((longo.toLong() * alvo / curto).toInt() / 2) * 2
+        return if (deitado) l to alvo else alvo to l
+    }
+
+    private fun parametros(id: Long, q: String): Map<String, String> {
+        val (w, h) = tamanho(id, q)
+        return mapOf("fileid" to id.toString(), "skipfilename" to "1", "resolution" to "${w}x$h",
+            "vbitrate" to if (q == "min") "250" else "700", "abitrate" to if (q == "min") "64" else "96")
+    }
+
+    /** O original já é pequeno (até a altura pedida): não precisa converter. */
+    private fun originalPequeno(id: Long, q: String): Boolean {
+        val m = metas[id] ?: return false
+        val curto = minOf(m.w, m.h)
+        return curto in 1..(if (q == "min") 240 else 480)
+    }
+
+    private fun link(r: JSONObject) = "https://" + r.getJSONArray("hosts").getString(0) + r.getString("path")
+
+    /** Lista do vídeo em partes, convertido na hora pelo pCloud. */
+    private fun partes(ctx: Context, id: Long, q: String): String {
+        val k = "$id|partes-$q"
+        links[k]?.takeIf(::valido)?.let { return it.url }
+        if (id in semPartes) throw TrocarParaArquivo(id)
+        val u = try {
+            link(Pcloud.api(ctx, "gethlslink", parametros(id, q)))
+        } catch (e: Exception) {
+            semPartes += id
+            Registro.info(ctx, "pCloud", "vídeo $id em partes ($q) indisponível: ${e.message}")
+            throw TrocarParaArquivo(id)
+        }
+        links[k] = Link(u, System.currentTimeMillis() + 3 * 3600_000L)
+        Registro.info(ctx, "pCloud", "vídeo $id: em partes, ${parametros(id, q)["resolution"]} (convertido pelo pCloud)")
+        return u
+    }
+
+    /** Arquivo convertido na hora; senão versão pronta; senão o original (nos dados, só com permissão). */
+    private fun arquivo(ctx: Context, id: Long, q: String, paraBaixar: Boolean): String {
+        val k = "$id|arq-$q"
+        links[k]?.takeIf(::valido)?.let { return it.url }
+        val convertido = runCatching { link(Pcloud.api(ctx, "getvideolink", parametros(id, q))) }
+            .onFailure { Registro.info(ctx, "pCloud", "vídeo $id convertido ($q) indisponível: ${it.message}") }.getOrNull()
+        val pronto = if (convertido != null) null else runCatching {
+            val vs = versoes(ctx, id)
+            (if (q == "min") vs.firstOrNull() else vs.lastOrNull { it.first in 1..480 } ?: vs.firstOrNull())?.second
+        }.getOrNull()
+        val u = convertido ?: pronto
+        if (u != null) {
+            links[k] = Link(u, System.currentTimeMillis() + 3 * 3600_000L)
+            return u
+        }
+        // só o original
+        if (!paraBaixar && Qualidade.redeMedida(ctx) && !sempreOriginal(ctx) && id !in liberados) {
+            aguardando = id
+            Registro.info(ctx, "pCloud", "vídeo $id: só o original; perguntando antes de usar os dados móveis")
+            throw SoOriginal(id)
+        }
+        Registro.info(ctx, "pCloud", "vídeo $id: tocando o original (o pCloud não converteu)")
+        return original(ctx, id)
+    }
+
+    /**
+     * Troca o endereço fixo do app pelo link atual. Máxima: o original. Econômica/mínima:
+     * em partes (HLS) convertido na hora; as partes de dentro da lista ("…/eco/xyz.ts")
+     * seguem o endereço real da lista. [paraBaixar]: download pedido (não pergunta).
+     */
+    fun resolver(ctx: Context, pseudo: String, paraBaixar: Boolean = false): String {
         val resto = pseudo.removePrefix(MP)
-        if (resto.startsWith("leg/")) {
-            val id = resto.removePrefix("leg/").substringBefore('.').toLong()
+        if (resto.startsWith("leg/")) return original(ctx, resto.removePrefix("leg/").substringBefore('.').toLong())
+        val id = resto.substringBefore('/').toLongOrNull() ?: return pseudo
+        val depois = resto.substringAfter('/')
+        val q = depois.substringBefore('/').substringBefore('.')
+        if (q == "max") return original(ctx, id)
+        if (originalPequeno(id, q)) {
+            // o original já é pequeno: toca ele (se estava "em partes", o player troca para arquivo)
+            if ('/' in depois) { semPartes += id; throw TrocarParaArquivo(id) }
             return original(ctx, id)
         }
-        val id = resto.substringBefore('/').toLongOrNull() ?: return pseudo
-        val q = resto.substringAfter('/').substringBefore('.')
-        if (q == "max") return original(ctx, id)
-        links["$id|$q"]?.takeIf(::valido)?.let { return it.url }
-        val escolhido = runCatching {
-            val vs = versoes(ctx, id)
-            when (q) {
-                "eco" -> vs.lastOrNull { it.first in 1..480 } ?: vs.firstOrNull()
-                else -> vs.firstOrNull()
-            }?.second
-        }.getOrNull()
-        val u = escolhido ?: original(ctx, id)   // o pCloud ainda não preparou versões menores: o original
-        links["$id|$q"] = Link(u, System.currentTimeMillis() + if (escolhido != null) 3 * 3600_000L else 30 * 60_000L)
-        return u
+        if ('/' in depois) {
+            // em partes: a lista ou algo de dentro dela (endereço relativo à lista real)
+            val lista = partes(ctx, id, q)
+            val rel = depois.substringAfter('/')
+            return if (rel == "lista.m3u8") lista else lista.substringBeforeLast('/') + "/" + rel
+        }
+        return arquivo(ctx, id, q, paraBaixar)
     }
 
     /** Esquece os links guardados (endereço do app ou id "pc-…"). */

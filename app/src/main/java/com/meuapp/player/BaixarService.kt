@@ -493,7 +493,12 @@ class BaixarService : Service() {
             src = Gran.resolver(this, src); t.p.put("src", src); t.anota("Link do Gran obtido")
         }
         if (PcloudCurso.ehPseudo(src)) {
-            src = PcloudCurso.resolver(this, src); t.p.put("src", src); t.anota("Link do pCloud obtido")
+            src = try { PcloudCurso.resolver(this, src, paraBaixar = true) }
+                catch (e: PcloudCurso.TrocarParaArquivo) {
+                    t.anota("pCloud: em partes indisponível, baixando o arquivo convertido")
+                    PcloudCurso.resolver(this, PcloudCurso.semPartesUrl(src), paraBaixar = true)
+                }
+            t.p.put("src", src); t.anota("Link do pCloud obtido")
         }
         t.anota("Fonte do <video>: " + if (src.isEmpty()) "(vazia)" else h.curto(src))
         t.anota("Playlists HLS vistas: ${h.lista("m3u8").size} · DASH vistas: ${h.lista("mpd").size}")
@@ -547,7 +552,7 @@ class BaixarService : Service() {
         when {
             Vk.ehPseudo(origem) -> { Vk.esquecer(origem); Vk.resolver(this, origem) }
             Gran.ehPseudo(origem) -> { Gran.esquecer(origem); Gran.resolver(this, origem) }
-            PcloudCurso.ehPseudo(origem) -> { PcloudCurso.esquecer(origem); PcloudCurso.resolver(this, origem) }
+            PcloudCurso.ehPseudo(origem) -> { PcloudCurso.esquecer(origem); PcloudCurso.resolver(this, PcloudCurso.semPartesUrl(origem), paraBaixar = true) }
             CursoApi.ehConcursos(t.p.optString("playlist_slug")) ->
                 CursoApi.renovarLink(this, t.p.optString("playlist_slug"), t.p.optString("playlist_capitulo"), origem)
             else -> null

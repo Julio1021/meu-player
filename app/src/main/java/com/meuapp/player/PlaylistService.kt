@@ -297,6 +297,16 @@ class PlaylistService : MediaSessionService() {
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                // pCloud: a qualidade menor "em partes" não deu certo → troca para o arquivo convertido, no mesmo ponto
+                val causas = generateSequence(error as Throwable) { it.cause }.take(8).toList()
+                causas.filterIsInstance<PcloudCurso.TrocarParaArquivo>().firstOrNull()?.let {
+                    if (trocarParaArquivoPcloud()) return
+                }
+                // pCloud: só existe o original e está nos dados móveis → a tela pergunta antes de gastar
+                if (causas.any { it is PcloudCurso.SoOriginal }) {
+                    ErrosPlayer.anotar(this@PlaylistService, player, error, tentativas + 1, !telaAtiva, false)
+                    return
+                }
                 val retoma = recuperavel(error) && tentativas < esperas.size
                 ErrosPlayer.anotar(this@PlaylistService, player, error, tentativas + 1, !telaAtiva, retoma)
                 handler.removeCallbacks(zerarTentativas)
@@ -452,6 +462,27 @@ class PlaylistService : MediaSessionService() {
                 }
             }
         }
+    }
+
+    /** Troca o vídeo atual do pCloud de "em partes" para arquivo convertido, sem perder o ponto. */
+    private fun trocarParaArquivoPcloud(): Boolean {
+        val p = sessao?.player ?: return false
+        val atual = p.currentMediaItem ?: return false
+        val u = atual.localConfiguration?.uri?.toString() ?: return false
+        val novo = PcloudCurso.semPartesUrl(u)
+        if (novo == u) return false
+        val id = atual.mediaId
+        // as próximas trocas de qualidade deste vídeo já usam o arquivo
+        PlaylistAtual.economica[id]?.let { PlaylistAtual.economica[id] = PcloudCurso.semPartesUrl(it) }
+        PlaylistAtual.minima[id]?.let { PlaylistAtual.minima[id] = PcloudCurso.semPartesUrl(it) }
+        val i = p.currentMediaItemIndex
+        val pos = p.currentPosition.coerceAtLeast(0)
+        val tocava = p.playWhenReady
+        p.replaceMediaItem(i, atual.buildUpon().setUri(novo).setMimeType(null).build())
+        p.seekTo(i, pos)
+        p.prepare()
+        p.playWhenReady = tocava
+        return true
     }
 
     /**

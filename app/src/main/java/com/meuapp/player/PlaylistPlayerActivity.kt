@@ -230,6 +230,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         runCatching { if (sensor.canDetectOrientation()) sensor.enable() }
+        // parou fora da tela esperando a resposta do "só tem o original" (pCloud)
+        if (controle?.playerError != null) perguntarOriginalPcloud()
     }
 
     override fun onPause() {
@@ -568,6 +570,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 // resolução que está tocando de verdade (aparece no botão de qualidade)
                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) = atualizarQualidade()
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    if (perguntarOriginalPcloud()) return
                     var causa: Throwable? = error.cause
                     val partes = mutableListOf(error.errorCodeName)
                     while (causa != null && partes.size < 4) { causa.message?.let { partes += it.take(160) }; causa = causa.cause }
@@ -1193,6 +1196,36 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             }
             .setNegativeButton("Fechar", null)
             .show()
+    }
+
+    private var perguntando = false
+
+    /**
+     * pCloud nos dados móveis: o vídeo só existe na qualidade original (o pCloud não
+     * converteu). Pergunta antes de gastar — tocar este, sempre tocar, ou não.
+     */
+    private fun perguntarOriginalPcloud(): Boolean {
+        val id = PcloudCurso.aguardando ?: return false
+        val c = controle ?: return false
+        if (c.currentMediaItem?.mediaId != "pc-$id") return false
+        if (perguntando) return true
+        perguntando = true
+        erroPainel.visibility = View.GONE
+        val gasto = PcloudCurso.mbPorHora(id)?.let { mb ->
+            if (mb >= 1024) " (cerca de %.1f GB por hora)".format(mb / 1024.0) else " (cerca de $mb MB por hora)"
+        } ?: ""
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Só tem a qualidade original")
+            .setMessage("O pCloud não conseguiu uma versão menor deste vídeo agora. Tocar na qualidade original gasta mais internet$gasto.\n\nVocê está nos dados móveis.")
+            .setPositiveButton("Tocar mesmo assim") { _, _ -> PcloudCurso.liberarOriginal(this, id, false); c.prepare(); c.play() }
+            .setNeutralButton("Sempre tocar") { _, _ ->
+                PcloudCurso.liberarOriginal(this, id, true); c.prepare(); c.play()
+                Ui.aviso(this, "Ok: vídeos só com o original tocam sem perguntar")
+            }
+            .setNegativeButton("Agora não") { _, _ -> PcloudCurso.aguardando = null }
+            .setOnDismissListener { perguntando = false }
+            .show()
+        return true
     }
 
     private fun atualizarQualidade() {

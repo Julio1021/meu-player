@@ -571,6 +571,11 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) = atualizarQualidade()
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                     if (perguntarOriginalPcloud()) return
+                    // pCloud trocando de caminho (versão pronta ⇄ em partes): o serviço já continua sozinho
+                    if (generateSequence(error as Throwable) { it.cause }.take(8).any { c ->
+                            c is PcloudCurso.TrocarParaPartes || c is PcloudCurso.TrocarParaArquivo ||
+                                (c.message ?: "").let { m -> m.startsWith("pCloud: sem versão pronta") || m.startsWith("pCloud: conversão em partes") }
+                        }) return
                     var causa: Throwable? = error.cause
                     val partes = mutableListOf(error.errorCodeName)
                     while (causa != null && partes.size < 4) { causa.message?.let { partes += it.take(160) }; causa = causa.cause }

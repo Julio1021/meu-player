@@ -319,9 +319,9 @@ class PlaylistService : MediaSessionService() {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 // pCloud: a qualidade menor "em partes" não deu certo → troca para o arquivo convertido, no mesmo ponto
                 val causas = generateSequence(error as Throwable) { it.cause }.take(8).toList()
-                causas.filterIsInstance<PcloudCurso.TrocarParaArquivo>().firstOrNull()?.let {
-                    if (trocarParaArquivoPcloud()) return
-                }
+                // pCloud: sem versão pronta → conversão em partes; partes falharam → arquivo (no mesmo ponto)
+                if (causas.any { it is PcloudCurso.TrocarParaPartes } && trocarItemPcloud(PcloudCurso::partesUrl)) return
+                if (causas.any { it is PcloudCurso.TrocarParaArquivo } && trocarItemPcloud(PcloudCurso::semPartesUrl)) return
                 // pCloud: só existe o original e está nos dados móveis → a tela pergunta antes de gastar
                 if (causas.any { it is PcloudCurso.SoOriginal || it is PcloudCurso.SemChaveSite }) {
                     ErrosPlayer.anotar(this@PlaylistService, player, error, tentativas + 1, !telaAtiva, false)
@@ -484,21 +484,22 @@ class PlaylistService : MediaSessionService() {
         }
     }
 
-    /** Troca o vídeo atual do pCloud de "em partes" para arquivo convertido, sem perder o ponto. */
-    private fun trocarParaArquivoPcloud(): Boolean {
+    /** Troca o endereço do vídeo atual do pCloud (arquivo ⇄ em partes), sem perder o ponto. */
+    private fun trocarItemPcloud(troca: (String) -> String): Boolean {
         val p = sessao?.player ?: return false
         val atual = p.currentMediaItem ?: return false
         val u = atual.localConfiguration?.uri?.toString() ?: return false
-        val novo = PcloudCurso.semPartesUrl(u)
+        val novo = troca(u)
         if (novo == u) return false
         val id = atual.mediaId
-        // as próximas trocas de qualidade deste vídeo já usam o arquivo
-        PlaylistAtual.economica[id]?.let { PlaylistAtual.economica[id] = PcloudCurso.semPartesUrl(it) }
-        PlaylistAtual.minima[id]?.let { PlaylistAtual.minima[id] = PcloudCurso.semPartesUrl(it) }
+        // as próximas trocas de qualidade deste vídeo já usam o novo endereço
+        PlaylistAtual.economica[id]?.let { PlaylistAtual.economica[id] = troca(it) }
+        PlaylistAtual.minima[id]?.let { PlaylistAtual.minima[id] = troca(it) }
         val i = p.currentMediaItemIndex
         val pos = p.currentPosition.coerceAtLeast(0)
         val tocava = p.playWhenReady
-        p.replaceMediaItem(i, atual.buildUpon().setUri(novo).setMimeType(null).build())
+        p.replaceMediaItem(i, atual.buildUpon().setUri(novo)
+            .setMimeType(if (PcloudCurso.ehLista(novo)) androidx.media3.common.MimeTypes.APPLICATION_M3U8 else null).build())
         p.seekTo(i, pos)
         p.prepare()
         p.playWhenReady = tocava

@@ -114,6 +114,13 @@ object PainelNuvem {
                 interruptor(a, Pcloud.auto(a), true) { Pcloud.definir(a, it, Pcloud.apagar(a)) })
             linha(a, c, "Liberar espaço depois de enviar", "Apaga do celular; a aula toca direto do pCloud",
                 interruptor(a, Pcloud.apagar(a), true) { Pcloud.definir(a, Pcloud.auto(a), it) })
+            // conversão de vídeo (qualidade menor nas pastas do pCloud): pede o login do site uma vez
+            val conv = Pcloud.temChaveSite(a)
+            linha(a, c, "Qualidade menor nas aulas", if (conv) "Liberada: o pCloud converte os vídeos (gasta menos internet)"
+                else "Toque para entrar uma vez no site do pCloud e liberar") {
+                f.dismiss()
+                a.startActivity(android.content.Intent(a, PcloudLoginActivity::class.java).putExtra("site", true))
+            }
             linha(a, c, "Desconectar", "Os vídeos que já estão no pCloud continuam lá") {
                 MaterialAlertDialogBuilder(a)
                     .setTitle("Desconectar o pCloud?")

@@ -303,7 +303,7 @@ class PlaylistService : MediaSessionService() {
                     if (trocarParaArquivoPcloud()) return
                 }
                 // pCloud: só existe o original e está nos dados móveis → a tela pergunta antes de gastar
-                if (causas.any { it is PcloudCurso.SoOriginal }) {
+                if (causas.any { it is PcloudCurso.SoOriginal || it is PcloudCurso.SemChaveSite }) {
                     ErrosPlayer.anotar(this@PlaylistService, player, error, tentativas + 1, !telaAtiva, false)
                     return
                 }

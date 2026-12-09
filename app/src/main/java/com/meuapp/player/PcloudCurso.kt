@@ -278,7 +278,7 @@ object PcloudCurso {
 
     /** Versões que o pCloud gera do vídeo: (altura, link), da menor para a maior. */
     private fun versoes(ctx: Context, id: Long): List<Pair<Int, String>> {
-        val r = Pcloud.api(ctx, "getvideolinks", mapOf("fileid" to id.toString(), "skipfilename" to "1"))
+        val r = Pcloud.apiConversao(ctx, "getvideolinks", mapOf("fileid" to id.toString(), "skipfilename" to "1"))
         val vs = r.optJSONArray("variants") ?: return emptyList()
         val fim = vence(r)
         return (0 until vs.length()).mapNotNull { i ->
@@ -294,6 +294,12 @@ object PcloudCurso {
 
     /** O vídeo em partes não funcionou: o player troca para o arquivo convertido (mesmo ponto). */
     class TrocarParaArquivo(val id: Long) : IOException("pCloud: vídeo em partes indisponível; usando arquivo convertido")
+
+    /** A conversão precisa do login do site do pCloud: a tela oferece entrar (ou tocar o original). */
+    class SemChaveSite(val id: Long) : IOException("pCloud: para a qualidade menor, entre uma vez no site do pCloud")
+
+    /** Vídeo esperando o "entrar no site do pCloud" (lido pela tela do player). */
+    @Volatile var aguardandoSite: Long? = null
 
     /** Só há o original: nos dados móveis, o app pergunta antes de gastar. */
     class SoOriginal(val id: Long) : IOException("pCloud: este vídeo só está na qualidade original")
@@ -311,6 +317,7 @@ object PcloudCurso {
         liberados += id
         if (sempre) prefs(ctx).edit().putBoolean("original_nos_dados", true).apply()
         if (aguardando == id) aguardando = null
+        if (aguardandoSite == id) aguardandoSite = null
     }
 
     /** Quanto o original gasta por hora (MB), quando se sabe. */
@@ -354,7 +361,13 @@ object PcloudCurso {
         links[k]?.takeIf(::valido)?.let { return it.url }
         if (id in semPartes) throw TrocarParaArquivo(id)
         val u = try {
-            link(Pcloud.api(ctx, "gethlslink", parametros(id, q)))
+            link(Pcloud.apiConversao(ctx, "gethlslink", parametros(id, q)))
+        } catch (e: Pcloud.PrecisaSite) {
+            // sem o login do site: a tela pergunta (entrar no site ou tocar o original)
+            if (id in liberados || sempreOriginal(ctx)) { semPartes += id; throw TrocarParaArquivo(id) }
+            aguardandoSite = id
+            Registro.info(ctx, "pCloud", "vídeo $id: a conversão pede o login do site do pCloud")
+            throw SemChaveSite(id)
         } catch (e: Exception) {
             semPartes += id
             Registro.info(ctx, "pCloud", "vídeo $id em partes ($q) indisponível: ${e.message}")
@@ -369,8 +382,9 @@ object PcloudCurso {
     private fun arquivo(ctx: Context, id: Long, q: String, paraBaixar: Boolean): String {
         val k = "$id|arq-$q"
         links[k]?.takeIf(::valido)?.let { return it.url }
-        val convertido = runCatching { link(Pcloud.api(ctx, "getvideolink", parametros(id, q))) }
-            .onFailure { Registro.info(ctx, "pCloud", "vídeo $id convertido ($q) indisponível: ${it.message}") }.getOrNull()
+        var semSite = false
+        val convertido = runCatching { link(Pcloud.apiConversao(ctx, "getvideolink", parametros(id, q))) }
+            .onFailure { semSite = it is Pcloud.PrecisaSite; Registro.info(ctx, "pCloud", "vídeo $id convertido ($q) indisponível: ${it.message}") }.getOrNull()
         val pronto = if (convertido != null) null else runCatching {
             val vs = versoes(ctx, id)
             (if (q == "min") vs.firstOrNull() else vs.lastOrNull { it.first in 1..480 } ?: vs.firstOrNull())?.second
@@ -381,6 +395,10 @@ object PcloudCurso {
             return u
         }
         // só o original
+        if (semSite && !paraBaixar && id !in liberados && !sempreOriginal(ctx)) {
+            aguardandoSite = id
+            throw SemChaveSite(id)
+        }
         if (!paraBaixar && Qualidade.redeMedida(ctx) && !sempreOriginal(ctx) && id !in liberados) {
             aguardando = id
             Registro.info(ctx, "pCloud", "vídeo $id: só o original; perguntando antes de usar os dados móveis")

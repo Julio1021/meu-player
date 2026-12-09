@@ -36,7 +36,8 @@ object Pcloud {
     }
 
     fun desconectar(ctx: Context) {
-        prefs(ctx).edit().remove("token").remove("host").remove("email").remove("pasta").apply()
+        prefs(ctx).edit().remove("token").remove("host").remove("email").remove("pasta")
+            .remove("auth_site").remove("host_site").apply()
     }
 
     private fun host(ctx: Context) = prefs(ctx).getString("host", "api.pcloud.com")!!
@@ -81,8 +82,12 @@ object Pcloud {
         }
     }
 
+    /** O pCloud pediu login (acesso vencido ou sem permissão para o método). */
+    class Sessao(msg: String) : IOException(msg)
+
     private fun verificar(r: JSONObject): JSONObject {
         val res = r.optInt("result", -1)
+        if (res in setOf(1000, 2000, 2094, 2095)) throw Sessao("O login do pCloud expirou. Conecte de novo em Meus downloads.")
         if (res != 0) {
             val msg = when (res) {
                 1000, 2000, 2094, 2095 -> "O login do pCloud expirou. Conecte de novo em Meus downloads."
@@ -164,6 +169,67 @@ object Pcloud {
     /** Renomeia um arquivo no pCloud. Rodar fora da thread principal. */
     fun renomear(ctx: Context, fileid: Long, nome: String) {
         chamar(ctx, "renamefile", mapOf("fileid" to fileid.toString(), "toname" to nome))
+    }
+
+    // ---------------------------------------------------------------- chave do site (conversão de vídeo)
+
+    /**
+     * O acesso do login pelo app (OAuth) não inclui a conversão de vídeo do pCloud
+     * (gethlslink/getvideolink respondem "login necessário"). A chave de sessão do site
+     * ("auth", cookie pcauth de my.pcloud.com) tem o mesmo acesso do site — inclusive a conversão.
+     */
+    class PrecisaSite : IOException("Para converter vídeos, o pCloud pede para entrar uma vez no site dele.")
+
+    fun temChaveSite(ctx: Context) = prefs(ctx).getString("auth_site", null) != null
+
+    /** Confere a chave no pCloud (EUA ou Europa) e guarda. Rodar fora da thread principal. */
+    fun entrarComChaveDoSite(ctx: Context, chave: String, hostVisto: String? = null): Boolean {
+        val hosts = listOfNotNull(hostVisto?.takeIf { it.endsWith("pcloud.com") && "api" in it }, host(ctx), "api.pcloud.com", "eapi.pcloud.com").distinct()
+        for (h in hosts) {
+            val ok = runCatching { chamar(h, "userinfo", mapOf("auth" to chave)) }.getOrNull() ?: continue
+            prefs(ctx).edit().putString("auth_site", chave).putString("host_site", h).apply()
+            if (email(ctx) == null) prefs(ctx).edit().putString("email", ok.optString("email")).apply()
+            Registro.info(ctx, "pCloud", "conversão de vídeo liberada (login do site)")
+            return true
+        }
+        return false
+    }
+
+    /** Tenta a chave que o site deixou nos cookies do app (quem já entrou no site pelo app). */
+    fun chaveDosCookies(ctx: Context): Boolean {
+        val cm = android.webkit.CookieManager.getInstance()
+        val vistos = listOf("https://my.pcloud.com", "https://www.pcloud.com", "https://pcloud.com", "https://e.pcloud.com")
+            .mapNotNull { cm.getCookie(it) }
+            .flatMap { ck -> Regex("(?:^|;\\s*)pcauth=([^;]+)").findAll(ck).map { Uri.decode(it.groupValues[1]) }.toList() }
+            .distinct()
+        return vistos.any { entrarComChaveDoSite(ctx, it) }
+    }
+
+    /**
+     * Métodos de conversão de vídeo: com a chave do site; sem ela, tenta pelo acesso do
+     * app e, se o pCloud pedir login, avisa que é preciso entrar no site ([PrecisaSite]).
+     */
+    fun apiConversao(ctx: Context, metodo: String, params: Map<String, String>): JSONObject {
+        fun pelaChave(): JSONObject? {
+            val chave = prefs(ctx).getString("auth_site", null) ?: return null
+            val h = prefs(ctx).getString("host_site", null) ?: host(ctx)
+            return try {
+                chamar(h, metodo, params + ("auth" to chave))
+            } catch (e: Sessao) {
+                // a sessão do site acabou: esquece a chave
+                prefs(ctx).edit().remove("auth_site").remove("host_site").apply()
+                Registro.info(ctx, "pCloud", "o login do site expirou; a conversão pede entrar de novo")
+                null
+            }
+        }
+        pelaChave()?.let { return it }
+        return try {
+            chamar(ctx, metodo, params)
+        } catch (e: Sessao) {
+            // quem já entrou no site pelo app: usa a chave dos cookies, sem pedir nada
+            if (chaveDosCookies(ctx)) pelaChave()?.let { return it }
+            throw PrecisaSite()
+        }
     }
 
     /** Chamada à API com o login salvo (leitura das pastas dos cursos). Rodar fora da thread principal. */

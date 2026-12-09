@@ -45,11 +45,14 @@ class PlayerService : Service() {
         /** Publica o estado atual (ou encerra, se não houver aula aberta). */
         fun atualizar(ctx: Context) {
             val i = Intent(ctx, PlayerService::class.java).setAction("atualizar")
-            when {
-                Midia.estado == null -> if (rodando) ctx.stopService(Intent(ctx, PlayerService::class.java))
-                rodando -> ctx.startService(i)
-                Midia.estado?.tocando == true -> ContextCompat.startForegroundService(ctx, i)
-            }
+            // com o app em segundo plano o Android pode recusar iniciar o serviço: não derruba o app
+            runCatching {
+                when {
+                    Midia.estado == null -> if (rodando) ctx.stopService(Intent(ctx, PlayerService::class.java))
+                    rodando -> ctx.startService(i)
+                    Midia.estado?.tocando == true -> ContextCompat.startForegroundService(ctx, i)
+                }
+            }.onFailure { Registro.erro(ctx, "Player", "o Android não deixou mostrar os controles da aula agora", it) }
         }
     }
 

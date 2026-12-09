@@ -1200,13 +1200,46 @@ class PlaylistPlayerActivity : AppCompatActivity() {
 
     private var perguntando = false
 
+    /** Login no site do pCloud (libera a conversão para qualidade menor): ao voltar, toca. */
+    private val entrarSitePcloud = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { r ->
+        if (r.resultCode == RESULT_OK && Pcloud.temChaveSite(this)) {
+            PcloudCurso.aguardandoSite = null
+            Ui.aviso(this, "Pronto: o pCloud vai converter os vídeos")
+            controle?.let { it.prepare(); it.play() }
+        }
+    }
+
+    /** A conversão do pCloud precisa do login do site: entrar (uma vez), tocar o original ou não. */
+    private fun perguntarSitePcloud(c: MediaController, id: Long): Boolean {
+        if (perguntando) return true
+        perguntando = true
+        erroPainel.visibility = View.GONE
+        val gasto = PcloudCurso.mbPorHora(id)?.let { mb ->
+            if (mb >= 1024) " (cerca de %.1f GB por hora)".format(mb / 1024.0) else " (cerca de $mb MB por hora)"
+        } ?: ""
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Qualidade menor no pCloud")
+            .setMessage("Para o pCloud converter os vídeos para uma qualidade menor (e gastar menos internet), entre na sua conta no site do pCloud, aqui dentro do app. É só uma vez.\n\nSem isso, este vídeo toca na qualidade original$gasto.")
+            .setPositiveButton("Entrar no pCloud") { _, _ ->
+                entrarSitePcloud.launch(Intent(this, PcloudLoginActivity::class.java).putExtra("site", true))
+            }
+            .setNeutralButton("Tocar o original") { _, _ -> PcloudCurso.liberarOriginal(this, id, false); c.prepare(); c.play() }
+            .setNegativeButton("Agora não") { _, _ -> PcloudCurso.aguardandoSite = null }
+            .setOnDismissListener { perguntando = false }
+            .show()
+        return true
+    }
+
     /**
      * pCloud nos dados móveis: o vídeo só existe na qualidade original (o pCloud não
      * converteu). Pergunta antes de gastar — tocar este, sempre tocar, ou não.
      */
     private fun perguntarOriginalPcloud(): Boolean {
-        val id = PcloudCurso.aguardando ?: return false
         val c = controle ?: return false
+        PcloudCurso.aguardandoSite?.let { s -> if (c.currentMediaItem?.mediaId == "pc-$s") return perguntarSitePcloud(c, s) }
+        val id = PcloudCurso.aguardando ?: return false
         if (c.currentMediaItem?.mediaId != "pc-$id") return false
         if (perguntando) return true
         perguntando = true

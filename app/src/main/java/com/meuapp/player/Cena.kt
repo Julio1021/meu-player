@@ -68,6 +68,7 @@ object Cena {
                     url.contains("cdn.estrategiaconcursos.com.br") -> CursoApi.renovarLink(ctx, slug, capitulo, url)
                     Vk.ehPseudo(url) -> Vk.resolver(ctx, url)
                     Gran.ehPseudo(url) -> Gran.resolver(ctx, url)
+                    PcloudCurso.ehPseudo(url) -> PcloudCurso.resolver(ctx, url)
                     else -> url
                 }
                 val host = runCatching { java.net.URL(url).host }.getOrDefault("")

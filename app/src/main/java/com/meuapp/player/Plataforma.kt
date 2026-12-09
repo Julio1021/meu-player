@@ -15,6 +15,7 @@ enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val log
     EC("EC", "Estratégia Concursos", 0xFF8C74DB.toInt(), R.drawable.logo_ec),
     QC("QC", "Qconcursos", 0xFFFF6512.toInt(), R.drawable.logo_qc),
     GR("GR", "Gran Cursos", 0xFF0E134D.toInt(), R.drawable.logo_gr),
+    PC("PC", "pCloud", 0xFF17A9C4.toInt(), R.drawable.logo_pc),
     VK("VK", "VK Vídeo", 0xFFFF2B42.toInt(), R.drawable.logo_vk),
     YT("YT", "YouTube", 0xFFFF0033.toInt(), R.drawable.logo_yt);
 
@@ -22,6 +23,7 @@ enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val log
         fun de(slug: String) = when {
             Qc.eh(slug) -> QC
             Gran.eh(slug) -> GR
+            PcloudCurso.eh(slug) -> PC
             Vk.eh(slug) -> VK
             YtSite.eh(slug) -> YT
             CursoApi.ehConcursos(slug) -> EC

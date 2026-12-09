@@ -1,5 +1,6 @@
 package com.meuapp.player
 
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.text.TextUtils
@@ -115,7 +116,7 @@ class CapituloActivity : AppCompatActivity() {
         }
         topo.addView(icone(R.drawable.ms_voltar, "Voltar") { finish() }, LinearLayout.LayoutParams(dp(44), dp(44)))
         // de qual curso/site é o capítulo: logotipo + nome do curso
-        val nomeCursoTopo = CursoApi.cursos(this).firstOrNull { it.first == slug }?.second?.takeIf { it.isNotBlank() && it != slug && !it.startsWith("ec-") && !it.startsWith("qc-") && !it.startsWith("gr-") }
+        val nomeCursoTopo = CursoApi.cursos(this).firstOrNull { it.first == slug }?.second?.takeIf { it.isNotBlank() && it != slug && !it.startsWith("ec-") && !it.startsWith("qc-") && !it.startsWith("gr-") && !it.startsWith("pc-") }
         val origem = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), 0, dp(8), 0) }
         origem.addView(Plataforma.selo(this, slug, 22), LinearLayout.LayoutParams(dp(22), dp(22)))
         origem.addView(Ui.texto(this, nomeCursoTopo ?: Plataforma.de(slug).nome, 13f, R.color.mp_texto2).apply {
@@ -193,6 +194,7 @@ class CapituloActivity : AppCompatActivity() {
             return
         }
         montarLista(c, s, videos)
+        if (PcloudCurso.eh(slug) && c != null) montarMateriais(c)
 
         // conferência: vídeos achados x tempo informado pelo site
         corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
@@ -203,10 +205,59 @@ class CapituloActivity : AppCompatActivity() {
                 Ui.aviso(this@CapituloActivity, "Diagnóstico copiado")
             }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
-        if (!CursoApi.ehConcursos(slug) && !Qc.eh(slug) && !Vk.eh(slug) && !YtSite.eh(slug) && !Gran.eh(slug)) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        if (!CursoApi.ehConcursos(slug) && !Qc.eh(slug) && !Vk.eh(slug) && !YtSite.eh(slug) && !Gran.eh(slug) && !PcloudCurso.eh(slug)) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
             text = "Investigar os nomes dos vídeos"; isAllCaps = false; textSize = 13f
             setOnClickListener { investigarNomes() }
         }, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    /** PDFs da pasta do capítulo (pCloud): abrem no leitor de PDF do celular. */
+    private fun montarMateriais(c: CapituloCurso) {
+        val lista = PcloudCurso.materiais(this, slug, c.chapterId)
+        if (lista.isEmpty()) return
+        corpo.addView(Ui.texto(this, "Materiais  ·  ${lista.size}", 16f, R.color.mp_texto, true).apply {
+            setPadding(dp(2), dp(22), 0, dp(8))
+        })
+        val cartao = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cartaoLista(this@CapituloActivity).apply { cornerRadius = dp(16).toFloat() }
+            clipToOutline = true
+        }
+        lista.forEachIndexed { i, (nome, id, bytes) ->
+            if (i > 0) cartao.addView(Ui.divisorLista(this))
+            val linha = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12)); isClickable = true
+                background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+                contentDescription = "Abrir $nome"
+            }
+            linha.addView(ImageView(this).apply {
+                setImageResource(R.drawable.ms_documento); imageTintList = ColorStateList.valueOf(cor(R.color.mp_erro))
+            }, LinearLayout.LayoutParams(dp(24), dp(24)))
+            val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
+            tx.addView(Ui.texto(this, nome, 14.5f, R.color.mp_texto).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+            if (bytes > 0) tx.addView(Ui.texto(this, "PDF · " + if (bytes >= 1048576) "%.1f MB".format(bytes / 1048576.0) else "${(bytes / 1024).coerceAtLeast(1)} KB",
+                12f, R.color.mp_texto2))
+            linha.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
+            linha.setOnClickListener {
+                Ui.aviso(this, "Abrindo o PDF…")
+                Thread {
+                    val r = runCatching { PcloudCurso.linkMaterial(this, id) }
+                    runOnUiThread {
+                        if (isDestroyed) return@runOnUiThread
+                        r.onSuccess { u ->
+                            val uri = android.net.Uri.parse(u)
+                            runCatching { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/pdf")) }
+                                .recoverCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                                .onFailure { Ui.aviso(this, "Nenhum app para abrir PDF") }
+                        }
+                        r.onFailure { e -> Ui.aviso(this, e.message ?: "Não consegui abrir o PDF") }
+                    }
+                }.start()
+            }
+            cartao.addView(linha)
+        }
+        corpo.addView(cartao)
     }
 
     /** Cabeçalho (anel, números, Continuar) e as seções recolhíveis. */

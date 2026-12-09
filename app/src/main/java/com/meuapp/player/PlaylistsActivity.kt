@@ -36,6 +36,16 @@ class PlaylistsActivity : AppCompatActivity() {
     private fun cor(id: Int) = Ui.cor(this, id)
     private fun ripple() = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
 
+    /** Login do pCloud (para escolher uma pasta como curso): ao voltar conectado, abre as pastas. */
+    private val loginPcloud = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { r ->
+        if (r.resultCode == RESULT_OK && Pcloud.conectado(this)) {
+            if (!Pcloud.configurou(this)) Pcloud.definir(this, auto = true, apagar = false)
+            escolherPastaPcloud()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mostrarUltimoErro()
@@ -728,6 +738,11 @@ class PlaylistsActivity : AppCompatActivity() {
             text = "Abrir o site"; isAllCaps = false
             setOnClickListener { BarraNavegacao.ir(this@PlaylistsActivity, R.id.nav_aulas) }
         }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(18) })
+        c.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Usar uma pasta do pCloud"; isAllCaps = false
+            setIconResource(R.drawable.ms_nuvem); iconPadding = dp(8)
+            setOnClickListener { escolherPastaPcloud() }
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
         corpo.addView(c)
     }
 
@@ -883,7 +898,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 completo -> "concluído"
                 qtd > 0 && feitos > 0 -> "$feitos/$qtd"
                 qtd > 0 -> "$qtd vídeos"
-                CursoApi.ehConcursos(ind.slug) || Qc.eh(ind.slug) || Vk.eh(ind.slug) || YtSite.eh(ind.slug) || Gran.eh(ind.slug) -> "toque para ver os vídeos"
+                CursoApi.ehConcursos(ind.slug) || Qc.eh(ind.slug) || Vk.eh(ind.slug) || YtSite.eh(ind.slug) || Gran.eh(ind.slug) || PcloudCurso.eh(ind.slug) -> "toque para ver os vídeos"
                 else -> "${cap.itensComVideo.size} seções"
             },
             when {
@@ -928,12 +943,13 @@ class PlaylistsActivity : AppCompatActivity() {
     /** Nome para mostrar (cursos ainda sem nome usam o código de forma legível). */
     private fun nomeExibido(slug: String, nome: String?): String {
         val n = nome?.trim().orEmpty()
-        if (n.isNotBlank() && n != slug && !n.startsWith("ec-") && !n.startsWith("qc-") && !n.startsWith("gr-")) return n
+        if (n.isNotBlank() && n != slug && !n.startsWith("ec-") && !n.startsWith("qc-") && !n.startsWith("gr-") && !n.startsWith("pc-")) return n
         return when (Plataforma.de(slug)) {
             Plataforma.EC -> "Curso ${slug.removePrefix("ec-")}"
             Plataforma.VK -> "VK Vídeo"
             Plataforma.YT -> "YouTube"
             Plataforma.GR -> "Curso do Gran"
+            Plataforma.PC -> "Pasta do pCloud"
             else -> Qc.curso(slug).replace(Regex("-\\d+$"), "").split('-').filter { it.isNotBlank() }
                 .joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
         }
@@ -1131,7 +1147,13 @@ class PlaylistsActivity : AppCompatActivity() {
             }
         })
 
-        corpoF.addView(Ui.texto(this, "Para adicionar um curso, abra-o no site pela aba Site.", 12.5f, R.color.mp_texto2).apply {
+        // pasta do pCloud como curso
+        corpoF.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Adicionar pasta do pCloud"; isAllCaps = false; textSize = 14f
+            setIconResource(R.drawable.ms_nuvem); iconPadding = dp(8)
+            setOnClickListener { folha.dismiss(); escolherPastaPcloud() }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        corpoF.addView(Ui.texto(this, "Para adicionar um curso de site, abra-o pela aba Site.", 12.5f, R.color.mp_texto2).apply {
             gravity = Gravity.CENTER; setPadding(dp(8), dp(10), dp(8), 0)
         })
         folha.setContentView(android.widget.ScrollView(this).apply { addView(corpoF) })
@@ -1142,21 +1164,165 @@ class PlaylistsActivity : AppCompatActivity() {
         folha.show()
     }
 
+    /**
+     * Escolher uma pasta do pCloud como curso: navega pelas pastas (mostrando quantos
+     * vídeos há em cada uma) e lê a escolhida já organizada em capítulos.
+     */
+    private fun escolherPastaPcloud() {
+        if (!Pcloud.conectado(this)) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Conectar o pCloud")
+                .setMessage("Entre na sua conta do pCloud para escolher a pasta com as aulas. É o mesmo login usado para enviar os downloads.")
+                .setPositiveButton("Conectar") { _, _ -> loginPcloud.launch(Intent(this, PcloudLoginActivity::class.java)) }
+                .setNegativeButton("Cancelar", null)
+                .show()
+            return
+        }
+        val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val caixa = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(4), dp(14), dp(18)) }
+        val topo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val voltar = ImageButton(this).apply {
+            setImageResource(R.drawable.ms_voltar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto))
+            background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
+            contentDescription = "Pasta de cima"
+        }
+        topo.addView(voltar, LinearLayout.LayoutParams(dp(40), dp(40)))
+        val titulos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, 0, 0) }
+        titulos.addView(Ui.texto(this, "Escolher pasta do pCloud", 18f, R.color.mp_texto, true))
+        val caminho = Ui.texto(this, "", 12.5f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.START }
+        titulos.addView(caminho)
+        topo.addView(titulos, LinearLayout.LayoutParams(0, -2, 1f))
+        caixa.addView(topo)
+        val carregandoBarra = LinearProgressIndicator(this).apply { isIndeterminate = true; trackThickness = dp(3); trackCornerRadius = dp(2) }
+        caixa.addView(carregandoBarra, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        val lista = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(16).toFloat() }
+            clipToOutline = true
+        }
+        val rolar = ScrollView(this).apply { addView(lista) }
+        caixa.addView(rolar, LinearLayout.LayoutParams(-1, dp(340)).apply { topMargin = dp(10) })
+        val info = Ui.texto(this, "", 13f, R.color.mp_texto2).apply { setPadding(dp(4), dp(10), dp(4), dp(6)) }
+        caixa.addView(info)
+        val usar = MaterialButton(this).apply { isAllCaps = false; textSize = 15f; isEnabled = false }
+        caixa.addView(usar, LinearLayout.LayoutParams(-1, -2))
+
+        val pilha = ArrayList<PcloudCurso.Pasta>()
+        var pedido = 0
+        fun abrir(id: Long, empilhar: Boolean) {
+            val este = ++pedido
+            carregandoBarra.visibility = View.VISIBLE
+            usar.isEnabled = false
+            Thread {
+                val r = runCatching { PcloudCurso.abrirPasta(this, id) }
+                runOnUiThread {
+                    if (isDestroyed || este != pedido || !folha.isShowing) return@runOnUiThread
+                    carregandoBarra.visibility = View.GONE
+                    r.onFailure { e ->
+                        info.text = e.message ?: "Não consegui abrir a pasta."
+                        info.setTextColor(cor(R.color.mp_erro))
+                        if (pilha.isNotEmpty()) usar.isEnabled = pilha.last().id != 0L
+                    }
+                    r.onSuccess { p ->
+                        if (empilhar) pilha += p else if (pilha.isNotEmpty()) pilha[pilha.size - 1] = p else pilha += p
+                        caminho.text = pilha.joinToString(" / ") { it.nome }
+                        voltar.isEnabled = pilha.size > 1; voltar.alpha = if (pilha.size > 1) 1f else 0.35f
+                        lista.removeAllViews()
+                        if (p.subpastas.isEmpty()) lista.addView(Ui.texto(this, "Sem pastas aqui dentro.", 14f, R.color.mp_texto2).apply {
+                            setPadding(dp(16), dp(18), dp(16), dp(18))
+                        })
+                        p.subpastas.sortedWith(compareBy(PcloudCurso.ordemNatural) { it.second }).forEachIndexed { i, (fid, nome) ->
+                            if (i > 0) lista.addView(Ui.divisorLista(this))
+                            val linha = LinearLayout(this).apply {
+                                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                                setPadding(dp(14), dp(13), dp(12), dp(13)); background = ripple(); isClickable = true
+                                contentDescription = "Pasta $nome"
+                                setOnClickListener { info.text = ""; abrir(fid, true) }
+                            }
+                            linha.addView(ImageView(this).apply {
+                                setImageResource(R.drawable.ms_pasta); imageTintList = ColorStateList.valueOf(Plataforma.PC.cor)
+                            }, LinearLayout.LayoutParams(dp(24), dp(24)))
+                            linha.addView(Ui.texto(this, nome, 15f, R.color.mp_texto).apply {
+                                maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(12), 0, dp(8), 0)
+                            }, LinearLayout.LayoutParams(0, -2, 1f))
+                            linha.addView(ImageView(this).apply {
+                                setImageResource(R.drawable.ms_chevron); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+                            }, LinearLayout.LayoutParams(dp(20), dp(20)))
+                            lista.addView(linha)
+                        }
+                        rolar.scrollTo(0, 0)
+                        info.setTextColor(cor(R.color.mp_texto2))
+                        info.text = when {
+                            p.id == 0L -> "Entre na pasta onde estão as aulas."
+                            p.midias > 0 || p.subpastas.isNotEmpty() -> buildString {
+                                append(if (p.midias == 1) "1 vídeo aqui" else "${p.midias} vídeos aqui")
+                                if (p.subpastas.isNotEmpty()) append(" · ${p.subpastas.size} ${if (p.subpastas.size == 1) "pasta" else "pastas"} (viram capítulos)")
+                                if (p.pdfs > 0) append(" · ${p.pdfs} PDF")
+                            }
+                            else -> "Pasta vazia."
+                        }
+                        usar.text = if (p.id == 0L) "Escolha uma pasta" else "Usar \"${p.nome.take(40)}\" como curso"
+                        usar.isEnabled = p.id != 0L && (p.midias > 0 || p.subpastas.isNotEmpty())
+                    }
+                }
+            }.start()
+        }
+        voltar.setOnClickListener {
+            if (pilha.size > 1) { pilha.removeAt(pilha.size - 1); info.text = ""; abrir(pilha.last().id, false) }
+        }
+        usar.setOnClickListener {
+            val p = pilha.lastOrNull() ?: return@setOnClickListener
+            val slug = PcloudCurso.slugDe(p.id)
+            usar.isEnabled = false; usar.text = "Lendo a pasta…"
+            carregandoBarra.visibility = View.VISIBLE
+            Thread {
+                val r = runCatching { PcloudCurso.indice(this, slug, atualizar = true) }
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    carregandoBarra.visibility = View.GONE
+                    r.onSuccess { ind ->
+                        folha.dismiss()
+                        CursoApi.selecionar(this, slug)
+                        indice = null; erro = null
+                        carregar(atualizar = false)
+                        val v = ind.capitulos.size
+                        Ui.aviso(this, "\"${ind.nome}\" adicionada · $v ${if (v == 1) "capítulo" else "capítulos"}")
+                    }
+                    r.onFailure { e ->
+                        info.setTextColor(cor(R.color.mp_erro)); info.text = e.message ?: "Não consegui ler a pasta."
+                        usar.isEnabled = true; usar.text = "Usar \"${p.nome.take(40)}\" como curso"
+                    }
+                }
+            }.start()
+        }
+        folha.setContentView(caixa)
+        folha.setOnShowListener {
+            folha.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+            folha.behavior.skipCollapsed = true
+        }
+        folha.show()
+        abrir(0L, true)
+    }
+
     /** Opções de um curso (segurar na lista de cursos). */
     private fun opcoesCurso(slug: String, nome: String, fecharLista: () -> Unit) {
         val acoes = listOf<Pair<String, () -> Unit>>(
             "Atualizar os capítulos" to {
                 fecharLista(); CursoApi.selecionar(this, slug); indice = null; erro = null; carregar(atualizar = true)
             },
-            "Abrir no site" to {
+            (if (PcloudCurso.eh(slug)) "Abrir no pCloud" else "Abrir no site") to {
                 fecharLista()
-                startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "abrir").putExtra("url", CursoApi.urlDoCurso(slug))
+                if (PcloudCurso.eh(slug)) runCatching {
+                    // app do pCloud (se tiver) ou o navegador
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(CursoApi.urlDoCurso(slug))))
+                } else startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "abrir").putExtra("url", CursoApi.urlDoCurso(slug))
                     .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             },
             "Remover da lista" to {
                 MaterialAlertDialogBuilder(this)
                     .setTitle("Remover \"$nome\"?")
-                    .setMessage("O curso sai da lista. O progresso e os downloads continuam guardados; abrir o curso no site o traz de volta.")
+                    .setMessage(if (PcloudCurso.eh(slug)) "A pasta sai da lista (nada é apagado no pCloud). O progresso e os downloads continuam guardados; escolher a pasta de novo a traz de volta."
+                        else "O curso sai da lista. O progresso e os downloads continuam guardados; abrir o curso no site o traz de volta.")
                     .setPositiveButton("Remover") { _, _ ->
                         fecharLista()
                         CursoApi.removerCurso(this, slug)

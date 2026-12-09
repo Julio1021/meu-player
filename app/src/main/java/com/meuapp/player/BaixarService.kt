@@ -334,7 +334,9 @@ class BaixarService : Service() {
                 try { enviarVk(id) } finally { ativos.remove("vk:$id") }
             } else Downloads.alterar(this, id) { it.vk = "aguardando" }
         }
-        if (Pcloud.conectado(this) && Pcloud.auto(this)) {
+        // aula que já veio do pCloud não volta para lá (ficaria duplicada)
+        val doPcloud = runCatching { PcloudCurso.eh(JSONObject(item.pedido ?: "{}").optString("playlist_slug")) }.getOrDefault(false)
+        if (Pcloud.conectado(this) && Pcloud.auto(this) && !doPcloud) {
             // aguardando o Wi-Fi para o VK: o pCloud não pode apagar o arquivo antes
             val esperaVk = Downloads.obter(this, id)?.vk == "aguardando"
             Downloads.alterar(this, id) { it.nuvem = "enviando"; it.nuvemProgresso = 0 }
@@ -490,6 +492,9 @@ class BaixarService : Service() {
         if (Gran.ehPseudo(src)) {
             src = Gran.resolver(this, src); t.p.put("src", src); t.anota("Link do Gran obtido")
         }
+        if (PcloudCurso.ehPseudo(src)) {
+            src = PcloudCurso.resolver(this, src); t.p.put("src", src); t.anota("Link do pCloud obtido")
+        }
         t.anota("Fonte do <video>: " + if (src.isEmpty()) "(vazia)" else h.curto(src))
         t.anota("Playlists HLS vistas: ${h.lista("m3u8").size} · DASH vistas: ${h.lista("mpd").size}")
         val hosts = t.p.optJSONObject("cabecalhos")?.keys()?.asSequence()?.joinToString()
@@ -542,6 +547,7 @@ class BaixarService : Service() {
         when {
             Vk.ehPseudo(origem) -> { Vk.esquecer(origem); Vk.resolver(this, origem) }
             Gran.ehPseudo(origem) -> { Gran.esquecer(origem); Gran.resolver(this, origem) }
+            PcloudCurso.ehPseudo(origem) -> { PcloudCurso.esquecer(origem); PcloudCurso.resolver(this, origem) }
             CursoApi.ehConcursos(t.p.optString("playlist_slug")) ->
                 CursoApi.renovarLink(this, t.p.optString("playlist_slug"), t.p.optString("playlist_capitulo"), origem)
             else -> null

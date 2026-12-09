@@ -99,6 +99,7 @@ object ControlesNotif {
         capas[p]?.let { return it }
         val (c1, c2, c3) = when (p) {
             Plataforma.QC -> Triple(0xFFFF8A3D.toInt(), 0xFFFF6512.toInt(), 0xFFB83C00.toInt())
+            Plataforma.PC -> Triple(0xFF4FD6E8.toInt(), 0xFF17A9C4.toInt(), 0xFF0A5F70.toInt())
             Plataforma.GR -> Triple(0xFF3A438F.toInt(), 0xFF1B2270.toInt(), 0xFF0A0E3A.toInt())
             Plataforma.CJ -> Triple(0xFFE6AE66.toInt(), 0xFFB7762F.toInt(), 0xFF5E3410.toInt())
             Plataforma.EC -> Triple(0xFFA996F5.toInt(), 0xFF7A62E0.toInt(), 0xFF332A8F.toInt())
@@ -137,6 +138,7 @@ object ControlesNotif {
     fun nomeSite(slug: String) = when (Plataforma.de(slug)) {
         Plataforma.QC -> "Qconcursos"
         Plataforma.GR -> "Gran Cursos"
+        Plataforma.PC -> "pCloud"
         Plataforma.CJ -> "Carreiras Jurídicas"
         Plataforma.EC -> "Estratégia Concursos"
         Plataforma.VK -> "VK Vídeo"

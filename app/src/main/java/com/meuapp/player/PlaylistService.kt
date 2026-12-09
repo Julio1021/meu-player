@@ -177,7 +177,8 @@ class PlaylistService : MediaSessionService() {
         // 1ª tentativa: o mesmo link (queda de conexão). Da 2ª em diante: link novo do VK
         // (trocar de rede já pede outro sozinho, pois o link vale só para o IP de quem pediu)
         if (tentativas >= 2) p.currentMediaItem?.let { Vk.esquecer(it.mediaId); Vk.esquecer(it.localConfiguration?.uri?.toString())
-            Gran.esquecer(it.mediaId); Gran.esquecer(it.localConfiguration?.uri?.toString()) }
+            Gran.esquecer(it.mediaId); Gran.esquecer(it.localConfiguration?.uri?.toString())
+            PcloudCurso.esquecer(it.mediaId) }
         p.prepare()   // continua do mesmo ponto, tocando se estava tocando
     }
     private val zerarTentativas = Runnable { tentativas = 0 }
@@ -210,6 +211,8 @@ class PlaylistService : MediaSessionService() {
                 Vk.ehHostVideo(spec.uri.host ?: "") -> spec.withAdditionalHeaders(Vk.cabecalhos(this))
                 // Gran Cursos: endereço fixo do app → link atual do .mp4 (renovado se vencer)
                 Gran.ehPseudo(u) -> Gran.resolver(this, u).let { f -> spec.withUri(android.net.Uri.parse(f)).withAdditionalHeaders(CursoApi.cabecalhosPara(this, f)) }
+                // pCloud: endereço fixo do app → link atual do arquivo (o do pCloud vence em horas)
+                PcloudCurso.ehPseudo(u) -> spec.withUri(android.net.Uri.parse(PcloudCurso.resolver(this, u)))
                 (spec.uri.host ?: "").endsWith("grancursosonline.com.br") -> spec.withAdditionalHeaders(CursoApi.cabecalhosPara(this, u))
                 // Concursos: link assinado que vence; renova se preciso (sem login no arquivo)
                 u.contains("cdn.estrategiaconcursos.com.br") -> {
@@ -443,6 +446,7 @@ class PlaylistService : MediaSessionService() {
                         u.contains("cdn.estrategiaconcursos.com.br") -> CursoApi.urlFresca(this, u)
                         Vk.ehPseudo(u) -> Vk.resolver(this, u)
                         Gran.ehPseudo(u) -> Gran.resolver(this, u)
+                        PcloudCurso.ehPseudo(u) -> PcloudCurso.resolver(this, u)
                         else -> Unit
                     }
                 }

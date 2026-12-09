@@ -166,6 +166,9 @@ object Pcloud {
         chamar(ctx, "renamefile", mapOf("fileid" to fileid.toString(), "toname" to nome))
     }
 
+    /** Chamada à API com o login salvo (leitura das pastas dos cursos). Rodar fora da thread principal. */
+    fun api(ctx: Context, metodo: String, params: Map<String, String> = emptyMap()) = chamar(ctx, metodo, params)
+
     /** Link temporário para tocar o arquivo direto do pCloud. Rodar fora da thread principal. */
     fun link(ctx: Context, fileid: Long): String {
         val r = chamar(ctx, "getfilelink", mapOf("fileid" to fileid.toString()))

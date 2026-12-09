@@ -108,6 +108,7 @@ object CursoApi {
     fun urlDoCurso(slug: String): String = when {
         Qc.eh(slug) -> "${Qc.SITE}/cursos/${Qc.curso(slug)}/central-de-preparacao"
         Gran.eh(slug) -> Gran.urlDoCurso(slug)
+        PcloudCurso.eh(slug) -> PcloudCurso.urlDoCurso(slug)
         Vk.eh(slug) -> "${Vk.SITE}/my_albums"
         YtSite.eh(slug) -> "${YtSite.SITE}/feed/playlists"
         ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/app/dashboard/cursos/${slug.removePrefix("ec-")}"
@@ -425,6 +426,7 @@ object CursoApi {
         val ind = when {
             Qc.eh(slug) -> Qc.indice(ctx, slug, atualizar)
             Gran.eh(slug) -> Gran.indice(ctx, slug, atualizar)
+            PcloudCurso.eh(slug) -> PcloudCurso.indice(ctx, slug, atualizar)
             Vk.eh(slug) -> Vk.indice(ctx, slug, atualizar)
             YtSite.eh(slug) -> YtSite.indice(ctx, slug, atualizar)
             ehConcursos(slug) -> indiceEc(ctx, slug, atualizar)
@@ -632,6 +634,7 @@ object CursoApi {
         val url = when {
             link.contains("/materiais/sign/") -> enderecoFinal(ctx, link)
             Gran.ehPseudo(link) -> Gran.resolver(ctx, link)
+            PcloudCurso.ehPseudo(link) -> PcloudCurso.resolver(ctx, link)
             else -> link
         }
         val (ini, total) = faixa(url, 0, 64 * 1024 - 1)
@@ -1017,8 +1020,9 @@ object CursoApi {
         val log = StringBuilder()
         log.append("Capítulo: ${cap.nome} (${cap.chapterId}) · seções: ${cap.itens.size} · com vídeo pelo índice: ${cap.itensComVideo.size}\n")
         log.append("Tempo de vídeo pelo site: ${cap.estimativa / 60} min\n")
-        if (Qc.eh(slug) || Vk.eh(slug) || YtSite.eh(slug) || Gran.eh(slug)) {
+        if (Qc.eh(slug) || Vk.eh(slug) || YtSite.eh(slug) || Gran.eh(slug) || PcloudCurso.eh(slug)) {
             val r = when {
+                PcloudCurso.eh(slug) -> PcloudCurso.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, log = log)
                 Gran.eh(slug) -> Gran.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, log = log)
                 Vk.eh(slug) -> Vk.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, progresso = progresso, log = log)
                 YtSite.eh(slug) -> YtSite.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, log = log)
@@ -1103,6 +1107,8 @@ object CursoApi {
             .getOrNull()?.takeIf { it.isNotEmpty() }
         if (Gran.eh(slug)) return runCatching { Gran.secoes(ctx, slug, cap, rede = false, atualizar = false, log = StringBuilder()) }
             .getOrNull()?.takeIf { it.isNotEmpty() }
+        if (PcloudCurso.eh(slug)) return runCatching { PcloudCurso.secoes(ctx, slug, cap, rede = false, atualizar = false, log = StringBuilder()) }
+            .getOrNull()?.takeIf { it.isNotEmpty() }
         val ec = ehConcursos(slug)
         val dir = File(pasta(ctx, slug), "itens2")
         val duracoes = runCatching { JSONObject(ler(File(pasta(ctx, slug), "duracoes.json")) ?: "{}") }.getOrElse { JSONObject() }
@@ -1143,7 +1149,9 @@ object CursoApi {
         val dir = File(ctx.filesDir, "legendas").apply { mkdirs() }
         // Gran: o endereço da legenda vem da sala de aula de cada vídeo (lida em paralelo)
         Gran.baixarLegendas(ctx, videos.filter { Gran.ehPseudo(it.legenda) && legendaLocal(ctx, it) == null }.take(80), dir) { f, t -> gravar(f, t) }
-        videos.filter { it.legenda != null && !Gran.ehPseudo(it.legenda) && legendaLocal(ctx, it) == null }.take(80).forEach { v ->
+        // pCloud: .srt/.vtt com o mesmo nome do vídeo
+        PcloudCurso.baixarLegendas(ctx, videos.filter { PcloudCurso.ehPseudo(it.legenda) && legendaLocal(ctx, it) == null }.take(80), dir) { f, t -> gravar(f, t) }
+        videos.filter { it.legenda != null && !Gran.ehPseudo(it.legenda) && !PcloudCurso.ehPseudo(it.legenda) && legendaLocal(ctx, it) == null }.take(80).forEach { v ->
             runCatching {
                 val c = URL(v.legenda).openConnection() as HttpURLConnection
                 try {

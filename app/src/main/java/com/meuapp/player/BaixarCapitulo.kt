@@ -111,6 +111,7 @@ object BaixarCapitulo {
             val referer = when {
                 Qc.eh(slug) -> "${Qc.SITE}/"
                 Gran.eh(slug) -> "${Gran.SITE}/"
+                PcloudCurso.eh(slug) -> "https://my.pcloud.com/"
                 Vk.eh(slug) -> "${Vk.SITE}/"
                 CursoApi.ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/"
                 else -> "https://cj.estrategia.com/"

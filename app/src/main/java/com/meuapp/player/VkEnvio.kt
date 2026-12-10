@@ -230,7 +230,7 @@ object VkEnvio {
 
     /** Vídeos de uma lista, na ordem em que o VK devolve: (dono, id, título). */
     /**
-     * Todos os vídeos de uma lista, na ordem em que o VK os devolve. Vai de 100 em 100 e só para
+     * Todos os vídeos de uma lista, na ordem em que o VK os mostra. Vai de 50 em 50 (ou 20) e só para
      * numa página vazia ou sem nada novo — o "count" da resposta às vezes vem menor que a lista.
      */
     private fun videosDaLista(ctx: Context, dono: String, lista: String): List<Triple<Long, Long, String>> {
@@ -238,14 +238,18 @@ object VkEnvio {
         val vistos = HashSet<String>()
         var off = 0
         var informado = -1
+        var lote = 50
         while (off < 5000) {
-            val r = Vk.chamar(ctx, "video.get", mapOf("owner_id" to dono, "album_id" to lista, "count" to "100", "offset" to "$off"))
-                .optJSONObject("response") ?: break
+            // o mesmo método que o app usa para abrir a lista (o video.get devolve só parte dela)
+            fun pedir() = Vk.chamar(ctx, "video.getFromAlbum", mapOf("owner_id" to dono, "album_id" to lista,
+                "count" to "$lote", "offset" to "$off", "extended" to "0")).optJSONObject("response")
+            val r = (try { pedir() } catch (e: SemLogin) { throw e } catch (e: java.io.IOException) {
+                if (lote == 20) throw e; lote = 20; pedir() }) ?: break
             if (informado < 0) informado = r.optInt("count", -1)
             val its = r.optJSONArray("items") ?: break
             var novos = 0
-            for (i in 0 until its.length()) its.optJSONObject(i)?.let { v ->
-                if (vistos.add("${v.optLong("owner_id")}_${v.optLong("id")}")) {
+            for (i in 0 until its.length()) its.optJSONObject(i)?.let { it.optJSONObject("video") ?: it }?.let { v ->
+                if (v.optLong("id") != 0L && vistos.add("${v.optLong("owner_id")}_${v.optLong("id")}")) {
                     r0 += Triple(v.optLong("owner_id"), v.optLong("id"), v.optString("title").trim()); novos++
                 }
             }

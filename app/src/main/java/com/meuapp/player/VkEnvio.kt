@@ -229,21 +229,39 @@ object VkEnvio {
     // ---------------------------------------------------------------- ordenar uma lista
 
     /** Vídeos de uma lista, na ordem em que o VK devolve: (dono, id, título). */
+    /**
+     * Todos os vídeos de uma lista, na ordem em que o VK os devolve. Vai de 100 em 100 e só para
+     * numa página vazia ou sem nada novo — o "count" da resposta às vezes vem menor que a lista.
+     */
     private fun videosDaLista(ctx: Context, dono: String, lista: String): List<Triple<Long, Long, String>> {
         val r0 = ArrayList<Triple<Long, Long, String>>()
+        val vistos = HashSet<String>()
         var off = 0
+        var informado = -1
         while (off < 5000) {
-            val r = Vk.chamar(ctx, "video.get", mapOf("owner_id" to dono, "album_id" to lista, "count" to "200", "offset" to "$off"))
+            val r = Vk.chamar(ctx, "video.get", mapOf("owner_id" to dono, "album_id" to lista, "count" to "100", "offset" to "$off"))
                 .optJSONObject("response") ?: break
+            if (informado < 0) informado = r.optInt("count", -1)
             val its = r.optJSONArray("items") ?: break
+            var novos = 0
             for (i in 0 until its.length()) its.optJSONObject(i)?.let { v ->
-                r0 += Triple(v.optLong("owner_id"), v.optLong("id"), v.optString("title").trim())
+                if (vistos.add("${v.optLong("owner_id")}_${v.optLong("id")}")) {
+                    r0 += Triple(v.optLong("owner_id"), v.optLong("id"), v.optString("title").trim()); novos++
+                }
             }
+            if (its.length() == 0 || novos == 0) break
             off += its.length()
-            if (its.length() == 0 || off >= r.optInt("count")) break
+            Thread.sleep(340)
         }
+        Registro.info(ctx, "VK", "lista $lista: ${r0.size} vídeos lidos (VK informou $informado)")
         return r0
     }
+
+    /** Quantos vídeos a própria lista diz ter (para conferir se a leitura veio completa). */
+    private fun tamanhoDaLista(ctx: Context, dono: String, lista: String): Int = runCatching {
+        Vk.chamar(ctx, "video.getAlbumById", mapOf("owner_id" to dono, "album_id" to lista))
+            .optJSONObject("response")?.optInt("count", -1) ?: -1
+    }.getOrDefault(-1)
 
     /** Resultado da ordenação: vídeos da lista, quantos refeitos e se a conferência final bateu. */
     class Ordenacao(val total: Int, val refeitos: Int, val conferiu: Boolean, val jaEstava: Boolean)
@@ -258,6 +276,12 @@ object VkEnvio {
     fun ordenarLista(ctx: Context, lista: String, crescente: Boolean, progresso: (Int, Int) -> Unit, parar: () -> Boolean): Ordenacao {
         val dono = Vk.usuario(ctx) ?: throw java.io.IOException("Entre no VK Vídeo pela aba Site.")
         val atual = videosDaLista(ctx, dono, lista)
+        val tamanho = tamanhoDaLista(ctx, dono, lista)
+        // leitura incompleta: ordenar só uma parte embaralharia o resto — melhor não mexer
+        if (tamanho > atual.size) {
+            Registro.erro(ctx, "VK", "lista $lista: li ${atual.size} de $tamanho vídeos — ordenação cancelada")
+            throw java.io.IOException("O VK devolveu só ${atual.size} dos $tamanho vídeos desta lista, então não mexi em nada. Tente de novo em alguns minutos.")
+        }
         val desejada = atual.sortedWith(compareBy(PcloudCurso.ordemNatural) { it.third }).let { if (crescente) it else it.reversed() }
         if (atual.size < 2 || desejada == atual) return Ordenacao(atual.size, 0, true, true)
         // do último para o primeiro: cada um entra no topo, empurrando os anteriores para baixo

@@ -166,7 +166,7 @@ object PainelNuvem {
         lerListas(a) { todas ->
             MaterialAlertDialogBuilder(a)
                 .setTitle("Qual lista ordenar?")
-                .setItems(todas.map { it.second }.toTypedArray()) { _, i ->
+                .setItems(todas.map { (id, t) -> qtdListas[id]?.let { "$t  ·  $it vídeos" } ?: t }.toTypedArray()) { _, i ->
                     val (id, nome) = todas[i]
                     MaterialAlertDialogBuilder(a)
                         .setTitle("Ordenar \"$nome\"")
@@ -212,7 +212,7 @@ object PainelNuvem {
                 r.onSuccess { o ->
                     Vk.esquecerListas(a)
                     val msg = when {
-                        o.jaEstava -> "A lista já estava em ordem pelo nome (${o.total} vídeos)."
+                        o.jaEstava -> "\"$nome\" já estava em ordem pelo nome (${o.total} vídeos)."
                         parar -> "Parado no meio: ${o.refeitos} de ${o.total} vídeos já reposicionados. Rode de novo para terminar."
                         o.conferiu -> "Pronto: \"$nome\" está em ordem (${o.total} vídeos). Se o app do VK ainda mostrar a ordem antiga, puxe a lista para atualizar."
                         else -> "Os ${o.refeitos} vídeos foram reposicionados, mas na conferência o VK ainda devolveu outra ordem. " +
@@ -257,6 +257,9 @@ object PainelNuvem {
     }
 
     /** Listas de vídeos da conta do VK: (id, nome). */
+    /** Quantos vídeos cada lista tem (da última leitura), para mostrar na escolha. */
+    private val qtdListas = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     private fun lerListas(a: Activity, aoLer: (List<Pair<String, String>>) -> Unit) {
         Ui.aviso(a, "Lendo suas listas do VK…")
         Thread {
@@ -265,10 +268,13 @@ object PainelNuvem {
                 val todas = ArrayList<Pair<String, String>>()
                 var off = 0
                 while (off < 1000) {
-                    val resp = Vk.chamar(a, "video.getAlbums", mapOf("owner_id" to dono, "count" to "100", "offset" to "$off", "need_system" to "0"))
+                    val resp = Vk.chamar(a, "video.getAlbums", mapOf("owner_id" to dono, "count" to "100", "offset" to "$off", "need_system" to "0", "extended" to "1"))
                         .optJSONObject("response") ?: break
                     val its = resp.optJSONArray("items") ?: break
-                    for (i in 0 until its.length()) its.optJSONObject(i)?.let { x -> todas += x.optLong("id").toString() to x.optString("title") }
+                    for (i in 0 until its.length()) its.optJSONObject(i)?.let { x ->
+                        todas += x.optLong("id").toString() to x.optString("title")
+                        if (x.has("count")) qtdListas[x.optLong("id").toString()] = x.optInt("count")
+                    }
                     off += its.length()
                     if (its.length() == 0 || off >= resp.optInt("count")) break
                 }

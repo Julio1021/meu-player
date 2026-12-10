@@ -155,7 +155,70 @@ object PainelNuvem {
                 interruptor(a, VkEnvio.soWifi(a), true) { VkEnvio.definir(a, soWifi = it) })
             linha(a, c, "Liberar espaço depois de enviar", "Apaga do celular; a aula toca direto do VK",
                 interruptor(a, VkEnvio.apagar(a), true) { VkEnvio.definir(a, apagar = it) })
+            linha(a, c, "Ordenar uma lista pelo nome", "Põe os vídeos de uma lista sua em ordem (Aula 01, Aula 02…)") {
+                f.dismiss(); ordenarLista(a)
+            }
         }
+    }
+
+    /** Escolhe uma lista do VK e põe os vídeos dela em ordem pelo nome. */
+    private fun ordenarLista(a: Activity) {
+        lerListas(a) { todas ->
+            MaterialAlertDialogBuilder(a)
+                .setTitle("Qual lista ordenar?")
+                .setItems(todas.map { it.second }.toTypedArray()) { _, i ->
+                    val (id, nome) = todas[i]
+                    MaterialAlertDialogBuilder(a)
+                        .setTitle("Ordenar \"$nome\"")
+                        .setMessage("Os vídeos ficam em ordem pelo nome — os números contam pelo valor (Aula 2 antes de Aula 10). " +
+                            "Nada é apagado nem reenviado; só muda a ordem na lista.")
+                        .setPositiveButton("Crescente (01 → 99)") { _, _ -> executarOrdenacao(a, id, nome, true) }
+                        .setNeutralButton("Decrescente") { _, _ -> executarOrdenacao(a, id, nome, false) }
+                        .setNegativeButton("Cancelar", null)
+                        .show()
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
+    }
+
+    private fun executarOrdenacao(a: Activity, lista: String, nome: String, crescente: Boolean) {
+        var parar = false
+        val texto = Ui.texto(a, "Lendo a lista…", 14f, R.color.mp_texto2).apply { setPadding(dp(a, 24), dp(a, 8), dp(a, 24), 0) }
+        val barra = com.google.android.material.progressindicator.LinearProgressIndicator(a).apply { isIndeterminate = true }
+        val caixa = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(texto)
+            addView(barra, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(a, 24), dp(a, 14), dp(a, 24), 0) })
+        }
+        val d = MaterialAlertDialogBuilder(a)
+            .setTitle("Ordenando \"$nome\"")
+            .setView(caixa)
+            .setCancelable(false)
+            .setNegativeButton("Parar") { _, _ -> parar = true }
+            .show()
+        Thread {
+            val r = runCatching {
+                VkEnvio.ordenarLista(a, lista, crescente, { feito, total ->
+                    a.runOnUiThread {
+                        barra.isIndeterminate = false; barra.max = total; barra.setProgressCompat(feito, true)
+                        texto.text = "Conferindo $feito de $total vídeos…"
+                    }
+                }, { parar })
+            }
+            a.runOnUiThread {
+                if (a.isDestroyed) return@runOnUiThread
+                runCatching { d.dismiss() }
+                r.onSuccess { n ->
+                    Vk.esquecerListas(a)
+                    Ui.aviso(a, when {
+                        parar -> "Parado: $n vídeos já foram movidos"
+                        n == 0 -> "A lista já estava em ordem"
+                        else -> "Pronto: \"$nome\" em ordem ($n vídeos movidos)"
+                    })
+                }.onFailure { Ui.aviso(a, "Não consegui ordenar: ${it.message}") }
+            }
+        }.start()
     }
 
     private fun textoDestino(a: Activity) = when (VkEnvio.destino(a)) {
@@ -179,6 +242,19 @@ object PainelNuvem {
 
     /** Lê as listas da conta e deixa escolher uma (as novas aulas vão sempre para ela). */
     private fun escolherLista(a: Activity, pronto: () -> Unit) {
+        lerListas(a) { todas ->
+            MaterialAlertDialogBuilder(a)
+                .setTitle("Escolha a lista")
+                .setItems(todas.map { it.second }.toTypedArray()) { _, i ->
+                    VkEnvio.definirDestino(a, VkEnvio.FIXA, todas[i]); pronto()
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
+    }
+
+    /** Listas de vídeos da conta do VK: (id, nome). */
+    private fun lerListas(a: Activity, aoLer: (List<Pair<String, String>>) -> Unit) {
         Ui.aviso(a, "Lendo suas listas do VK…")
         Thread {
             val r = runCatching {
@@ -199,13 +275,7 @@ object PainelNuvem {
                 if (a.isDestroyed) return@runOnUiThread
                 r.onSuccess { todas ->
                     if (todas.isEmpty()) { Ui.aviso(a, "Nenhuma lista encontrada"); return@onSuccess }
-                    MaterialAlertDialogBuilder(a)
-                        .setTitle("Escolha a lista")
-                        .setItems(todas.map { it.second }.toTypedArray()) { _, i ->
-                            VkEnvio.definirDestino(a, VkEnvio.FIXA, todas[i]); pronto()
-                        }
-                        .setNegativeButton("Cancelar", null)
-                        .show()
+                    aoLer(todas)
                 }.onFailure { Ui.aviso(a, "Não consegui ler as listas: ${it.message}") }
             }
         }.start()

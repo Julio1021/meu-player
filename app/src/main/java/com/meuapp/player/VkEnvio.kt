@@ -226,6 +226,53 @@ object VkEnvio {
     fun linkParaTocar(ctx: Context, chave: String): String =
         Vk.resolver(ctx, "https://vkvideo.ru/mp/$chave/max.mp4")
 
+    // ---------------------------------------------------------------- ordenar uma lista
+
+    /**
+     * Põe os vídeos de uma lista do VK em ordem pelo nome (ordem natural: "Aula 2" antes de
+     * "Aula 10"). Lê a lista, calcula a ordem e move só os vídeos fora do lugar
+     * (video.reorderVideos), devagar para o VK não recusar. Devolve quantos moveu.
+     */
+    fun ordenarLista(ctx: Context, lista: String, crescente: Boolean, progresso: (Int, Int) -> Unit, parar: () -> Boolean): Int {
+        val dono = Vk.usuario(ctx) ?: throw java.io.IOException("Entre no VK Vídeo pela aba Site.")
+        // vídeos na ordem atual da lista
+        val atual = ArrayList<Triple<Long, Long, String>>()   // (dono, id, título)
+        var off = 0
+        while (off < 5000) {
+            val r = Vk.chamar(ctx, "video.get", mapOf("owner_id" to dono, "album_id" to lista, "count" to "200", "offset" to "$off"))
+                .optJSONObject("response") ?: break
+            val its = r.optJSONArray("items") ?: break
+            for (i in 0 until its.length()) its.optJSONObject(i)?.let { v ->
+                atual += Triple(v.optLong("owner_id"), v.optLong("id"), v.optString("title").trim())
+            }
+            off += its.length()
+            if (its.length() == 0 || off >= r.optInt("count")) break
+        }
+        if (atual.size < 2) return 0
+        val desejada = atual.sortedWith(compareBy(PcloudCurso.ordemNatural) { it.third }).let { if (crescente) it else it.reversed() }
+        if (desejada == atual) return 0
+        val ordem = ArrayList(atual)
+        var movidos = 0
+        fun mover(v: Triple<Long, Long, String>, depoisDe: Triple<Long, Long, String>?, antesDe: Triple<Long, Long, String>?) {
+            val p = mutableMapOf("target_id" to dono, "album_id" to lista, "owner_id" to "${v.first}", "video_id" to "${v.second}")
+            if (depoisDe != null) { p["after_owner_id"] = "${depoisDe.first}"; p["after_video_id"] = "${depoisDe.second}" }
+            if (antesDe != null) { p["before_owner_id"] = "${antesDe.first}"; p["before_video_id"] = "${antesDe.second}" }
+            Vk.chamar(ctx, "video.reorderVideos", p)
+            movidos++
+            Thread.sleep(350)   // o VK limita os pedidos por segundo
+        }
+        for (i in desejada.indices) {
+            if (parar()) break
+            val v = desejada[i]
+            progresso(i + 1, desejada.size)
+            if (ordem.indexOf(v) == i) continue
+            if (i == 0) mover(v, null, ordem[0]) else mover(v, desejada[i - 1], null)
+            ordem.remove(v); ordem.add(i, v)
+        }
+        Registro.info(ctx, "VK", "lista $lista ordenada pelo nome: ${atual.size} vídeos, $movidos movidos")
+        return movidos
+    }
+
     /** Aulas esperando Wi-Fi (ou cujo envio foi interrompido): manda agora, se a rede permitir. */
     fun retomarPendentes(ctx: Context) {
         if (!conectado(ctx) || !redeOk(ctx)) return

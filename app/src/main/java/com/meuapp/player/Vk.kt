@@ -208,6 +208,13 @@ object Vk {
     }
 
     /** Esquece o link guardado deste vídeo (endereço do app ou id "vk-dono_id"): o próximo uso pede um novo. */
+    /** Esquece as listas guardadas dos cursos do VK (ex.: a ordem de uma lista mudou no VK). */
+    fun esquecerListas(ctx: Context) {
+        File(ctx.filesDir, "cursos").listFiles()?.filter { it.name.startsWith("vk-") }?.forEach { d ->
+            d.listFiles()?.filter { it.name.startsWith("lista_") }?.forEach { it.delete() }
+        }
+    }
+
     fun esquecer(u: String?) {
         val chave = when {
             u == null -> return

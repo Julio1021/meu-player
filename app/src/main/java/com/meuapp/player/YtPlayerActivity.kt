@@ -244,6 +244,10 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
             }
         })
 
+        // alça do menu (depois do "voltar" do player: com o menu aberto, voltar só fecha o menu)
+        barra = BarraNavegacao(this, moldura, R.id.nav_youtube, soAlca = true, principal = false,
+            limiteTopo = { areaVideo.bottom + dp(12) })
+
         m.tela = this
         montada = true
         atualizar()
@@ -538,6 +542,14 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
 
     private fun paisagem() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    private var barra: BarraNavegacao? = null
+
+    /** A alça do menu só com a tela em pé (some deitado, em tela cheia e na janela flutuante). */
+    private fun atualizarAlca() {
+        barra?.bloqueada = paisagem() || vistaCheia != null || isInPictureInPictureMode
+        raiz.post { barra?.reposicionar() }
+    }
+
     private fun alturaVideo() = resources.displayMetrics.widthPixels * 9 / 16
 
     private fun entrarTelaCheia(v: View, cb: WebChromeClient.CustomViewCallback) {
@@ -546,6 +558,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         telaCheia.addView(v, FrameLayout.LayoutParams(-1, -1))
         telaCheia.visibility = View.VISIBLE
         esconderBarras(true)
+        atualizarAlca()
         requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
 
@@ -573,6 +586,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         areaVideo.layoutParams = LinearLayout.LayoutParams(-1, if (deitado) 0 else alturaVideo(), if (deitado) 1f else 0f)
         espacoTopo.visibility = if (deitado) View.GONE else View.VISIBLE
         if (vistaCheia == null) esconderBarras(deitado)
+        atualizarAlca()
         raiz.requestLayout()
         ViewCompat.requestApplyInsets(raiz)
     }
@@ -580,6 +594,11 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (montada) aplicarOrientacao()
+    }
+
+    override fun onPictureInPictureModeChanged(pip: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(pip, newConfig)
+        if (montada) atualizarAlca()
     }
 
     // ---------- ciclo de vida
@@ -597,6 +616,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         // o vídeo foi fechado enquanto esta tela estava por trás (ex.: X da notificação)
         if (!m.ativo()) { finish(); return }
         m.tela = this
+        barra?.aoVoltar(); atualizarAlca()
         // a página pode ter ido, escondida, para outra tela: traz de volta para cá
         if (m.web?.parent !== areaVideo) {
             val w = m.webPara(this)

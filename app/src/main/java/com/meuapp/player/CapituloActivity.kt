@@ -54,11 +54,17 @@ class CapituloActivity : AppCompatActivity() {
         Ui.margensDoSistema(rolagem, topo = true, baixo = true)
         raiz.addView(rolagem, FrameLayout.LayoutParams(-1, -1))
         setContentView(raiz)
+        // menu: só a alça (a seção atual, Playlists, leva de volta à lista de capítulos)
+        barra = BarraNavegacao(this, raiz, R.id.nav_playlists, soAlca = true, principal = false)
+        rolagem.setOnScrollChangeListener { _, _, y, _, oy -> barra.rolou(y - oy) }
         carregar(atualizar = false)
     }
 
+    private lateinit var barra: BarraNavegacao
+
     override fun onResume() {
         super.onResume()
+        if (::barra.isInitialized) barra.aoVoltar()
         if (secoes != null) montar() // atualiza concluídas, posições e downloads
     }
 

@@ -25,6 +25,29 @@ class OfflinePlayerActivity : AppCompatActivity() {
 
     private var player: ExoPlayer? = null
     private var id: String? = null
+    private var barra: BarraNavegacao? = null
+
+    /** A alça do menu só com a tela em pé (deitado e na janela flutuante o vídeo fica livre). */
+    private fun atualizarAlca() {
+        barra?.bloqueada = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ||
+            isInPictureInPictureMode
+        window.decorView.post { barra?.reposicionar() }
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        atualizarAlca()
+    }
+
+    override fun onPictureInPictureModeChanged(pip: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(pip, newConfig)
+        atualizarAlca()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        barra?.aoVoltar(); atualizarAlca()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,7 +99,13 @@ class OfflinePlayerActivity : AppCompatActivity() {
         barraVermelha(view)
         // repetir o vídeo
         view.setRepeatToggleModes(androidx.media3.common.util.RepeatModeUtil.REPEAT_TOGGLE_MODE_ONE)
-        setContentView(view)
+        // moldura: o vídeo e a alça do menu (só em pé, abaixo do vídeo)
+        val moldura = android.widget.FrameLayout(this)
+        moldura.addView(view, android.widget.FrameLayout.LayoutParams(-1, -1))
+        setContentView(moldura)
+        barra = BarraNavegacao(this, moldura, R.id.nav_downloads, soAlca = true, principal = false,
+            limiteTopo = { (moldura.height + moldura.width * 9 / 16) / 2 + Ui.dp(this, 12f) })
+        atualizarAlca()
 
         p.playbackParameters = PlaybackParameters(prefs.getFloat("velocidade", 1f))
         if (uri != null) {

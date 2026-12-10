@@ -170,6 +170,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private var tiques = 0
     private lateinit var chipTimer: TextView
     private lateinit var chipVelocidade: TextView
+    private var barra: BarraNavegacao? = null
     private lateinit var botaoTravar: ImageButton
     private val relogio = object : Runnable {
         override fun run() { atualizarTimer(); vista.postDelayed(this, 1000) }
@@ -229,6 +230,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        barra?.aoVoltar()
         runCatching { if (sensor.canDetectOrientation()) sensor.enable() }
         // parou fora da tela esperando a resposta do "só tem o original" (pCloud)
         if (controle?.playerError != null) perguntarOriginalPcloud()
@@ -419,12 +421,18 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             insetTopo = b.top; insetBase = b.bottom
             aplicarLayout(); ins
         }
-        setContentView(raiz)
-        aplicarLayout()
+        // moldura: o conteúdo e, por cima, a alça do menu (só com a tela em pé, abaixo do vídeo)
+        val moldura = FrameLayout(this)
+        moldura.addView(raiz, FrameLayout.LayoutParams(-1, -1))
+        setContentView(moldura)
         // voltar em tela cheia: sai da tela cheia; em retrato: fecha
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = voltar()
         })
+        // depois do "voltar" do player: com o menu aberto, voltar só fecha o menu
+        barra = BarraNavegacao(this, moldura, R.id.nav_playlists, soAlca = true, principal = false,
+            limiteTopo = { areaVideo.bottom + dp(12) })
+        aplicarLayout()
     }
 
     private fun fundoToque(redondo: Boolean) = TypedValue().let { tv ->
@@ -471,7 +479,10 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         vista.useController = !emPip && !travado
         vista.setFullscreenButtonState(paisagem)
         if (emPip) erroPainel.visibility = View.GONE
+        // alça do menu: só com a tela em pé (some na tela cheia, na janela flutuante e travada)
+        barra?.bloqueada = cheia || travado
         raiz.requestLayout()
+        raiz.post { barra?.reposicionar() }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -1107,6 +1118,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private fun travar() {
         if (!paisagem || emPip) return
         travado = true
+        barra?.bloqueada = true
         vista.hideController()
         vista.useController = false
         topo.visibility = View.GONE

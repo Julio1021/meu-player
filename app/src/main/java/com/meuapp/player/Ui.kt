@@ -188,9 +188,16 @@ object Ui {
 object MenuLateral {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE)
 
-    /** true: a alça lateral substitui a barra de baixo em todas as telas (não só no Site). */
-    fun emTodas(ctx: Context) = prefs(ctx).getBoolean("menu_lateral_todas", false)
-    fun definirEmTodas(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("menu_lateral_todas", v).apply()
+    /**
+     * A alça fica em todas as telas; a barra de baixo (que some ao rolar) é opcional nas abas
+     * principais. Quem tinha ligado "menu lateral em todas as telas" continua sem a barra.
+     */
+    fun barraDeBaixo(ctx: Context) = prefs(ctx).getBoolean("barra_baixo", !prefs(ctx).getBoolean("menu_lateral_todas", false))
+    fun definirBarra(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("barra_baixo", v).apply()
+
+    /** Dica "puxe ou toque na alça" já mostrada? */
+    fun dicaVista(ctx: Context) = prefs(ctx).getBoolean("dica_alca", false)
+    fun marcarDica(ctx: Context) = prefs(ctx).edit().putBoolean("dica_alca", true).apply()
 
     /** Altura da alça na tela (0 = topo, 1 = rodapé), escolhida arrastando. */
     fun posicao(ctx: Context) = prefs(ctx).getFloat("alca_y", 0.42f).coerceIn(0f, 1f)
@@ -198,16 +205,22 @@ object MenuLateral {
 }
 
 /**
- * Navegação entre as telas principais, em dois formatos:
- * - Barra flutuante embaixo: some ao rolar para baixo e volta ao rolar para cima.
- * - Menu lateral: uma alça fina na borda esquerda; um toque (ou puxar para a
- *   direita) abre o menu na vertical. É sempre assim no Site ([fixa] = false) e,
- *   se a chave "Em todas as telas" estiver ligada, no app inteiro.
+ * Navegação entre as telas:
+ * - Alça na borda esquerda, em todas as telas: um toque (ou puxar para a direita) abre o
+ *   menu na vertical; arrastar para cima/baixo muda a altura (vale para todas as telas).
+ * - Barra flutuante embaixo, nas abas principais (opcional): some ao rolar para baixo e
+ *   volta ao rolar para cima. No Site ([fixa] = false) e nas telas internas ([soAlca]:
+ *   capítulo, players) fica só a alça.
+ * [principal]: false nas telas internas — tocar a seção atual no menu volta para a aba dela.
+ * [limiteTopo]: altura mínima da alça (ex.: abaixo do vídeo nos players).
  */
 class BarraNavegacao(
     private val act: Activity, private val raiz: FrameLayout, private val atual: Int,
     private val considerarBarrasDoSistema: Boolean = true,
-    private val fixa: Boolean = true
+    private val fixa: Boolean = true,
+    private val soAlca: Boolean = false,
+    private val principal: Boolean = true,
+    private val limiteTopo: (() -> Int)? = null
 ) {
 
     val view: BottomNavigationView = BottomNavigationView(act)
@@ -224,13 +237,17 @@ class BarraNavegacao(
         set(v) {
             field = v
             if (v) { ocultar(true); fecharPainel(false) } else if (fixa && !lateral) mostrar()
+            esconderDica()
             atualizarAlca()
         }
 
     private val esconder = Runnable { ocultar() }
 
-    /** Menu lateral em uso nesta tela? */
+    /** Sem a barra de baixo nesta tela (só a alça)? */
     private var lateral = false
+
+    /** Teclado aberto: a alça sai do caminho. */
+    private var teclado = false
 
     private fun dp(v: Float) = Ui.dp(act, v)
 
@@ -272,6 +289,7 @@ class BarraNavegacao(
         val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(66f), Gravity.BOTTOM)
             .apply { setMargins(m, 0, m, m) }
         raiz.addView(view, lp)
+        if (soAlca) view.visibility = View.GONE
 
         // a barra fica acima da barra de gestos do sistema
         ViewCompat.setOnApplyWindowInsetsListener(view) { v, ins ->
@@ -321,9 +339,9 @@ class BarraNavegacao(
         }
     }
 
-    /** Barra de baixo ou alça lateral, conforme a tela e a chave "Em todas as telas". */
+    /** A alça fica sempre; a barra de baixo só nas abas principais e com a chave ligada. */
     private fun aplicarModo() {
-        val novo = !fixa || MenuLateral.emTodas(act)
+        val novo = !fixa || soAlca || !MenuLateral.barraDeBaixo(act)
         val mudou = novo != lateral
         lateral = novo
         if (lateral) {
@@ -356,7 +374,8 @@ class BarraNavegacao(
 
     /** A tela rolou [dy] (positivo = para baixo). No menu lateral, a alça só fica mais discreta enquanto rola. */
     fun rolou(dy: Int) {
-        if (lateral) { if (dy != 0) esmaecerAlca(); return }
+        if (dy != 0) esmaecerAlca()
+        if (lateral) return
         if (dy < -6) mostrar() else if (dy > 12) ocultar()
     }
 
@@ -409,6 +428,12 @@ class BarraNavegacao(
             }
         })
         raiz.addView(alca, FrameLayout.LayoutParams(dp(26f), alturaToque, Gravity.START or Gravity.TOP))
+        // teclado aberto (ex.: digitando no Site): a alça sai do caminho
+        ViewCompat.setOnApplyWindowInsetsListener(alca) { _, ins ->
+            val t = ins.isVisible(WindowInsetsCompat.Type.ime())
+            if (t != teclado) { teclado = t; atualizarAlca() }
+            ins
+        }
         alca.elevation = dp(6f).toFloat()      // acima da página e dos botões flutuantes
         alca.visibility = View.GONE
 
@@ -425,6 +450,7 @@ class BarraNavegacao(
         alca.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    esconderDica()
                     x0 = e.rawX; y0 = e.rawY; modo = 0
                     topo0 = (v.layoutParams as FrameLayout.LayoutParams).topMargin
                     handler.removeCallbacks(reacender); traco.animate().cancel(); traco.alpha = 1f
@@ -494,8 +520,9 @@ class BarraNavegacao(
 
     private fun limitesAlca(): Pair<Int, Int> {
         val alto = raiz.height
-        val min = margemTopo + dp(56f)
-        val max = alto - margemBaixo - alturaToque - dp(72f)
+        val min = maxOf(margemTopo + dp(56f), limiteTopo?.invoke() ?: 0)
+        // com a barra de baixo, a alça não desce até ela
+        val max = alto - margemBaixo - alturaToque - dp(if (lateral) 24f else 84f)
         return min to Math.max(min, max)
     }
 
@@ -519,9 +546,42 @@ class BarraNavegacao(
     }
 
     private fun atualizarAlca() {
-        val mostrar = lateral && !bloqueada
+        val mostrar = !bloqueada && !teclado
         alca.visibility = if (mostrar) View.VISIBLE else View.GONE
-        if (mostrar) { posicionarAlca(); if (!aberto) traco.alpha = 1f }
+        if (mostrar) { posicionarAlca(); if (!aberto) traco.alpha = 1f; alca.post { mostrarDica() } }
+        else esconderDica()
+    }
+
+    /** Reposiciona a alça (ex.: o vídeo do player mudou de tamanho). */
+    fun reposicionar() { if (alca.visibility == View.VISIBLE) posicionarAlca() }
+
+    // ---- dica de primeira vez: "Puxe ou toque na alça para abrir o menu"
+    private var dica: android.widget.TextView? = null
+
+    private fun mostrarDica() {
+        if (dica != null || MenuLateral.dicaVista(act) || alca.visibility != View.VISIBLE || alca.height == 0) return
+        MenuLateral.marcarDica(act)
+        val d = Ui.texto(act, "Puxe ou toque na alça para abrir o menu", 13f, R.color.mp_sobre_destaque, true).apply {
+            background = Ui.fundo(Ui.cor(act, R.color.mp_destaque), dp(14f).toFloat())
+            setPadding(dp(12f), dp(8f), dp(14f), dp(8f))
+            elevation = dp(10f).toFloat(); alpha = 0f; translationX = -dp(12f).toFloat()
+            setOnClickListener { esconderDica() }
+        }
+        val lp = FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.TOP).apply {
+            marginStart = dp(30f)
+            topMargin = (alca.layoutParams as FrameLayout.LayoutParams).topMargin + alturaToque / 2 - dp(18f)
+        }
+        raiz.addView(d, lp)
+        dica = d
+        d.animate().alpha(1f).translationX(0f).setDuration(260).start()
+        traco.animate().scaleX(1.5f).setDuration(300).withEndAction { traco.animate().scaleX(1f).setDuration(300).start() }.start()
+        handler.postDelayed({ esconderDica() }, 5000)
+    }
+
+    private fun esconderDica() {
+        val d = dica ?: return
+        dica = null
+        d.animate().alpha(0f).setDuration(200).withEndAction { raiz.removeView(d) }.start()
     }
 
     /** Enquanto a página rola, a alça quase some; volta sozinha logo depois. */
@@ -576,7 +636,8 @@ class BarraNavegacao(
             }
             painel.addView(item(icone, mi.title.toString(), ativo, aoTocar = {
                 fecharPainel(true)
-                if (!ativo) ir(act, id) else if (id == R.id.nav_aulas) tocarSiteDeNovo()
+                // tela interna (capítulo, player): a seção atual leva de volta para a aba dela
+                if (!ativo || !principal) ir(act, id)
             }, aoSegurar = if (id == R.id.nav_aulas) ({ fecharPainel(true); segurarSite() }) else null),
                 android.widget.LinearLayout.LayoutParams(-1, -2))
         }
@@ -586,22 +647,24 @@ class BarraNavegacao(
                 android.widget.LinearLayout.LayoutParams(dp(40f), Math.max(1, dp(1f))).apply { topMargin = dp(4f); bottomMargin = dp(4f) })
             painel.addView(item(R.drawable.ms_baixar, "Baixar", false, aoTocar = { fecharPainel(true); act.acaoBaixar() }),
                 android.widget.LinearLayout.LayoutParams(-1, -2))
+            // endereço, favoritos e recentes do Site (antes abriam ao tocar em "Site" de novo)
+            painel.addView(item(R.drawable.ms_buscar, "Endereço", false, aoTocar = { fecharPainel(true); tocarSiteDeNovo() }),
+                android.widget.LinearLayout.LayoutParams(-1, -2))
         }
-        // chave: menu lateral em todas as telas
+        // chave: barra de baixo nas abas principais (a alça fica sempre)
         painel.addView(View(act).apply { setBackgroundColor(Ui.cor(act, R.color.mp_linha)) },
             android.widget.LinearLayout.LayoutParams(dp(40f), Math.max(1, dp(1f))).apply { topMargin = dp(6f); bottomMargin = dp(6f) })
         val chave = com.google.android.material.materialswitch.MaterialSwitch(act).apply {
-            isChecked = MenuLateral.emTodas(act)
+            isChecked = MenuLateral.barraDeBaixo(act)
             scaleX = 0.82f; scaleY = 0.82f
-            contentDescription = "Menu lateral em todas as telas"
+            contentDescription = "Barra embaixo nas abas principais"
             setOnCheckedChangeListener { _, v ->
-                MenuLateral.definirEmTodas(act, v)
-                Ui.aviso(act, if (v) "Menu lateral em todas as telas" else "Menu lateral só no Site")
-                // fora do Site, desligar volta a barra de baixo na hora
-                if (!v && fixa) handler.postDelayed({ fecharPainel(true); aplicarModo() }, 250)
+                MenuLateral.definirBarra(act, v)
+                Ui.aviso(act, if (v) "Barra embaixo ligada (a alça continua)" else "Só a alça, sem a barra embaixo")
+                if (fixa && !soAlca) handler.postDelayed({ fecharPainel(true); aplicarModo() }, 250)
             }
         }
-        painel.addView(Ui.texto(act, "Em todas\nas telas", 10.5f, R.color.mp_texto2).apply {
+        painel.addView(Ui.texto(act, "Barra\nembaixo", 10.5f, R.color.mp_texto2).apply {
             gravity = Gravity.CENTER
             setLineSpacing(0f, 0.95f)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -611,7 +674,8 @@ class BarraNavegacao(
     }
 
     private fun abrirPainel() {
-        if (aberto || bloqueada || !lateral) return
+        if (aberto || bloqueada) return
+        esconderDica()
         aberto = true
         voltarFecha.isEnabled = true
         handler.removeCallbacks(reacender)
@@ -641,7 +705,7 @@ class BarraNavegacao(
             painel.animate().translationX(-dp(100f).toFloat()).setDuration(180).start()
             camada.animate().alpha(0f).setDuration(180).withEndAction(fim).start()
         } else { camada.alpha = 0f; fim.run() }
-        if (lateral && !bloqueada) traco.animate().alpha(1f).setDuration(220).start()
+        if (!bloqueada) traco.animate().alpha(1f).setDuration(220).start()
     }
 
     companion object {

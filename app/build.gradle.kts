@@ -11,8 +11,8 @@ android {
         applicationId = "com.meuapp.player"
         minSdk = 24
         targetSdk = 35
-        versionCode = 141
-        versionName = "10.44"
+        versionCode = 142
+        versionName = "10.45"
     }
 
     // Chave fixa: sem ela, cada compilação no GitHub gera uma assinatura nova

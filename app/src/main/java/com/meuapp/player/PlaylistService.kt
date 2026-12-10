@@ -476,12 +476,28 @@ class PlaylistService : MediaSessionService() {
                         u.contains("cdn.estrategiaconcursos.com.br") -> CursoApi.urlFresca(this, u)
                         Vk.ehPseudo(u) -> Vk.resolver(this, u)
                         Gran.ehPseudo(u) -> Gran.resolver(this, u)
-                        PcloudCurso.ehPseudo(u) -> PcloudCurso.resolver(this, u)
+                        PcloudCurso.ehPseudo(u) -> try { PcloudCurso.resolver(this, u) } catch (e: PcloudCurso.TrocarParaPartes) {
+                            // o próximo vídeo do pCloud não tem versão pronta: já deixa ele "em partes"
+                            // (assim a troca de vídeo não passa por um erro)
+                            handler.post { trocarItemPcloudFuturo(u) }
+                        }
                         else -> Unit
                     }
                 }
             }
         }
+    }
+
+    /** Troca um vídeo da fila (não o atual) do pCloud para a conversão em partes. */
+    private fun trocarItemPcloudFuturo(u: String) {
+        val p = sessao?.player ?: return
+        val i = (0 until p.mediaItemCount).firstOrNull { p.getMediaItemAt(it).localConfiguration?.uri?.toString() == u } ?: return
+        if (i == p.currentMediaItemIndex) return
+        val item = p.getMediaItemAt(i)
+        val novo = PcloudCurso.partesUrl(u)
+        PlaylistAtual.economica[item.mediaId]?.let { PlaylistAtual.economica[item.mediaId] = PcloudCurso.partesUrl(it) }
+        PlaylistAtual.minima[item.mediaId]?.let { PlaylistAtual.minima[item.mediaId] = PcloudCurso.partesUrl(it) }
+        p.replaceMediaItem(i, item.buildUpon().setUri(novo).setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8).build())
     }
 
     /** Troca o endereço do vídeo atual do pCloud (arquivo ⇄ em partes), sem perder o ponto. */

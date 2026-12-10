@@ -355,11 +355,11 @@ class AjustesActivity : AppCompatActivity() {
             }) { escolherIcone() }
 
         divisor(aparencia)
-        linha(aparencia, R.drawable.ms_playlist, "Menu lateral em todas as telas",
-            if (MenuLateral.emTodas(this)) "A alça na borda esquerda abre o menu em todas as telas"
-            else "Desligado: a alça lateral aparece só no Site; nas outras telas, o menu fica embaixo",
-            interruptor(MenuLateral.emTodas(this), true) { v ->
-                MenuLateral.definirEmTodas(this, v)
+        linha(aparencia, R.drawable.ms_playlist, "Mostrar a barra de baixo",
+            if (MenuLateral.barraDeBaixo(this)) "Nas abas principais (some ao rolar). A alça na borda esquerda fica em todas as telas"
+            else "Desligada: só a alça na borda esquerda, em todas as telas",
+            interruptor(MenuLateral.barraDeBaixo(this), true) { v ->
+                MenuLateral.definirBarra(this, v)
                 barra.aoVoltar()          // aplica nesta tela na hora
                 corpo.post { montar() }
             })

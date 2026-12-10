@@ -209,6 +209,40 @@ object Vk {
 
     /** Esquece o link guardado deste vídeo (endereço do app ou id "vk-dono_id"): o próximo uso pede um novo. */
     /** Esquece as listas guardadas dos cursos do VK (ex.: a ordem de uma lista mudou no VK). */
+    /**
+     * Renomeia um vídeo no VK (só os vídeos da própria conta) e já troca o nome nas listas
+     * guardadas no aparelho, para a playlist mostrar o nome novo sem baixar tudo de novo.
+     * [mediaId] = "vk-{dono}_{id}".
+     */
+    fun renomear(ctx: Context, mediaId: String, nome: String) {
+        appCtx = ctx.applicationContext
+        val chave = mediaId.removePrefix("vk-")
+        val dono = chave.substringBeforeLast('_')
+        val id = chave.substringAfterLast('_')
+        if (dono.isBlank() || id.isBlank()) throw IOException("Este vídeo não é do VK.")
+        try {
+            chamar(ctx, "video.edit", mapOf("owner_id" to dono, "video_id" to id, "name" to nome))
+        } catch (e: SemLogin) { throw e } catch (e: IOException) {
+            val m = e.message.orEmpty()
+            // 15/27/203: sem permissão — em geral vídeo de outra conta, só adicionado à lista
+            if (Regex("VK: (15|27|203|204) ").containsMatchIn(m) || Vk.usuario(ctx)?.let { it != dono } == true)
+                throw IOException("Só dá para renomear vídeos enviados pela sua conta. Este é de outro canal.")
+            throw e
+        }
+        File(ctx.filesDir, "cursos").listFiles()?.filter { it.name.startsWith("vk-") }?.forEach { d ->
+            d.listFiles()?.filter { it.name.startsWith("lista_") && it.name.endsWith(".json") }?.forEach { f ->
+                val o = lerJson(f) ?: return@forEach
+                val vs = o.optJSONArray("v") ?: return@forEach
+                var mudou = false
+                for (i in 0 until vs.length()) vs.optJSONObject(i)?.let { v ->
+                    if (v.optString("k") == chave) { v.put("t", nome); mudou = true }
+                }
+                if (mudou) { val idade = f.lastModified(); gravar(f, o.toString()); f.setLastModified(idade) }
+            }
+        }
+        Registro.info(ctx, "VK", "vídeo $chave renomeado")
+    }
+
     fun esquecerListas(ctx: Context) {
         File(ctx.filesDir, "cursos").listFiles()?.filter { it.name.startsWith("vk-") }?.forEach { d ->
             d.listFiles()?.filter { it.name.startsWith("lista_") }?.forEach { it.delete() }

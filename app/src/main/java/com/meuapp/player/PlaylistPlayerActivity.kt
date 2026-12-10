@@ -902,6 +902,16 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         titulo.text = item.mediaMetadata.title ?: ""
         sub.text = listOfNotNull(secao.ifBlank { null }, if (n > 0) "${c.currentMediaItemIndex + 1} de $n" else null).joinToString("  ·  ")
         pTitulo.text = item.mediaMetadata.title ?: ""
+        if (Vk.eh(PlaylistAtual.slug) && pTitulo.compoundDrawablesRelative[2] == null) {
+            // VK: tocar no nome renomeia o vídeo (os envios vêm como "Aula 01", "Aula 02"…)
+            pTitulo.setCompoundDrawablesRelative(null, null, androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ms_editar)?.mutate()?.apply {
+                setBounds(0, 0, dp(18), dp(18)); setTint(cor(R.color.mp_texto2))
+            }, null)
+            pTitulo.compoundDrawablePadding = dp(8)
+            pTitulo.background = fundoToque(false)
+            pTitulo.contentDescription = "Renomear este vídeo"
+            pTitulo.setOnClickListener { controle?.let { renomearVideo(it.currentMediaItemIndex, null) } }
+        }
         pSub.text = listOfNotNull(PlaylistAtual.nomeCapitulo.ifBlank { null }, secao.ifBlank { null },
             if (n > 0) "${c.currentMediaItemIndex + 1} de $n" else null).joinToString("  ·  ")
         // logotipo do site do curso antes do nome do capítulo
@@ -1455,6 +1465,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 c.play()
                 aoTocar()
             }
+            if (Vk.eh(PlaylistAtual.slug)) linha.setOnLongClickListener {
+                renomearVideo(i, t.getChildAt(0) as? TextView); true
+            }
             if (atual) linhaAtual = linha
             caixa.addView(linha)
           }
@@ -1468,6 +1481,73 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         var y = 0; var atual: View? = v
         while (atual != null && atual !== lista) { y += atual.top; atual = atual.parent as? View }
         return y
+    }
+
+    /** VK: muda o nome do vídeo na conta e na playlist, sem parar o que está tocando. */
+    private fun renomearVideo(indice: Int, rotulo: TextView?) {
+        val c = controle ?: return
+        if (indice !in 0 until c.mediaItemCount) return
+        val item = c.getMediaItemAt(indice)
+        val atual = item.mediaMetadata.title?.toString().orEmpty()
+        val campo = com.google.android.material.textfield.TextInputEditText(this).apply {
+            setText(atual); setSelection(atual.length)
+            setSingleLine(); imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            filters = arrayOf(android.text.InputFilter.LengthFilter(128))
+        }
+        val moldura = com.google.android.material.textfield.TextInputLayout(this).apply {
+            hint = "Nome do vídeo"; setPadding(dp(20), dp(6), dp(20), 0)
+            endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_CLEAR_TEXT
+            addView(campo)
+        }
+        val d = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Renomear vídeo")
+            .setMessage("O nome muda também no VK.")
+            .setView(moldura)
+            .setPositiveButton("Salvar", null)
+            .setNegativeButton("Cancelar", null)
+            .create()
+        fun salvar() {
+            val novo = campo.text?.toString().orEmpty().replace(Regex("\\s+"), " ").trim()
+            if (novo.isEmpty()) { moldura.error = "Digite um nome"; return }
+            d.dismiss()
+            if (novo == atual) return
+            val id = item.mediaId
+            Thread {
+                val r = runCatching { Vk.renomear(this, id, novo) }
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    r.onSuccess {
+                        // troca só o nome do item (mesmo endereço: o player não recomeça)
+                        val cc = controle
+                        val pos = cc?.let { k -> (0 until k.mediaItemCount).firstOrNull { k.getMediaItemAt(it).mediaId == id } }
+                        if (cc != null && pos != null) {
+                            val velho = cc.getMediaItemAt(pos)
+                            cc.replaceMediaItem(pos, velho.buildUpon()
+                                .setMediaMetadata(velho.mediaMetadata.buildUpon().setTitle(novo).setDisplayTitle(novo).build()).build())
+                        }
+                        PlaylistAtual.itens[id]?.let { b ->
+                            PlaylistAtual.itens[id] = b.buildUpon().setMediaMetadata(b.mediaMetadata.buildUpon().setTitle(novo).setDisplayTitle(novo).build()).build()
+                        }
+                        rotulo?.text = novo
+                        listaMontadaPara = -1
+                        painel.post { atualizarTopo(); montarListaInline() }
+                        Ui.aviso(this, "Renomeado: $novo")
+                    }.onFailure { e ->
+                        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                            .setTitle("Não consegui renomear").setMessage(e.message ?: "Erro desconhecido")
+                            .setPositiveButton("Ok", null).show()
+                    }
+                }
+            }.start()
+        }
+        campo.setOnEditorActionListener { _, a, _ -> if (a == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { salvar(); true } else false }
+        d.setOnShowListener {
+            d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener { salvar() }
+            campo.requestFocus()
+            d.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        }
+        d.show()
     }
 
     private fun montarListaInline() {

@@ -228,49 +228,61 @@ object VkEnvio {
 
     // ---------------------------------------------------------------- ordenar uma lista
 
-    /**
-     * Põe os vídeos de uma lista do VK em ordem pelo nome (ordem natural: "Aula 2" antes de
-     * "Aula 10"). Lê a lista, calcula a ordem e move só os vídeos fora do lugar
-     * (video.reorderVideos), devagar para o VK não recusar. Devolve quantos moveu.
-     */
-    fun ordenarLista(ctx: Context, lista: String, crescente: Boolean, progresso: (Int, Int) -> Unit, parar: () -> Boolean): Int {
-        val dono = Vk.usuario(ctx) ?: throw java.io.IOException("Entre no VK Vídeo pela aba Site.")
-        // vídeos na ordem atual da lista
-        val atual = ArrayList<Triple<Long, Long, String>>()   // (dono, id, título)
+    /** Vídeos de uma lista, na ordem em que o VK devolve: (dono, id, título). */
+    private fun videosDaLista(ctx: Context, dono: String, lista: String): List<Triple<Long, Long, String>> {
+        val r0 = ArrayList<Triple<Long, Long, String>>()
         var off = 0
         while (off < 5000) {
             val r = Vk.chamar(ctx, "video.get", mapOf("owner_id" to dono, "album_id" to lista, "count" to "200", "offset" to "$off"))
                 .optJSONObject("response") ?: break
             val its = r.optJSONArray("items") ?: break
             for (i in 0 until its.length()) its.optJSONObject(i)?.let { v ->
-                atual += Triple(v.optLong("owner_id"), v.optLong("id"), v.optString("title").trim())
+                r0 += Triple(v.optLong("owner_id"), v.optLong("id"), v.optString("title").trim())
             }
             off += its.length()
             if (its.length() == 0 || off >= r.optInt("count")) break
         }
-        if (atual.size < 2) return 0
+        return r0
+    }
+
+    /** Resultado da ordenação: vídeos da lista, quantos refeitos e se a conferência final bateu. */
+    class Ordenacao(val total: Int, val refeitos: Int, val conferiu: Boolean, val jaEstava: Boolean)
+
+    /**
+     * Põe os vídeos de uma lista do VK em ordem pelo nome (ordem natural: "Aula 2" antes de
+     * "Aula 10"). O app do VK mostra a lista pela data em que cada vídeo entrou nela (o mais
+     * novo em cima), então o jeito que funciona em todo lugar é refazer a inclusão: tira e
+     * põe de novo cada vídeo, do último para o primeiro — assim o primeiro fica em cima.
+     * Nada é apagado: o vídeo continua na conta, só sai e volta para a lista. No fim, confere.
+     */
+    fun ordenarLista(ctx: Context, lista: String, crescente: Boolean, progresso: (Int, Int) -> Unit, parar: () -> Boolean): Ordenacao {
+        val dono = Vk.usuario(ctx) ?: throw java.io.IOException("Entre no VK Vídeo pela aba Site.")
+        val atual = videosDaLista(ctx, dono, lista)
         val desejada = atual.sortedWith(compareBy(PcloudCurso.ordemNatural) { it.third }).let { if (crescente) it else it.reversed() }
-        if (desejada == atual) return 0
-        val ordem = ArrayList(atual)
-        var movidos = 0
-        fun mover(v: Triple<Long, Long, String>, depoisDe: Triple<Long, Long, String>?, antesDe: Triple<Long, Long, String>?) {
-            val p = mutableMapOf("target_id" to dono, "album_id" to lista, "owner_id" to "${v.first}", "video_id" to "${v.second}")
-            if (depoisDe != null) { p["after_owner_id"] = "${depoisDe.first}"; p["after_video_id"] = "${depoisDe.second}" }
-            if (antesDe != null) { p["before_owner_id"] = "${antesDe.first}"; p["before_video_id"] = "${antesDe.second}" }
-            Vk.chamar(ctx, "video.reorderVideos", p)
-            movidos++
-            Thread.sleep(350)   // o VK limita os pedidos por segundo
-        }
-        for (i in desejada.indices) {
+        if (atual.size < 2 || desejada == atual) return Ordenacao(atual.size, 0, true, true)
+        // do último para o primeiro: cada um entra no topo, empurrando os anteriores para baixo
+        var feitos = 0
+        for ((n, v) in desejada.reversed().withIndex()) {
             if (parar()) break
-            val v = desejada[i]
-            progresso(i + 1, desejada.size)
-            if (ordem.indexOf(v) == i) continue
-            if (i == 0) mover(v, null, ordem[0]) else mover(v, desejada[i - 1], null)
-            ordem.remove(v); ordem.add(i, v)
+            progresso(n + 1, desejada.size)
+            val p = mapOf("target_id" to dono, "album_id" to lista, "owner_id" to "${v.first}", "video_id" to "${v.second}")
+            Vk.chamar(ctx, "video.removeFromAlbum", p)
+            Thread.sleep(340)
+            try {
+                Vk.chamar(ctx, "video.addToAlbum", p)
+            } catch (e: Exception) {
+                // não deixa o vídeo fora da lista: tenta de novo uma vez antes de desistir
+                Thread.sleep(1500)
+                Vk.chamar(ctx, "video.addToAlbum", p)
+            }
+            feitos++
+            Thread.sleep(340)   // o VK limita os pedidos por segundo
         }
-        Registro.info(ctx, "VK", "lista $lista ordenada pelo nome: ${atual.size} vídeos, $movidos movidos")
-        return movidos
+        val depois = runCatching { videosDaLista(ctx, dono, lista) }.getOrDefault(emptyList())
+        val conferiu = depois.map { it.second } == desejada.map { it.second }
+        Registro.info(ctx, "VK", "lista $lista ordenada pelo nome: ${atual.size} vídeos, $feitos refeitos · conferência: " +
+            if (conferiu) "em ordem" else "ordem diferente (primeiros: ${depois.take(3).joinToString { it.third.take(30) }})")
+        return Ordenacao(atual.size, feitos, conferiu, false)
     }
 
     /** Aulas esperando Wi-Fi (ou cujo envio foi interrompido): manda agora, se a rede permitir. */

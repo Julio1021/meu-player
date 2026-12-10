@@ -171,7 +171,7 @@ object PainelNuvem {
                     MaterialAlertDialogBuilder(a)
                         .setTitle("Ordenar \"$nome\"")
                         .setMessage("Os vídeos ficam em ordem pelo nome — os números contam pelo valor (Aula 2 antes de Aula 10). " +
-                            "Nada é apagado nem reenviado; só muda a ordem na lista.")
+                            "Nada é apagado nem reenviado: cada vídeo sai e volta para a lista na ordem certa (uns 2 por segundo).")
                         .setPositiveButton("Crescente (01 → 99)") { _, _ -> executarOrdenacao(a, id, nome, true) }
                         .setNeutralButton("Decrescente") { _, _ -> executarOrdenacao(a, id, nome, false) }
                         .setNegativeButton("Cancelar", null)
@@ -202,21 +202,24 @@ object PainelNuvem {
                 VkEnvio.ordenarLista(a, lista, crescente, { feito, total ->
                     a.runOnUiThread {
                         barra.isIndeterminate = false; barra.max = total; barra.setProgressCompat(feito, true)
-                        texto.text = "Conferindo $feito de $total vídeos…"
+                        texto.text = "Reposicionando $feito de $total vídeos…"
                     }
                 }, { parar })
             }
             a.runOnUiThread {
                 if (a.isDestroyed) return@runOnUiThread
                 runCatching { d.dismiss() }
-                r.onSuccess { n ->
+                r.onSuccess { o ->
                     Vk.esquecerListas(a)
-                    Ui.aviso(a, when {
-                        parar -> "Parado: $n vídeos já foram movidos"
-                        n == 0 -> "A lista já estava em ordem"
-                        else -> "Pronto: \"$nome\" em ordem ($n vídeos movidos)"
-                    })
-                }.onFailure { Ui.aviso(a, "Não consegui ordenar: ${it.message}") }
+                    val msg = when {
+                        o.jaEstava -> "A lista já estava em ordem pelo nome (${o.total} vídeos)."
+                        parar -> "Parado no meio: ${o.refeitos} de ${o.total} vídeos já reposicionados. Rode de novo para terminar."
+                        o.conferiu -> "Pronto: \"$nome\" está em ordem (${o.total} vídeos). Se o app do VK ainda mostrar a ordem antiga, puxe a lista para atualizar."
+                        else -> "Os ${o.refeitos} vídeos foram reposicionados, mas na conferência o VK ainda devolveu outra ordem. " +
+                            "Pode levar alguns minutos para aparecer; se não mudar, me mande o Relatório completo."
+                    }
+                    MaterialAlertDialogBuilder(a).setTitle("Ordenar lista").setMessage(msg).setPositiveButton("Ok", null).show()
+                }.onFailure { MaterialAlertDialogBuilder(a).setTitle("Não consegui ordenar").setMessage(it.message ?: "Erro desconhecido").setPositiveButton("Ok", null).show() }
             }
         }.start()
     }

@@ -110,14 +110,24 @@ class DownloadsActivity : AppCompatActivity() {
             }
             if (!vkOk) append("\n\nO VK não está conectado: conecte para enviar.")
         }
+        // vários vídeos: ordem pelo nome (Aula 01, Aula 02… — números pelo valor: 2 antes de 10)
+        val emOrdem = com.google.android.material.checkbox.MaterialCheckBox(this).apply {
+            text = "Enviar em ordem pelo nome (Aula 01, Aula 02…)"
+            isChecked = getSharedPreferences("arquivos", MODE_PRIVATE).getBoolean("ordem_nome", true)
+        }
+        fun ordenados(): List<Arquivo> {
+            getSharedPreferences("arquivos", MODE_PRIVATE).edit().putBoolean("ordem_nome", emOrdem.isChecked).apply()
+            return if (n > 1 && emOrdem.isChecked) arqs.sortedWith(compareBy(PcloudCurso.ordemNatural) { it.nome }) else arqs
+        }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle(if (n == 1) "Adicionar vídeo" else "Adicionar $n vídeos")
             .setMessage(msg)
+            .apply { if (n > 1) setView(FrameLayout(this@DownloadsActivity).apply { setPadding(dp(18), dp(4), dp(18), 0); addView(emOrdem) }) }
             .setPositiveButton(if (vkOk) "Copiar e enviar ao VK" else "Conectar o VK") { _, _ ->
-                if (vkOk) adicionarArquivos(arqs, doDrive, enviarVk = true)
+                if (vkOk) adicionarArquivos(ordenados(), doDrive, enviarVk = true)
                 else PainelNuvem.vk(this) { if (VkEnvio.conectado(this)) perguntarEnvio(arqs) }
             }
-            .setNeutralButton("Só copiar") { _, _ -> adicionarArquivos(arqs, doDrive, enviarVk = false) }
+            .setNeutralButton("Só copiar") { _, _ -> adicionarArquivos(ordenados(), doDrive, enviarVk = false) }
             .setNegativeButton("Cancelar", null)
             .show()
     }

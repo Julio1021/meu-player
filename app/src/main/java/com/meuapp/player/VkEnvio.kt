@@ -228,8 +228,10 @@ object VkEnvio {
 
     /** Aulas esperando Wi-Fi (ou cujo envio foi interrompido): manda agora, se a rede permitir. */
     fun retomarPendentes(ctx: Context) {
-        if (!auto(ctx) || !conectado(ctx) || !redeOk(ctx)) return
+        if (!conectado(ctx) || !redeOk(ctx)) return
+        // com o envio automático desligado, só os que foram pedidos (ex.: vídeos do Drive "enviar ao VK")
         Downloads.lista(ctx).filter { it.status == Downloads.CONCLUIDO && it.uri != null &&
-            (it.vk == "aguardando" || it.vkParado()) }.forEach { BaixarService.enviarVk(ctx, it.id) }
+            (it.vk == "aguardando" || it.vkParado()) && (auto(ctx) || pedido(it)?.optBoolean("enviar_vk") == true) }
+            .forEach { BaixarService.enviarVk(ctx, it.id) }
     }
 }

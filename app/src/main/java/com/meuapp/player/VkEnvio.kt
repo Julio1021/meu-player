@@ -67,6 +67,7 @@ object VkEnvio {
         val p = pedido(item)
         val slug = p?.optString("playlist_slug").orEmpty()
         val curso = CursoApi.cursos(ctx).firstOrNull { it.first == slug }?.second?.trim()?.takeIf { it.isNotBlank() }
+            ?: p?.optString("origem_nome")?.takeIf { slug.startsWith("arquivo-") && it.isNotBlank() }
             ?: Plataforma.de(slug).nome
         val cap = p?.optString("playlist_nome").orEmpty().trim()
         val nome = when {

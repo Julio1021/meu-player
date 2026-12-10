@@ -109,7 +109,15 @@
         <activity
             android:name=".DownloadsActivity"
             android:exported="true"
-            android:label="@string/meus_downloads" />
+            android:label="@string/meus_downloads">
+            <!-- "Compartilhar → Meu Player" (Google Drive, galeria): copiar e enviar ao VK -->
+            <intent-filter android:label="Enviar ao VK (Meu Player)">
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".AjustesActivity"

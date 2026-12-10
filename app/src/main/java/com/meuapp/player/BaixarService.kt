@@ -327,7 +327,8 @@ class BaixarService : Service() {
     /** Envios automáticos ao terminar um download: VK (se ligado) e depois pCloud. */
     private fun depoisDeBaixar(id: String) {
         val item = Downloads.obter(this, id) ?: return
-        if (VkEnvio.auto(this) && VkEnvio.conectado(this) && VkEnvio.cabe(item)) {
+        val pedirVk = runCatching { JSONObject(item.pedido ?: "{}").optBoolean("enviar_vk") }.getOrDefault(false)
+        if ((VkEnvio.auto(this) || pedirVk) && VkEnvio.conectado(this) && VkEnvio.cabe(item)) {
             if (VkEnvio.redeOk(this)) {
                 Downloads.alterar(this, id) { it.vk = "enviando"; it.vkProgresso = 0; it.vkErro = null }
                 ativos += "vk:$id"
@@ -475,6 +476,8 @@ class BaixarService : Service() {
     // ---------------------------------------------------------------- escolha
 
     private fun baixar(t: Tarefa): Pair<Uri, Long> {
+        // arquivo escolhido no celular ou no Google Drive (content://): copia para a galeria
+        if (t.p.optString("src").startsWith("content://")) return copiarLocal(t, Uri.parse(t.p.optString("src")))
         val h = HlsCliente(t.p) { t.anota(it) }
         var src = t.p.optString("src")
         val origem = src
@@ -544,6 +547,59 @@ class BaixarService : Service() {
             }
         } finally {
             if (!guardarPedaco) tmp.deleteRecursively()
+        }
+    }
+
+    /**
+     * Vídeo escolhido no seletor do Android (Google Drive, Downloads, cartão…): o próprio
+     * app de origem entrega o arquivo (o Drive baixa na hora); o app copia com progresso.
+     */
+    private fun copiarLocal(t: Tarefa, uri: Uri): Pair<Uri, Long> {
+        t.anota("Modo: arquivo escolhido no celular/Drive")
+        val cr = contentResolver
+        val nome = t.p.optString("nome_arquivo").ifBlank { nomeSeguro(t.titulo) + ".mp4" }
+        val mime = t.p.optString("mime").takeIf { it.startsWith("video/") } ?: runCatching { cr.getType(uri) }.getOrNull()
+            ?.takeIf { it.startsWith("video/") } ?: "video/mp4"
+        val total = t.p.optLong("tamanho", -1L).takeIf { it > 0 }
+            ?: runCatching { cr.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull()?.takeIf { it > 0 } ?: -1L
+        if (total > 0) {
+            val livre = runCatching { android.os.StatFs(cacheDir.path).availableBytes }.getOrDefault(Long.MAX_VALUE)
+            if (livre < total * 2 + 50L * 1048576)
+                throw Aviso("Falta espaço no celular: este vídeo precisa de uns ${(total * 2 + 50L * 1048576) / 1048576} MB livres (há ${livre / 1048576} MB).")
+        }
+        val tmp = File(cacheDir, "dl_" + t.id).apply { deleteRecursively(); mkdirs() }
+        try {
+            val dest = File(tmp, "video")
+            val ent = try { cr.openInputStream(uri) } catch (e: SecurityException) {
+                throw Aviso("O app perdeu o acesso a este arquivo. Escolha o vídeo de novo.")
+            } catch (e: java.io.FileNotFoundException) {
+                throw Aviso("O arquivo não foi encontrado (foi apagado ou movido?). Escolha de novo.")
+            } ?: throw Aviso("Não consegui abrir o arquivo.")
+            var lidos = 0L
+            var ultima = 0L
+            ent.use { inp ->
+                FileOutputStream(dest).use { out ->
+                    val buf = ByteArray(256 * 1024)
+                    while (true) {
+                        if (t.id in cancelados) throw Cancelado()
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        lidos += n
+                        val agora = System.currentTimeMillis()
+                        if (agora - ultima > 1000) {
+                            ultima = agora
+                            progresso(t, if (total > 0) (lidos * 100 / total).toInt().coerceAtMost(99) else 0,
+                                if (total > 0) "${lidos / 1048576} de ${total / 1048576} MB" else "${lidos / 1048576} MB")
+                        }
+                    }
+                }
+            }
+            if (lidos == 0L) throw Aviso("O arquivo veio vazio.")
+            t.anota("Copiado: ${lidos / 1048576} MB")
+            return salvarNaGaleria(dest, nome, mime)
+        } finally {
+            tmp.deleteRecursively()
         }
     }
 

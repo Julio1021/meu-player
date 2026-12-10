@@ -46,6 +46,134 @@ class DownloadsActivity : AppCompatActivity() {
     private lateinit var lista: RecyclerView
     private val adaptador = Adaptador()
     private lateinit var resumo: TextView
+
+    // ---------------------------------------------------------------- vídeos do Drive / do celular
+
+    /** Seletor do Android: no menu dele, "Drive" mostra o Google Drive (vários vídeos de uma vez). */
+    private val seletor = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            // acesso guardado: "Tentar de novo" funciona mesmo depois de fechar o app
+            uris.forEach { u -> runCatching { contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
+            confirmarArquivos(uris)
+        }
+    }
+
+    private fun escolherArquivos() {
+        Ui.aviso(this, "Toque em ☰ e escolha \"Drive\" para ver o Google Drive")
+        runCatching { seletor.launch(arrayOf("video/*")) }.onFailure { Ui.aviso(this, "Não consegui abrir o seletor de arquivos") }
+    }
+
+    private class Arquivo(val uri: Uri, val nome: String, val bytes: Long, val mime: String?)
+
+    private fun lerArquivo(u: Uri): Arquivo {
+        var nome = u.lastPathSegment?.substringAfterLast('/') ?: "video.mp4"
+        var bytes = -1L
+        runCatching {
+            contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    c.getString(0)?.takeIf { it.isNotBlank() }?.let { nome = it }
+                    if (!c.isNull(1)) bytes = c.getLong(1)
+                }
+            }
+        }
+        return Arquivo(u, nome, bytes, runCatching { contentResolver.getType(u) }.getOrNull())
+    }
+
+    /** Confere os vídeos escolhidos e pergunta: copiar e enviar ao VK, ou só copiar. */
+    private fun confirmarArquivos(uris: List<Uri>) {
+        Thread {
+            val arqs = uris.map { lerArquivo(it) }
+            runOnUiThread { if (!isDestroyed) perguntarEnvio(arqs) }
+        }.start()
+    }
+
+    private fun tamanhoTexto(b: Long) = when {
+        b >= 1073741824 -> "%.1f GB".format(b / 1073741824.0)
+        b >= 1048576 -> "${b / 1048576} MB"
+        else -> "${(b / 1024).coerceAtLeast(1)} KB"
+    }
+
+    private fun perguntarEnvio(arqs: List<Arquivo>) {
+        if (arqs.isEmpty()) return
+        val doDrive = arqs.any { it.uri.authority?.contains("com.google.android.apps.docs") == true }
+        val total = arqs.sumOf { it.bytes.coerceAtLeast(0) }
+        val n = arqs.size
+        val vkOk = VkEnvio.conectado(this)
+        val msg = buildString {
+            append(if (n == 1) "\"${PcloudCurso.limpar(arqs[0].nome)}\"" else "$n vídeos")
+            if (total > 0) append(" · ${tamanhoTexto(total)}")
+            append("\n\nO app copia ${if (doDrive) "do Google Drive" else "o arquivo"} para o celular e, se você quiser, envia ao VK")
+            append(if (VkEnvio.apagar(this@DownloadsActivity)) " — depois de enviado, a cópia sai do celular." else ".")
+            if (Qualidade.redeMedida(this@DownloadsActivity)) {
+                if (doDrive && total > 0) append("\n\nVocê está nos dados móveis: copiar do Drive usa ${tamanhoTexto(total)} de internet.")
+                if (VkEnvio.soWifi(this@DownloadsActivity)) append("\nO envio ao VK começa quando você conectar no Wi-Fi.")
+            }
+            if (!vkOk) append("\n\nO VK não está conectado: conecte para enviar.")
+        }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(if (n == 1) "Adicionar vídeo" else "Adicionar $n vídeos")
+            .setMessage(msg)
+            .setPositiveButton(if (vkOk) "Copiar e enviar ao VK" else "Conectar o VK") { _, _ ->
+                if (vkOk) adicionarArquivos(arqs, doDrive, enviarVk = true)
+                else PainelNuvem.vk(this) { if (VkEnvio.conectado(this)) perguntarEnvio(arqs) }
+            }
+            .setNeutralButton("Só copiar") { _, _ -> adicionarArquivos(arqs, doDrive, enviarVk = false) }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    /** Põe os vídeos na fila (na ordem em que foram escolhidos), num grupo "Google Drive"/"Do celular". */
+    private fun adicionarArquivos(arqs: List<Arquivo>, doDrive: Boolean, enviarVk: Boolean) {
+        val origem = if (doDrive) "Google Drive" else "Do celular"
+        val slug = if (doDrive) "arquivo-drive" else "arquivo-celular"
+        val base = System.currentTimeMillis()
+        // o mesmo arquivo já está na lista: não duplica (se tinha falhado, tenta de novo no mesmo item)
+        val existentes = Downloads.lista(this).associateBy { d -> runCatching { JSONObject(d.pedido ?: "{}").optString("src") }.getOrDefault("") }
+        var repetidos = 0
+        arqs.forEachIndexed { i, a ->
+            val ja = existentes[a.uri.toString()]
+            if (ja != null && ja.status != Downloads.FALHOU && !ja.interrompido()) { repetidos++; return@forEachIndexed }
+            val pedido = JSONObject()
+                .put("titulo", PcloudCurso.limpar(a.nome))
+                .put("src", a.uri.toString())
+                .put("nome_arquivo", a.nome.replace(Regex("[\\\\/:*?\"<>|]"), "_"))
+                .put("tamanho", a.bytes)
+                .put("video_id", "arq-" + Integer.toHexString(a.uri.toString().hashCode()))
+                .put("playlist_slug", slug)
+                .put("playlist_capitulo", slug)
+                .put("playlist_nome", origem)
+                .put("origem_nome", origem)
+                .put("enviar_vk", enviarVk)
+            a.mime?.let { pedido.put("mime", it) }
+            val id = BaixarService.iniciar(this, pedido, ja?.id)
+            // ordem da escolha na tela (do primeiro ao último)
+            Downloads.alterar(this, id) { it.criado = base + (arqs.size - i) }
+        }
+        assinatura = ""
+        val novos = arqs.size - repetidos
+        Ui.aviso(this, when {
+            novos == 0 -> "Esses vídeos já estão na lista"
+            novos == 1 -> "Copiando o vídeo" + if (repetidos > 0) " ($repetidos já estava na lista)" else ""
+            else -> "$novos vídeos na fila" + if (repetidos > 0) " ($repetidos já estavam na lista)" else ""
+        })
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        tratarCompartilhado(intent)
+    }
+
+    /** "Compartilhar → Meu Player" no Drive ou na galeria. */
+    private fun tratarCompartilhado(i: Intent?) {
+        i ?: return
+        val uris = when (i.action) {
+            Intent.ACTION_SEND -> listOfNotNull(androidx.core.content.IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE -> androidx.core.content.IntentCompat.getParcelableArrayListExtra(i, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> return
+        }
+        i.action = null   // não repete ao girar a tela
+        if (uris.isNotEmpty()) confirmarArquivos(uris)
+    }
     private lateinit var botaoTentar: MaterialButton
 
     /** Downloads que dá para tentar de novo: falharam ou ficaram no meio. */
@@ -112,6 +240,13 @@ class DownloadsActivity : AppCompatActivity() {
             }
         }
         cab.addView(botaoTentar, LinearLayout.LayoutParams(-2, -2))
+        // vídeos do Google Drive (ou do celular): copiar e enviar ao VK
+        cab.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Drive"; isAllCaps = false; textSize = 13f
+            setIconResource(R.drawable.ms_adicionar); iconSize = dp(18); iconPadding = dp(4)
+            contentDescription = "Adicionar vídeos do Google Drive ou do celular"
+            setOnClickListener { escolherArquivos() }
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
         conteudo.addView(cab)
 
         // ---- para onde vão as aulas: pCloud e VK, lado a lado
@@ -196,6 +331,7 @@ class DownloadsActivity : AppCompatActivity() {
         raiz.addView(conteudo, FrameLayout.LayoutParams(-1, -1))
         barra = BarraNavegacao(this, raiz, R.id.nav_downloads)
         setContentView(raiz)
+        tratarCompartilhado(intent)
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {

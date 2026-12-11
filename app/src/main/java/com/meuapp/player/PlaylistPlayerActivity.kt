@@ -1146,33 +1146,10 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         cadeado.removeCallbacks(esconderCadeado); cadeado.postDelayed(esconderCadeado, 2500)
     }
 
-    /** Com a trava, o player pode aparecer sobre a tela de bloqueio (o fone acende a tela). */
-    @Suppress("DEPRECATION")
-    private fun sobreBloqueio(sim: Boolean) {
-        Despertar.ativo = sim
-        if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(sim)
-        else if (sim) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
-        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
-    }
+    /** Com a trava ligada, o botão do fone (com a tela apagada) só acende a tela de bloqueio. */
+    private fun sobreBloqueio(sim: Boolean) { Despertar.ativo = sim }
 
-    /**
-     * Destravar sobre a tela de bloqueio pede antes o PIN/digital do celular — o cadeado do
-     * player não pode virar um jeito de passar pelo bloqueio. Cancelou: continua travado.
-     */
-    private fun destravar() {
-        if (!travado) return
-        val km = getSystemService(android.app.KeyguardManager::class.java)
-        if (km?.isKeyguardLocked == true && Build.VERSION.SDK_INT >= 26) {
-            km.requestDismissKeyguard(this, object : android.app.KeyguardManager.KeyguardDismissCallback() {
-                override fun onDismissSucceeded() { destravarDeVez() }
-                override fun onDismissCancelled() { mostrarCadeado() }
-                override fun onDismissError() { mostrarCadeado() }
-            })
-            return
-        }
-        if (km?.isKeyguardLocked == true) { sobreBloqueio(false); destravarDeVez(); return }  // Android 7: some para a tela de bloqueio
-        destravarDeVez()
-    }
+    private fun destravar() = destravarDeVez()
 
     private fun destravarDeVez() {
         if (!travado) return

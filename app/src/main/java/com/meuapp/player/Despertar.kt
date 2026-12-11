@@ -4,12 +4,11 @@ import android.content.Context
 import android.os.PowerManager
 
 /**
- * Acende a tela pelo botão do fone quando o player está com a trava de toque (cadeado).
- * Com a trava ligada a tela do player aparece por cima da tela de bloqueio, então o
- * clique no fone com a tela apagada só acende — o vídeo segue tocando, sem pausar.
+ * Acende a tela pelo botão do fone quando o player está com a trava de toque (cadeado):
+ * com a tela apagada, o clique só acende a tela de bloqueio — o vídeo segue tocando, sem pausar.
  */
 object Despertar {
-    /** A trava do player está ligada (o player aceita aparecer sobre a tela de bloqueio). */
+    /** A trava de toque do player está ligada. */
     @Volatile var ativo = false
 
     /** A tela está apagada e a trava ligada: o botão do fone deve acender em vez de pausar. */

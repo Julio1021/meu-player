@@ -78,6 +78,8 @@ class App : Application() {
         const val TEMA_ESTRATEGIA = 17
         // tema claro novo: azul vivo do print, sobre céu claro
         const val TEMA_AZUL_CEU = 18
+        // tema claro novo: turquesa sobre água clara
+        const val TEMA_TURQUESA = 19
 
         @Volatile var temaAtual = TEMA_LAVANDA
             private set
@@ -94,7 +96,7 @@ class App : Application() {
         /** Converte os temas antigos (eram 15) para um dos atuais. */
         private fun normalizar(t: Int) = when (t) {
             TEMA_LAVANDA, TEMA_SAFIRA, TEMA_VIDRO, TEMA_ESMERALDA, TEMA_RUBI,
-            TEMA_QCONCURSOS, TEMA_CARREIRAS, TEMA_ESTRATEGIA, TEMA_AZUL_CEU -> t
+            TEMA_QCONCURSOS, TEMA_CARREIRAS, TEMA_ESTRATEGIA, TEMA_AZUL_CEU, TEMA_TURQUESA -> t
             4, 14 -> TEMA_ESMERALDA                // Floresta, Eclipse claro
             7, 11, 12 -> TEMA_SAFIRA               // Oceano, Neblina, Aurora
             8 -> TEMA_RUBI                         // Pêssego

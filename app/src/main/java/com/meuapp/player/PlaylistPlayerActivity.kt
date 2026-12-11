@@ -473,7 +473,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         chipVelocidade.visibility = if (cheia) View.VISIBLE else View.GONE
         botaoTravar.visibility = if (cheia) View.VISIBLE else View.GONE
         // a trava só existe em tela cheia: virou para retrato ou janela flutuante, destrava
-        if (travado && (!cheia || emPip)) destravar()
+        if (travado && (!cheia || emPip)) destravarDeVez()
         botaoListaTopo.visibility = if (cheia) View.VISIBLE else View.GONE
         topo.visibility = if (emPip || travado) View.GONE else View.VISIBLE
         vista.useController = !emPip && !travado
@@ -694,6 +694,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             if (!isFinishing && c != null && c.hasNextMediaItem()) { c.seekToNextMediaItem(); c.play() }
         }
         // saiu do player com a aula pausada: encerra o serviço (a posição já está salva)
+        if (isFinishing) Despertar.ativo = false
         if (isFinishing && controle?.isPlaying != true) runCatching { stopService(Intent(this, PlaylistService::class.java)) }
         vista.player = null
         futuro?.let { MediaController.releaseFuture(it) }
@@ -1133,7 +1134,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         vista.useController = false
         topo.visibility = View.GONE
         trava.visibility = View.VISIBLE
-        Ui.aviso(this, "Tela travada: toques ignorados")
+        sobreBloqueio(true)
+        Ui.aviso(this, "Tela travada: toques ignorados · o botão do fone acende a tela")
         mostrarCadeado()
     }
 
@@ -1144,9 +1146,38 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         cadeado.removeCallbacks(esconderCadeado); cadeado.postDelayed(esconderCadeado, 2500)
     }
 
+    /** Com a trava, o player pode aparecer sobre a tela de bloqueio (o fone acende a tela). */
+    @Suppress("DEPRECATION")
+    private fun sobreBloqueio(sim: Boolean) {
+        Despertar.ativo = sim
+        if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(sim)
+        else if (sim) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+    }
+
+    /**
+     * Destravar sobre a tela de bloqueio pede antes o PIN/digital do celular — o cadeado do
+     * player não pode virar um jeito de passar pelo bloqueio. Cancelou: continua travado.
+     */
     private fun destravar() {
         if (!travado) return
+        val km = getSystemService(android.app.KeyguardManager::class.java)
+        if (km?.isKeyguardLocked == true && Build.VERSION.SDK_INT >= 26) {
+            km.requestDismissKeyguard(this, object : android.app.KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() { destravarDeVez() }
+                override fun onDismissCancelled() { mostrarCadeado() }
+                override fun onDismissError() { mostrarCadeado() }
+            })
+            return
+        }
+        if (km?.isKeyguardLocked == true) { sobreBloqueio(false); destravarDeVez(); return }  // Android 7: some para a tela de bloqueio
+        destravarDeVez()
+    }
+
+    private fun destravarDeVez() {
+        if (!travado) return
         travado = false
+        sobreBloqueio(false)
         cadeado.removeCallbacks(esconderCadeado)
         cadeado.visibility = View.GONE
         trava.visibility = View.GONE

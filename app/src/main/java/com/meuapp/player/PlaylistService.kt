@@ -361,6 +361,17 @@ class PlaylistService : MediaSessionService() {
                     return Futures.immediateFuture(androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS))
                 }
 
+                // trava do player ligada e tela apagada: o botão do fone acende a tela (não pausa)
+                override fun onMediaButtonEvent(s: MediaSession, c: MediaSession.ControllerInfo, intent: Intent): Boolean {
+                    if (Despertar.deveAcender(this@PlaylistService)) {
+                        val ev = if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java)
+                            else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+                        if (ev == null || ev.action == android.view.KeyEvent.ACTION_DOWN) Despertar.acender(this@PlaylistService)
+                        return true
+                    }
+                    return super.onMediaButtonEvent(s, c, intent)
+                }
+
                 // os itens chegam sem o endereço: completa com a playlist montada na tela
                 override fun onAddMediaItems(
                     s: MediaSession, c: MediaSession.ControllerInfo, itens: MutableList<MediaItem>

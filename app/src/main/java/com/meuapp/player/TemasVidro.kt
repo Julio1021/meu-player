@@ -286,11 +286,34 @@ object TemasVidro {
         heroi = HEROI_BRANCO
     )
 
+    /** Turquesa — vidro branco nítido sobre água clara, verde-azulado (claro).
+     *  O destaque de texto/ícone (#0F766E) é um teal escuro que lê bem sobre
+     *  branco; o turquesa vivo (#14B8A6) aparece no degradê do cartão de
+     *  destaque e nos brilhos do fundo. Fica entre o Azul Céu (azul) e o
+     *  Esmeralda (verde-folha): calmo para estudo longo. */
+    val TURQUESA = TemaVidro(
+        escuro = false, estilo = R.style.Theme_MeuPlayer_T_Turquesa, estiloVideo = R.style.Theme_MeuPlayer_T_Turquesa_Video,
+        solido = c("E6F7F3"), superficieSolida = Color.WHITE,
+        cores = claro(c("0F766E"), c("0F2A26"), c("4A6B66"), 0xCCD9F3EE.toInt(), 0x240F766E,
+            c("C9EDE6"), c("14B8A6"), c("0F766E"), c("1D8752"), c("C73A2E"), c("A65F00")),
+        base = intArrayOf(c("F2FBFA"), c("D9F3EE"), c("A8E6DC")),
+        brilhos = listOf(
+            TemaVidro.Luz(0xB314B8A6.toInt(), 1.0f, 0.0f, 0.58f),
+            TemaVidro.Luz(0x8022D3EE.toInt(), 0.0f, 0.92f, 0.52f),
+            TemaVidro.Luz(0x4D38BDF8, 0.0f, 0.18f, 0.36f),
+            TemaVidro.Luz(0x8CFFFFFF.toInt(), 0.80f, 0.60f, 0.30f)
+        ),
+        vidro = VIDRO_AZUL_CEU, bordaVidro = 0xFFFFFFFF.toInt(),
+        destaque = intArrayOf(c("14B8A6"), c("0F766E"), c("115E59")), bordaDestaque = 0x59FFFFFF,
+        heroi = HEROI_BRANCO
+    )
+
     fun de(id: Int): TemaVidro = when (id) {
         App.TEMA_QCONCURSOS -> QCONCURSOS
         App.TEMA_CARREIRAS -> CARREIRAS
         App.TEMA_ESTRATEGIA -> ESTRATEGIA
         App.TEMA_AZUL_CEU -> AZUL_CEU
+        App.TEMA_TURQUESA -> TURQUESA
         App.TEMA_VIDRO -> VIDRO
         App.TEMA_SAFIRA -> SAFIRA
         App.TEMA_ESMERALDA -> ESMERALDA

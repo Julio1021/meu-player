@@ -40,6 +40,18 @@ escolha de tema) têm mais espaçamento e o desfoque atrás dos diálogos
 subiu de 28dp para 32dp. O player, o 2º plano do YouTube, a qualidade
 automática, o VK/pCloud, o progresso e os downloads não mudam.
 
+## Tema Turquesa (v10.53)
+
+Tema claro novo em Ajustes > Aparência > Tema: vidro branco nítido sobre
+água clara (`#F2FBFA` → `#D9F3EE` → `#A8E6DC`), texto verde-azulado escuro
+(`#0F2A26`) e destaque teal (`#0F766E`, com o turquesa vivo `#14B8A6` no
+degradê do cartão de destaque e nos brilhos do fundo). Segue o mesmo
+padrão do Azul Céu: cartões brancos mais opacos com borda branca cheia,
+sobre brilhos turquesa, ciano e azul-céu. Fica entre o Azul Céu (azul) e
+o Esmeralda (verde-folha), calmo para estudo longo. O player, o 2º plano
+do YouTube, a qualidade automática, o VK/pCloud, o progresso e os
+downloads não mudam.
+
 ```bash
 gradle testDebugUnitTest  # testes da extração, sem emulador
 gradle assembleDebug      # APK em app/build/outputs/apk/debug/

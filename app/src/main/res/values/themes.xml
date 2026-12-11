@@ -333,4 +333,34 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
     </style>
+
+    <!-- Turquesa: vidro branco nítido sobre água clara, verde-azulado #14B8A6 -->
+    <style name="Theme.MeuPlayer.T.Turquesa" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#0F766E</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#0F766E</item>
+        <item name="colorSecondaryContainer">#240F766E</item>
+        <item name="colorOnSecondaryContainer">#0B4F49</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#0F2A26</item>
+        <item name="colorOnSurfaceVariant">#4A6B66</item>
+        <item name="colorSurfaceContainer">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFFFFF</item>
+        <item name="colorSurfaceContainerHigh">#F2FBFA</item>
+        <item name="colorSurfaceContainerHighest">#D9F3EE</item>
+        <item name="colorOutline">#A8D8CF</item>
+        <item name="colorOutlineVariant">#D9F3EE</item>
+        <item name="android:colorBackground">#E6F7F3</item>
+        <item name="android:windowBackground">#E6F7F3</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="materialAlertDialogTheme">@style/Sobreposicao.Dialogo</item>
+        <item name="bottomSheetDialogTheme">@style/Sobreposicao.Folha</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.T.Turquesa.Video" parent="Theme.MeuPlayer.T.Turquesa">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+    </style>
 </resources>

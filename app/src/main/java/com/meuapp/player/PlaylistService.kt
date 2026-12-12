@@ -176,6 +176,10 @@ class PlaylistService : MediaSessionService() {
         if (p.playerError == null) return@Runnable
         // 1ª tentativa: o mesmo link (queda de conexão). Da 2ª em diante: link novo do VK
         // (trocar de rede já pede outro sozinho, pois o link vale só para o IP de quem pediu)
+        // Estratégia Concursos: link recusado (403) → já na 1ª tentativa pede um link novo ao site
+        val erroHttp = generateSequence(p.playerError as Throwable?) { it.cause }.take(8)
+            .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+        if (erroHttp in setOf(401, 403, 404, 410)) p.currentMediaItem?.let { CursoApi.pedirLinkNovo(it.localConfiguration?.uri?.toString()) }
         if (tentativas >= 2) p.currentMediaItem?.let { Vk.esquecer(it.mediaId); Vk.esquecer(it.localConfiguration?.uri?.toString())
             Gran.esquecer(it.mediaId); Gran.esquecer(it.localConfiguration?.uri?.toString())
             PcloudCurso.esquecer(it.mediaId) }

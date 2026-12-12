@@ -620,7 +620,12 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         while (causa != null && partes.size < 4) { causa.message?.let { partes += it.take(160) }; causa = causa.cause }
         val volta = (error.errorCode in 2000..2999 || error.errorCode in 1000..1004 || error.errorCode == 3001 || error.errorCode == 3002) &&
             PlaylistService.instancia?.vaiTentarDeNovo() != false
-        erroTxt.text = partes.joinToString("\n") + if (volta) "\n\nTentando continuar sozinho…" else ""
+        val semLinkEc = CursoApi.ehConcursos(PlaylistAtual.slug) && CursoApi.renovacaoFalhouAgora()
+        erroTxt.text = partes.joinToString("\n") + when {
+            semLinkEc -> "\n\nO site do Estratégia não entregou um link novo deste vídeo. Abra a aba Site, entre no Estratégia e espere a página carregar; depois toque no vídeo de novo."
+            volta -> "\n\nTentando continuar sozinho…"
+            else -> ""
+        }
         if (!emPip) erroPainel.visibility = View.VISIBLE
         vista.showController()
     }

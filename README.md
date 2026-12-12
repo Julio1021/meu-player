@@ -25,6 +25,12 @@ tela e a navegação é a de sempre. O player fecha de vez quando o usuário pau
 o 2º plano está desligado, a playlist terminou ou o vídeo deu erro. Cada Voltar
 fica registrado em Ajustes > Sobre > "Diagnóstico do 2º plano do YouTube".
 
+## Estratégia Concursos: login sempre o atual (v11.4)
+
+- A aba Site agora troca o login guardado do Estratégia Concursos pelo que o site está usando: cabeçalhos de login antigos (Session, Personificado) que o site não manda mais deixam de ir junto com o novo.
+- Abrir a aula e renovar o link do vídeo usam o mesmo pedido (`urlAulaEc`), com teste que garante isso.
+- Quando o servidor nega o link novo, o player não insiste a cada tentativa (espera 30 s) e a tela diz para entrar no Estratégia pela aba Site.
+
 ## Revisão minuciosa (v11.1)
 
 Sem mudar o visual Coruja nem os ícones, uma revisão do app inteiro:

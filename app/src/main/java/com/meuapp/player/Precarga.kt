@@ -55,33 +55,25 @@ class CargaAjustavel(private val alvoMs: () -> Long) : LoadControl {
         .setTargetBufferBytes(Precarga.tetoBytes())
         .setPrioritizeTimeOverSizeThresholds(false)
         .build()
-    /** Onde a carga parou (µs de reserva), por player: só volta a carregar quando cai à metade disso. */
-    private val parouEm = java.util.concurrent.ConcurrentHashMap<PlayerId, Long>()
+    private val cheio = java.util.concurrent.ConcurrentHashMap<PlayerId, Boolean>()
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
         var alvoUs = alvoMs().coerceIn(60_000L, 600_000L) * 1000
         // mais rápido que 1x: a margem é em tempo de reprodução
         if (parameters.playbackSpeed > 1f) alvoUs = Util.getMediaDurationForPlayoutDuration(alvoUs, parameters.playbackSpeed)
-        // nunca acima do teto do controle de baixo (10 min): senão a margem nunca "enche" e o
-        // rádio fica carregando pedacinhos sem parar (gasta bateria)
-        alvoUs = minOf(alvoUs, 600_000_000L)
-        val id = parameters.playerId
         val b = parameters.bufferedDurationUs
-        if (b >= alvoUs) { parouEm[id] = alvoUs; return false }
-        parouEm[id]?.let { p -> if (b > minOf(p, alvoUs) / 2) return false }
-        parouEm.remove(id)
-        val continua = base.shouldContinueLoading(parameters)
-        // parou pelo teto de memória: o mesmo respiro, a partir de onde parou
-        if (!continua && b > 0) parouEm[id] = b
-        return continua
+        if (b >= alvoUs) { cheio[parameters.playerId] = true; return false }
+        if (cheio[parameters.playerId] == true && b > alvoUs / 2) return false
+        cheio[parameters.playerId] = false
+        return base.shouldContinueLoading(parameters)
     }
 
     override fun shouldStartPlayback(parameters: LoadControl.Parameters) = base.shouldStartPlayback(parameters)
-    override fun onPrepared(playerId: PlayerId) { parouEm.remove(playerId); base.onPrepared(playerId) }
+    override fun onPrepared(playerId: PlayerId) { cheio.remove(playerId); base.onPrepared(playerId) }
     override fun onTracksSelected(parameters: LoadControl.Parameters, trackGroups: TrackGroupArray, trackSelections: Array<ExoTrackSelection?>) =
         base.onTracksSelected(parameters, trackGroups, trackSelections)
-    override fun onStopped(playerId: PlayerId) { parouEm.remove(playerId); base.onStopped(playerId) }
-    override fun onReleased(playerId: PlayerId) { parouEm.remove(playerId); base.onReleased(playerId) }
+    override fun onStopped(playerId: PlayerId) { cheio.remove(playerId); base.onStopped(playerId) }
+    override fun onReleased(playerId: PlayerId) { cheio.remove(playerId); base.onReleased(playerId) }
     override fun getAllocator(): Allocator = base.allocator
     override fun getBackBufferDurationUs(playerId: PlayerId) = base.getBackBufferDurationUs(playerId)
     override fun retainBackBufferFromKeyframe(playerId: PlayerId) = base.retainBackBufferFromKeyframe(playerId)

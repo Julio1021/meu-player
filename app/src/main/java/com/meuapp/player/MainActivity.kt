@@ -268,7 +268,7 @@ class MainActivity : AppCompatActivity() {
                     val x = o.optJSONObject(k) ?: return@forEach
                     val m = HashMap<String, String>()
                     x.keys().forEach { n -> m[n] = x.optString(n) }
-                    CursoApi.salvarCabecalhos(this, m, webView.settings.userAgentString, chave, trocarLogin = chave == "cab_ec")
+                    CursoApi.salvarCabecalhos(this, m, webView.settings.userAgentString, chave)
                 }
             }
         }
@@ -1177,10 +1177,7 @@ class MainActivity : AppCompatActivity() {
                 val cliente = HlsCliente(pedido) {}
                 val qualidades = runCatching { cliente.analisar() }.getOrNull()
                 val mp4s = runCatching { cliente.mp4sAcessiveis(textos, qualidades.orEmpty()) }.getOrElse { emptyList() }
-                runOnUiThread {
-                    runCatching { carregando.dismiss() }
-                    if (!isDestroyed) mostrarQualidades(pedido, qualidades, mp4s)
-                }
+                runOnUiThread { carregando.dismiss(); mostrarQualidades(pedido, qualidades, mp4s) }
             }.start()
         }
     }
@@ -1416,10 +1413,7 @@ class MainActivity : AppCompatActivity() {
     private fun configurarBarras() {
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            // Android 15: a tela vai de ponta a ponta e o teclado deixou de encolher a página sozinho;
-            // sem isso o teclado cobria o campo de login/busca do site
-            val teclado = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-            v.setPadding(b.left, b.top, b.right, maxOf(b.bottom, teclado))
+            v.setPadding(b.left, b.top, b.right, b.bottom)
             insets
         }
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -1675,7 +1669,7 @@ class MainActivity : AppCompatActivity() {
             when (acao) {
                 "baixar" -> acaoBaixar()
                 "inicio" -> irParaInicio()
-                "abrir" -> i.getStringExtra("url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let { u -> if (playerAberto) webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null); webView.loadUrl(u) }
+                "abrir" -> i.getStringExtra("url")?.let { u -> if (playerAberto) webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null); webView.loadUrl(u) }
                 "investigar" -> if (VkInvestigacao.eh(webView.url ?: "")) investigarVk() else iniciarInvestigacao()
                 "investigar_curso" -> investigarCurso()
                 "investigar_concluir" -> iniciarInvestigacaoConcluir()
@@ -1784,8 +1778,8 @@ class MainActivity : AppCompatActivity() {
                 runCatching { Investigacao.executarCurso(api, caminhos, pagina, todas, cab) }
                     .onFailure { e -> Investigacao.relatorio = "Falha na investigação do curso: ${e.message}" }
                 runOnUiThread {
-                    runCatching { carregando.dismiss() }
-                    if (!isDestroyed) startActivity(Intent(this, InvestigacaoActivity::class.java))
+                    carregando.dismiss()
+                    startActivity(Intent(this, InvestigacaoActivity::class.java))
                 }
             }.start()
         }
@@ -1801,8 +1795,8 @@ class MainActivity : AppCompatActivity() {
                 Investigacao.relatorio = runCatching { VkInvestigacao.executar(this, pagina, chamadas, midia, dom) }
                     .getOrElse { e -> "INVESTIGAÇÃO — VK VÍDEO\nFalhou: ${e.javaClass.simpleName}: ${e.message}" }
                 runOnUiThread {
-                    runCatching { carregando.dismiss() }
-                    if (!isDestroyed) startActivity(Intent(this, InvestigacaoActivity::class.java))
+                    carregando.dismiss()
+                    startActivity(Intent(this, InvestigacaoActivity::class.java))
                 }
             }.start()
         }
@@ -1825,8 +1819,8 @@ class MainActivity : AppCompatActivity() {
                 Investigacao.relatorio = runCatching { QcInvestigacao.executar(this, pagina, qc, midia, dom) }
                     .getOrElse { e -> "INVESTIGAÇÃO DO CURSO — QCONCURSOS\nFalhou: ${e.javaClass.simpleName}: ${e.message}" }
                 runOnUiThread {
-                    runCatching { carregando.dismiss() }
-                    if (!isDestroyed) startActivity(Intent(this, InvestigacaoActivity::class.java))
+                    carregando.dismiss()
+                    startActivity(Intent(this, InvestigacaoActivity::class.java))
                 }
             }.start()
         }

@@ -105,17 +105,7 @@ class PlayerService : Service() {
                 return START_NOT_STICKY
             }
         }
-        if (!publicar()) {
-            // pedido como serviço em primeiro plano, mas o vídeo já tinha parado: o Android exige o
-            // aviso mesmo assim, senão fecha o app ("não chamou startForeground"); some na hora
-            runCatching {
-                ServiceCompat.startForeground(this, ID,
-                    NotificationCompat.Builder(this, CANAL).setSmallIcon(R.drawable.ms_coruja)
-                        .setContentTitle("Meu Player").setSilent(true).build(),
-                    if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0)
-            }
-            encerrar()
-        }
+        if (!publicar()) encerrar()
         return START_NOT_STICKY
     }
 

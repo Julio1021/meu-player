@@ -40,14 +40,7 @@ object Vk {
     /** Guarda o código de acesso visto na página (aba Site). [ttl] = validade em segundos desde 1970. */
     fun guardarToken(ctx: Context, token: String, ttl: Long, uid: String?) {
         if (token.length < 20) return
-        val agora = System.currentTimeMillis() / 1000
-        // o VK às vezes manda a validade como "daqui a N segundos" e não como data: os dois servem
-        val vence = when {
-            ttl >= 1_000_000_000L -> ttl
-            ttl > 0 -> agora + ttl
-            else -> agora + 600
-        }
-        val e = prefs(ctx).edit().putString("tok", token).putLong("ttl", vence)
+        val e = prefs(ctx).edit().putString("tok", token).putLong("ttl", if (ttl > 0) ttl else System.currentTimeMillis() / 1000 + 600)
         if (!uid.isNullOrBlank() && uid != "0") e.putString("uid", uid)
         e.apply()
     }

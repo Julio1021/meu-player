@@ -91,37 +91,21 @@ class PlaylistsActivity : AppCompatActivity() {
         carregar(atualizar = semLogin || idade == null || (indice == null && idade > 6 * 3600_000L))
     }
 
-    /** Cada carga ganha um número: a resposta de uma carga antiga (outro curso, outro toque) é descartada. */
-    private var geracao = 0
-    /** Atualização pela internet em andamento (o botão vira o indicador, mesmo com a lista do cache na tela). */
-    private var atualizando = false
-
     /** Mostra o cache na hora e atualiza pela internet em seguida. */
     private fun carregar(atualizar: Boolean) {
         val slug = CursoApi.cursoAtual(this)
         if (slug == null) { montar(); return }
         if (indice?.slug != slug) indice = null
-        val g = ++geracao
-        val app = applicationContext
-        fun valida() = !isDestroyed && g == geracao && slug == CursoApi.cursoAtual(this)
         Thread {
-            val doCache = runCatching { CursoApi.indice(app, slug, atualizar = false) }.getOrNull()
-            val vaiAtualizar = atualizar || doCache == null
+            val doCache = runCatching { CursoApi.indice(this, slug, atualizar = false) }.getOrNull()
             // com o índice salvo, a lista aparece na hora; a atualização roda por trás, sem travar a tela
-            runOnUiThread {
-                if (!valida()) return@runOnUiThread
-                val mudou = doCache != null && doCache != indice
-                if (doCache != null) indice = doCache
-                val antes = carregando to atualizando
-                carregando = doCache == null; atualizando = vaiAtualizar
-                if (mudou || antes != (carregando to atualizando) || corpo.childCount == 0) montar()
-            }
-            if (vaiAtualizar) {
-                val r = runCatching { CursoApi.indice(app, slug, atualizar = true) }
-                r.exceptionOrNull()?.takeIf { it !is SemLogin }?.let { Registro.erro(app, "Playlists", "não atualizou o curso $slug", it) }
+            runOnUiThread { if (isDestroyed) return@runOnUiThread; if (doCache != null) indice = doCache; carregando = doCache == null; montar() }
+            if (atualizar || doCache == null) {
+                val r = runCatching { CursoApi.indice(this, slug, atualizar = true) }
+                r.exceptionOrNull()?.takeIf { it !is SemLogin }?.let { Registro.erro(applicationContext, "Playlists", "não atualizou o curso $slug", it) }
                 runOnUiThread {
-                    if (!valida()) return@runOnUiThread
-                    carregando = false; atualizando = false
+                    if (isDestroyed) return@runOnUiThread
+                    carregando = false
                     r.onSuccess { indice = it; erro = null; semLogin = false }
                     r.onFailure { e -> semLogin = e is SemLogin; erro = e.message ?: "Não consegui atualizar o curso." }
                     montar()
@@ -139,7 +123,7 @@ class PlaylistsActivity : AppCompatActivity() {
         // cabeçalho
         val cab = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         cab.addView(Ui.texto(this, "Playlists", 28f, R.color.mp_texto, true), LinearLayout.LayoutParams(0, -2, 1f))
-        if (slug != null) cab.addView(if (carregando || atualizando) CircularProgressIndicator(this).apply {
+        if (slug != null) cab.addView(if (carregando) CircularProgressIndicator(this).apply {
             isIndeterminate = true; indicatorSize = dp(22); trackThickness = dp(3)
         } else ImageButton(this).apply {
             setImageResource(R.drawable.ms_atualizar)

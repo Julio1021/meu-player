@@ -72,7 +72,7 @@ object CursoApi {
     /** Quando o curso foi usado por último (0 = desconhecido). */
     fun quandoUsado(ctx: Context, slug: String): Long = runCatching {
         val a = JSONArray(prefs(ctx).getString("cursos", "[]"))
-        (0 until a.length()).mapNotNull { a.optJSONObject(it) }.firstOrNull { it.optString("slug") == slug }?.optLong("t") ?: 0L
+        (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("slug") == slug }?.optLong("t") ?: 0L
     }.getOrDefault(0L)
 
     /** Tira o curso da lista (os dados guardados ficam; abrir de novo no site o traz de volta). */
@@ -96,14 +96,11 @@ object CursoApi {
 
     fun cursos(ctx: Context): List<Pair<String, String>> = runCatching {
         val a = JSONArray(prefs(ctx).getString("cursos", "[]"))
-        // uma entrada estragada não esconde os outros cursos
-        (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let { o -> o.optString("slug").takeIf { it.isNotBlank() }?.let { s -> s to o.optString("nome") } } }
+        (0 until a.length()).map { a.getJSONObject(it).let { o -> o.getString("slug") to o.optString("nome") } }
     }.getOrDefault(emptyList())
 
-    fun cursoAtual(ctx: Context): String? {
-        val lista = cursos(ctx)
-        return prefs(ctx).getString("selecionado", null)?.takeIf { s -> lista.any { it.first == s } } ?: lista.firstOrNull()?.first
-    }
+    fun cursoAtual(ctx: Context): String? = prefs(ctx).getString("selecionado", null)?.takeIf { s -> cursos(ctx).any { it.first == s } }
+        ?: cursos(ctx).firstOrNull()?.first
 
     fun selecionar(ctx: Context, slug: String) = prefs(ctx).edit().putString("selecionado", slug).apply()
 
@@ -119,33 +116,18 @@ object CursoApi {
     }
 
     /** Cabeçalhos de acesso que o site usa na API (salvos quando o site é aberto). */
-    fun salvarCabecalhos(ctx: Context, novos: Map<String, String>, ua: String?, chave: String = "cab", trocarLogin: Boolean = false) {
+    fun salvarCabecalhos(ctx: Context, novos: Map<String, String>, ua: String?, chave: String = "cab") {
         if (novos.isEmpty() && ua == null) return
         val o = runCatching { JSONObject(prefs(ctx).getString(chave, "{}")) }.getOrElse { JSONObject() }
-        val antigos = LinkedHashMap<String, String>().also { m -> o.keys().forEach { k -> m[k] = o.optString(k) } }
-        val juntos = mesclarCabecalhos(antigos, novos, trocarLogin)
+        var mudou = false
+        novos.forEach { (k, v) ->
+            if (k.lowercase() in ignorar || v.isBlank()) return@forEach
+            if (o.optString(k) != v) { o.put(k, v); mudou = true }
+        }
         val e = prefs(ctx).edit()
-        if (juntos != antigos) e.putString(chave, JSONObject(juntos as Map<*, *>).toString())
+        if (mudou) e.putString(chave, o.toString())
         if (ua != null) e.putString("ua", ua)
         e.apply()
-    }
-
-    /** Nomes de cabeçalho que fazem parte do login do site (os mesmos que a aba Site anota). */
-    private val LOGIN_CAB = Regex("authorization|token|^x-|session|client|tenant|vertical|personificado", RegexOption.IGNORE_CASE)
-
-    /**
-     * Junta os cabeçalhos [novos] aos [antigos]. Com [trocarLogin] e um Authorization entre os novos,
-     * os cabeçalhos de login antigos que o site não mandou mais (Session, Personificado...) saem:
-     * o login guardado fica igual ao que o site usa agora, sem misturar sessão velha com a nova.
-     * O mesmo nome com outra caixa (Content-type e Content-Type) fica uma vez só, com o valor novo.
-     */
-    internal fun mesclarCabecalhos(antigos: Map<String, String>, novos: Map<String, String>, trocarLogin: Boolean): Map<String, String> {
-        val validos = novos.filter { (k, v) -> k.isNotBlank() && k.lowercase() !in ignorar && v.isNotBlank() }
-        val r = LinkedHashMap(antigos)
-        if (trocarLogin && validos.keys.any { it.equals("authorization", true) })
-            r.keys.removeAll { k -> LOGIN_CAB.containsMatchIn(k) && validos.keys.none { it.equals(k, true) } }
-        validos.forEach { (k, v) -> r.keys.removeAll { it != k && it.equals(k, true) }; r[k] = v }
-        return r
     }
 
     // ------------------------------------------------------------ vídeos "meus documentos"
@@ -426,15 +408,7 @@ object CursoApi {
 
     private fun pasta(ctx: Context, slug: String) = File(File(ctx.filesDir, "cursos"), slug).apply { mkdirs() }
     private fun ler(f: File) = if (f.exists()) runCatching { f.readText() }.getOrNull() else null
-    /** Grava inteiro ou nada. Como na 11.0, uma falha ao gravar nunca interrompe quem pediu
-     *  (o dado baixado continua valendo na memória). */
-    private fun gravar(f: File, t: String) {
-        f.parentFile?.mkdirs()
-        val tmp = File(f.path + ".tmp")
-        runCatching {
-            synchronized(f.path.intern()) { tmp.writeText(t); if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) } }
-        }
-    }
+    private fun gravar(f: File, t: String) { f.parentFile?.mkdirs(); val tmp = File(f.path + ".tmp"); tmp.writeText(t); tmp.renameTo(f) }
 
     // ------------------------------------------------------------ índice
 
@@ -442,20 +416,12 @@ object CursoApi {
     /** Índices já lidos (o arquivo do curso pode ter vários MB): reabrir a tela é instantâneo. */
     private val memIndice = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, IndiceCurso>>()
 
-    /** Arquivo em que cada site guarda o índice do curso (Qconcursos, Gran e pCloud têm o seu). */
-    private fun arquivoIndice(ctx: Context, slug: String) = File(pasta(ctx, slug), when {
-        Qc.eh(slug) -> "indice_qc3.json"
-        Gran.eh(slug) -> "indice_gr6.json"
-        PcloudCurso.eh(slug) -> "indice_pc.json"
-        else -> "indice.json"
-    })
-
     /** Idade (ms) do índice salvo no aparelho; null se ainda não há. */
     fun idadeIndice(ctx: Context, slug: String): Long? =
-        arquivoIndice(ctx, slug).takeIf { it.exists() }?.let { System.currentTimeMillis() - it.lastModified() }
+        File(pasta(ctx, slug), "indice.json").takeIf { it.exists() }?.let { System.currentTimeMillis() - it.lastModified() }
 
     fun indice(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
-        val arq = arquivoIndice(ctx, slug)
+        val arq = File(pasta(ctx, slug), "indice.json")
         if (!atualizar) memIndice[slug]?.let { (t, ind) -> if (arq.lastModified() == t) return ind }
         val ind = when {
             Qc.eh(slug) -> Qc.indice(ctx, slug, atualizar)
@@ -540,9 +506,7 @@ object CursoApi {
         return IndiceCurso(slug, idEc(slug), nome, caps)
     }
 
-    /** Endereço dos dados de uma aula do Estratégia Concursos: o mesmo ao abrir a aula e ao renovar o link do vídeo. */
-    internal fun urlAulaEc(aulaId: String) = "$EC_API/api/aluno/aula/$aulaId"
-    private fun baixarAulaEc(ctx: Context, aulaId: String) = get(ctx, urlAulaEc(aulaId))
+    private fun baixarAulaEc(ctx: Context, aulaId: String) = get(ctx, "$EC_API/api/aluno/aula/$aulaId")
 
     private fun coletarMp4(x: Any?, saida: MutableList<String>) {
         when (x) {
@@ -659,18 +623,8 @@ object CursoApi {
         try {
             c.connectTimeout = 10_000; c.readTimeout = 15_000
             c.setRequestProperty("Range", "bytes=$de-$ate")
-            // servidor que ignora o Range mandaria o vídeo inteiro para a memória
-            // (lê só o pedaço pedido: sem o Range, só o começo do arquivo serve)
-            val code = c.responseCode
-            if (code != 206 && !(code == 200 && de == 0L)) return ByteArray(0) to -1L
-            val total = if (code == 200) c.contentLengthLong
-                else c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: -1L
-            val max = (ate - de + 1).toInt().coerceAtLeast(0)
-            val b = c.inputStream.use { ent ->
-                val buf = java.io.ByteArrayOutputStream(minOf(max, 1 shl 20)); val tmp = ByteArray(16 * 1024)
-                while (buf.size() < max) { val n = ent.read(tmp, 0, minOf(tmp.size, max - buf.size())); if (n < 0) break; buf.write(tmp, 0, n) }
-                buf.toByteArray()
-            }
+            val total = c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: -1L
+            val b = c.inputStream.use { it.readBytes() }
             return b to total
         } finally { c.disconnect() }
     }
@@ -731,22 +685,6 @@ object CursoApi {
 
     /** Links já renovados (o link assinado do Concursos vence depois de um tempo). */
     private val renovados = java.util.concurrent.ConcurrentHashMap<String, String>()
-    /** Vídeos do Concursos cujo link o servidor recusou: o próximo pedido busca um link novo. */
-    private val forcarNovo: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
-
-    /** Aulas do Concursos cujo link novo o servidor acabou de negar (quando e por quê). */
-    private val falhaRenovar = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Exception>>()
-
-    /** O servidor do Estratégia negou um link novo de vídeo há pouco (a tela explica o que fazer). */
-    fun renovacaoFalhouAgora() = falhaRenovar.values.any { System.currentTimeMillis() - it.first < 120_000 }
-
-    /** Marca o link do Concursos para ser trocado por um novo na próxima tentativa do player. */
-    fun pedirLinkNovo(url: String?) {
-        if (url == null || !url.contains("cdn.estrategiaconcursos.com.br")) return
-        val chave = url.substringBefore('?')
-        renovados.remove(chave)
-        forcarNovo += chave
-    }
 
     private fun venceu(u: String): Boolean {
         val exp = Regex("[?&]Expires=(\\d+)").find(u)?.groupValues?.get(1)?.toLongOrNull() ?: return false
@@ -761,23 +699,11 @@ object CursoApi {
 
     /** Link válido de um vídeo do Concursos da aula [aula] (busca a aula de novo se o link venceu). */
     fun renovarLink(ctx: Context, slug: String, aula: String, url: String): String {
-        if (!url.contains("cdn.estrategiaconcursos.com.br")) return url
+        if (!url.contains("cdn.estrategiaconcursos.com.br") || !venceu(url)) return url
         val chave = url.substringBefore('?')
-        // o servidor recusou o link (403) antes da hora marcada nele: pede um novo de qualquer jeito
-        val forcado = forcarNovo.remove(chave)
-        // link já renovado e ainda válido: usa ele (mesmo que o antigo ainda não tenha vencido no relógio)
-        if (!forcado) renovados[chave]?.takeIf { !venceu(it) }?.let { return it }
-        if (!forcado && !venceu(url)) return url
+        renovados[chave]?.takeIf { !venceu(it) }?.let { return it }
         if (!ehConcursos(slug) || aula.isBlank()) return url
-        // o servidor acabou de recusar esta aula: não pede de novo a cada tentativa do player
-        falhaRenovar[aula]?.let { (t, e) -> if (System.currentTimeMillis() - t < 30_000) { forcarNovo += chave; throw e } }
-        val txt = try { baixarAulaEc(ctx, aula) } catch (e: Exception) {
-            // sem link novo o vídeo para com 403: o motivo real fica no registro (antes sumia)
-            Registro.erro(ctx.applicationContext, "Estratégia", "não consegui um link novo do vídeo (aula $aula)", e)
-            falhaRenovar[aula] = System.currentTimeMillis() to e
-            throw e
-        }
-        falhaRenovar.remove(aula)
+        val txt = baixarAulaEc(ctx, aula)
         gravar(File(File(pasta(ctx, slug), "itens2"), "$aula.json"), txt)
         val todos = mutableListOf<String>(); coletarMp4(JSONObject(txt), todos)
         todos.forEach { u -> renovados[u.substringBefore('?')] = u }
@@ -1113,12 +1039,6 @@ object CursoApi {
         // todas as seções (o índice às vezes não marca uma seção que tem vídeo): nenhum vídeo fica de fora
         if (atualizar) rotaFalhouEm = 0L
         val r = carregarSecoes(ctx, slug, cap, cap.itens, atualizar, progresso, log)
-        if (ehConcursos(slug) && r.isEmpty() && log.contains("HTTP 404")) {
-            // o servidor do Estratégia respondeu "Aula não encontrada": diz isso claramente (sem novos pedidos)
-            diagnostico = log.toString()
-            throw IOException("O site do Estratégia respondeu que não encontrou esta aula (erro 404). " +
-                "Abra a aba Site, entre no Estratégia e espere carregar; depois volte e abra a aula de novo.")
-        }
         val achados = r.flatMap { it.videos }
         log.append("Resultado: ${achados.size} vídeos · ${achados.sumOf { it.duracao } / 60} min\n")
         if (achados.isEmpty() && !ehConcursos(slug)) log.append("Rotas da API vistas no site:\n${Registro.semSegredos(rotasVistas(ctx))}\n")
@@ -1167,16 +1087,7 @@ object CursoApi {
                         else Secao(itemId, tituloIndice.ifBlank { t }, duracoesSalvas(ctx, slug, v))
                     }
                 }
-            }, 120, TimeUnit.SECONDS).mapIndexed { i, fut ->
-                runCatching { fut.get() }.getOrElse {
-                    // seção que passou do tempo: usa a guardada no aparelho, para o capítulo não perder vídeos
-                    val (itemId, tit) = alvo[i]
-                    linhas.putIfAbsent(itemId, "• ${tit.take(50)} [$itemId]\n   tempo esgotado · usando o guardado")
-                    ler(File(dir, "$itemId.json"))?.let { t -> runCatching { if (ec) videosEc(t) else videosDe(t) }.getOrNull() }?.let { (tt, v) ->
-                        if (ec) Secao(itemId, "Vídeos", duracoesSalvas(ctx, slug, v)) else Secao(itemId, tit.ifBlank { tt }, duracoesSalvas(ctx, slug, v))
-                    }
-                }
-            }
+            }, 120, TimeUnit.SECONDS).map { runCatching { it.get() }.getOrNull() }
         } finally {
             pool.shutdownNow()
         }
@@ -1274,45 +1185,20 @@ object Progresso {
     private var cache: JSONObject? = null
     private fun arquivo(ctx: Context) = File(ctx.filesDir, "progresso.json")
 
-    // Gravação fora da thread principal, sempre do estado mais novo: várias mudanças
-    // seguidas viram uma gravação só, e a tela nunca espera o disco.
-    private val escritor = Executors.newSingleThreadExecutor { r -> Thread(r, "progresso").apply { isDaemon = true } }
-    private val agendado = java.util.concurrent.atomic.AtomicBoolean(false)
-
     @Synchronized
     private fun dados(ctx: Context): JSONObject {
         cache?.let { return it }
-        val f = arquivo(ctx)
-        val af = android.util.AtomicFile(f)
-        val o = runCatching { JSONObject(String(af.readFully())) }.getOrElse {
-            // arquivo ilegível: guarda uma cópia antes de recomeçar, para nunca apagar o progresso sem volta
-            if (f.exists() && f.length() > 0) {
-                runCatching { f.copyTo(File(f.path + ".corrompido"), overwrite = true) }
-                Registro.erro(ctx.applicationContext, "Progresso", "progresso.json ilegível; cópia guardada em progresso.json.corrompido", it)
-            }
-            JSONObject()
-        }
+        val o = runCatching { JSONObject(arquivo(ctx).readText()) }.getOrElse { JSONObject() }
         cache = o
         return o
     }
 
+    @Synchronized
     private fun salvar(ctx: Context) {
-        val app = ctx.applicationContext
-        if (!agendado.compareAndSet(false, true)) return
-        escritor.execute {
-            agendado.set(false)
-            val texto = synchronized(this) { cache?.toString() } ?: return@execute
-            val af = android.util.AtomicFile(arquivo(app))
-            var saida: java.io.FileOutputStream? = null
-            try {
-                saida = af.startWrite()
-                saida.write(texto.toByteArray())
-                af.finishWrite(saida)
-            } catch (e: Exception) {
-                saida?.let { af.failWrite(it) }
-                Registro.erro(app, "Progresso", "não consegui gravar o progresso", e)
-            }
-        }
+        val f = arquivo(ctx)
+        val tmp = File(f.path + ".tmp")
+        tmp.writeText(dados(ctx).toString())
+        tmp.renameTo(f)
     }
 
     @Synchronized
@@ -1330,19 +1216,14 @@ object Progresso {
 
     /**
      * Guarda a posição; a partir de 95% do vídeo conta como concluído.
-     * [doSite] = a mudança veio do site (não é enviada de volta para ele e não conta
-     * como estudo de hoje: "dias seguidos" e "assistidas recentemente" ficam como estavam).
+     * [doSite] = a mudança veio do site (não é enviada de volta para ele).
      */
     @Synchronized
     fun posicao(ctx: Context, videoId: String, pos: Long, dur: Long, doSite: Boolean = false) {
         val e = de(ctx, videoId)
         val antes = e.concluido
-        val agoraConcluido = antes || (dur > 0 && pos >= dur * 95 / 100)
-        // nada mudou (player pausado, mesmo ponto): não grava nem avisa o site de novo
-        if (e.posicao == pos && (dur <= 0 || e.duracao == dur) && agoraConcluido == antes) return
-        e.posicao = pos; if (dur > 0) e.duracao = dur
-        if (!doSite) e.quando = System.currentTimeMillis()
-        e.concluido = agoraConcluido
+        e.posicao = pos; if (dur > 0) e.duracao = dur; e.quando = System.currentTimeMillis()
+        if (dur > 0 && pos >= dur * 95 / 100) e.concluido = true
         por(ctx, videoId, e)
         salvar(ctx)
         if (!doSite) {
@@ -1355,11 +1236,9 @@ object Progresso {
     fun marcar(ctx: Context, videoId: String, concluido: Boolean, doSite: Boolean = false) {
         val e = de(ctx, videoId)
         val mudou = e.concluido != concluido
-        val zerar = !concluido && e.duracao > 0 && e.posicao >= e.duracao * 95 / 100
-        if (!mudou && !zerar) return
         e.concluido = concluido
-        if (zerar) e.posicao = 0
-        if (!doSite) e.quando = System.currentTimeMillis()
+        if (!concluido && e.duracao > 0 && e.posicao >= e.duracao * 95 / 100) e.posicao = 0
+        e.quando = System.currentTimeMillis()
         por(ctx, videoId, e)
         salvar(ctx)
         if (!doSite && mudou) SyncSite.aoMarcar(ctx, videoId, concluido)

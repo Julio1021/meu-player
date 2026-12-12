@@ -79,13 +79,32 @@ object BaixarCapitulo {
         StatFs(Environment.getExternalStorageDirectory().path).availableBytes
     }.getOrDefault(-1L)
 
-    /** Nome do arquivo: capítulo, posição (01, 02…), seção e vídeo — fica em ordem na pasta. */
-    private fun titulo(cap: CapituloCurso, e: Entrada, total: Int, variasSecoes: Boolean): String {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("player", Context.MODE_PRIVATE)
+
+    /** Ajuste "Nome do arquivo": só número e título ("01 - Princípios e Fontes"). Ligado por padrão. */
+    fun nomeCurto(ctx: Context) = prefs(ctx).getBoolean("baixar_nome_curto", true)
+    fun definirNomeCurto(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("baixar_nome_curto", v).apply()
+
+    private fun titulo(cap: CapituloCurso, e: Entrada, total: Int, variasSecoes: Boolean, curto: Boolean): String =
+        tituloArquivo(cap.nome, e.ordem, total, e.secao.titulo, e.video.nome, variasSecoes, curto)
+
+    /**
+     * Nome do arquivo. Completo: capítulo, posição (01, 02…), seção e vídeo — fica em ordem na pasta.
+     * Curto: só posição e vídeo ("01 - Princípios e Fontes"); com várias seções, o nome do vídeo
+     * não perde o tema da seção. A posição é a do capítulo inteiro, então não se repete.
+     */
+    fun tituloArquivo(capitulo: String, ordem: Int, total: Int, secao: String, video: String,
+                      variasSecoes: Boolean, curto: Boolean): String {
+        if (curto) {
+            val n = ordem.toString().padStart(2, '0')
+            val nome = Nomes.curto(video, if (variasSecoes) "" else secao)
+            return BaixarService.nomeSeguro("$n - $nome")
+        }
         val digitos = total.toString().length.coerceAtLeast(2)
-        val n = e.ordem.toString().padStart(digitos, '0')
-        val nome = Nomes.curto(e.video.nome, e.secao.titulo)
-        val secao = if (variasSecoes) " - " + e.secao.titulo.trim().take(40) else ""
-        return BaixarService.nomeSeguro("${cap.nome.trim().take(40)} - $n$secao - $nome")
+        val n = ordem.toString().padStart(digitos, '0')
+        val nome = Nomes.curto(video, secao)
+        val sec = if (variasSecoes) " - " + secao.trim().take(40) else ""
+        return BaixarService.nomeSeguro("${capitulo.trim().take(40)} - $n$sec - $nome")
     }
 
     /**
@@ -98,6 +117,7 @@ object BaixarCapitulo {
         val todas = entradas(secoes)
         val est = estados(ctx, todas.map { it.video })
         val variasSecoes = secoes.size > 1
+        val curto = nomeCurto(ctx)
         val cabecalhos = JSONObject()
         val base = System.currentTimeMillis()
         var n = 0
@@ -117,7 +137,7 @@ object BaixarCapitulo {
                 else -> "https://cj.estrategia.com/"
             }
             val pedido = JSONObject()
-                .put("titulo", titulo(cap, e, todas.size, variasSecoes))
+                .put("titulo", titulo(cap, e, todas.size, variasSecoes, curto))
                 .put("src", src)
                 .put("referer", referer)
                 .put("cabecalhos", cabecalhos)

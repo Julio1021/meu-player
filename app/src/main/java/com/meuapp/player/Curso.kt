@@ -119,18 +119,33 @@ object CursoApi {
     }
 
     /** Cabeçalhos de acesso que o site usa na API (salvos quando o site é aberto). */
-    fun salvarCabecalhos(ctx: Context, novos: Map<String, String>, ua: String?, chave: String = "cab") {
+    fun salvarCabecalhos(ctx: Context, novos: Map<String, String>, ua: String?, chave: String = "cab", trocarLogin: Boolean = false) {
         if (novos.isEmpty() && ua == null) return
         val o = runCatching { JSONObject(prefs(ctx).getString(chave, "{}")) }.getOrElse { JSONObject() }
-        var mudou = false
-        novos.forEach { (k, v) ->
-            if (k.lowercase() in ignorar || v.isBlank()) return@forEach
-            if (o.optString(k) != v) { o.put(k, v); mudou = true }
-        }
+        val antigos = LinkedHashMap<String, String>().also { m -> o.keys().forEach { k -> m[k] = o.optString(k) } }
+        val juntos = mesclarCabecalhos(antigos, novos, trocarLogin)
         val e = prefs(ctx).edit()
-        if (mudou) e.putString(chave, o.toString())
+        if (juntos != antigos) e.putString(chave, JSONObject(juntos as Map<*, *>).toString())
         if (ua != null) e.putString("ua", ua)
         e.apply()
+    }
+
+    /** Nomes de cabeçalho que fazem parte do login do site (os mesmos que a aba Site anota). */
+    private val LOGIN_CAB = Regex("authorization|token|^x-|session|client|tenant|vertical|personificado", RegexOption.IGNORE_CASE)
+
+    /**
+     * Junta os cabeçalhos [novos] aos [antigos]. Com [trocarLogin] e um Authorization entre os novos,
+     * os cabeçalhos de login antigos que o site não mandou mais (Session, Personificado...) saem:
+     * o login guardado fica igual ao que o site usa agora, sem misturar sessão velha com a nova.
+     * O mesmo nome com outra caixa (Content-type e Content-Type) fica uma vez só, com o valor novo.
+     */
+    internal fun mesclarCabecalhos(antigos: Map<String, String>, novos: Map<String, String>, trocarLogin: Boolean): Map<String, String> {
+        val validos = novos.filter { (k, v) -> k.isNotBlank() && k.lowercase() !in ignorar && v.isNotBlank() }
+        val r = LinkedHashMap(antigos)
+        if (trocarLogin && validos.keys.any { it.equals("authorization", true) })
+            r.keys.removeAll { k -> LOGIN_CAB.containsMatchIn(k) && validos.keys.none { it.equals(k, true) } }
+        validos.forEach { (k, v) -> r.keys.removeAll { it != k && it.equals(k, true) }; r[k] = v }
+        return r
     }
 
     // ------------------------------------------------------------ vídeos "meus documentos"
@@ -525,7 +540,9 @@ object CursoApi {
         return IndiceCurso(slug, idEc(slug), nome, caps)
     }
 
-    private fun baixarAulaEc(ctx: Context, aulaId: String) = get(ctx, "$EC_API/api/aluno/aula/$aulaId")
+    /** Endereço dos dados de uma aula do Estratégia Concursos: o mesmo ao abrir a aula e ao renovar o link do vídeo. */
+    internal fun urlAulaEc(aulaId: String) = "$EC_API/api/aluno/aula/$aulaId"
+    private fun baixarAulaEc(ctx: Context, aulaId: String) = get(ctx, urlAulaEc(aulaId))
 
     private fun coletarMp4(x: Any?, saida: MutableList<String>) {
         when (x) {
@@ -717,6 +734,12 @@ object CursoApi {
     /** Vídeos do Concursos cujo link o servidor recusou: o próximo pedido busca um link novo. */
     private val forcarNovo: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    /** Aulas do Concursos cujo link novo o servidor acabou de negar (quando e por quê). */
+    private val falhaRenovar = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Exception>>()
+
+    /** O servidor do Estratégia negou um link novo de vídeo há pouco (a tela explica o que fazer). */
+    fun renovacaoFalhouAgora() = falhaRenovar.values.any { System.currentTimeMillis() - it.first < 120_000 }
+
     /** Marca o link do Concursos para ser trocado por um novo na próxima tentativa do player. */
     fun pedirLinkNovo(url: String?) {
         if (url == null || !url.contains("cdn.estrategiaconcursos.com.br")) return
@@ -746,11 +769,15 @@ object CursoApi {
         if (!forcado) renovados[chave]?.takeIf { !venceu(it) }?.let { return it }
         if (!forcado && !venceu(url)) return url
         if (!ehConcursos(slug) || aula.isBlank()) return url
+        // o servidor acabou de recusar esta aula: não pede de novo a cada tentativa do player
+        falhaRenovar[aula]?.let { (t, e) -> if (System.currentTimeMillis() - t < 30_000) { forcarNovo += chave; throw e } }
         val txt = try { baixarAulaEc(ctx, aula) } catch (e: Exception) {
             // sem link novo o vídeo para com 403: o motivo real fica no registro (antes sumia)
             Registro.erro(ctx.applicationContext, "Estratégia", "não consegui um link novo do vídeo (aula $aula)", e)
+            falhaRenovar[aula] = System.currentTimeMillis() to e
             throw e
         }
+        falhaRenovar.remove(aula)
         gravar(File(File(pasta(ctx, slug), "itens2"), "$aula.json"), txt)
         val todos = mutableListOf<String>(); coletarMp4(JSONObject(txt), todos)
         todos.forEach { u -> renovados[u.substringBefore('?')] = u }

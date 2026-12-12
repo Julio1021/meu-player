@@ -268,7 +268,7 @@ class MainActivity : AppCompatActivity() {
                     val x = o.optJSONObject(k) ?: return@forEach
                     val m = HashMap<String, String>()
                     x.keys().forEach { n -> m[n] = x.optString(n) }
-                    CursoApi.salvarCabecalhos(this, m, webView.settings.userAgentString, chave)
+                    CursoApi.salvarCabecalhos(this, m, webView.settings.userAgentString, chave, trocarLogin = chave == "cab_ec")
                 }
             }
         }

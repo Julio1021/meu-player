@@ -424,7 +424,7 @@ class QuestoesListaActivity : AppCompatActivity() {
     }
 
     private fun abrirSite(url: String) {
-        startActivity(Intent(this, QuestoesPaginaActivity::class.java).putExtra("url", url)
+        startActivity(Intent(this, QuestoesPaginaActivity::class.java).putExtra("url", url).putExtra("visual", true)
             .apply { if (url == filtro?.url) putExtra("filtro", filtro?.id) })
     }
 

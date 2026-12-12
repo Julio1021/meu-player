@@ -396,6 +396,7 @@ class QuestoesActivity : AppCompatActivity() {
     private fun abrir(f: Questoes.Filtro, doComeco: Boolean) {
         startActivity(Intent(this, QuestoesPaginaActivity::class.java)
             .putExtra("filtro", f.id)
+            .putExtra("visual", true)
             .putExtra("url", if (doComeco) f.url else f.ultima ?: f.url))
     }
 }
@@ -412,6 +413,8 @@ class QuestoesPaginaActivity : AppCompatActivity() {
     private var filtroId: String? = null
     private var investigarAoCarregar = false
     private var investigando = false
+    /** Visual do app por cima da página (QuestoesVisual.kt). Só quando aberto de um filtro ou questão. */
+    private var visual = false
 
     private fun dp(v: Int) = Ui.dp(this, v.toFloat())
     private fun cor(id: Int) = Ui.cor(this, id)
@@ -430,6 +433,7 @@ class QuestoesPaginaActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         filtroId = intent.getStringExtra("filtro")
         investigarAoCarregar = intent.getBooleanExtra("investigar", false)
+        visual = intent.getBooleanExtra("visual", false) && !investigarAoCarregar
         val url = intent.getStringExtra("url")?.takeIf { it.startsWith("https://") } ?: Questoes.INICIO
 
         val raiz = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(cor(R.color.mp_fundo)) }
@@ -474,9 +478,14 @@ class QuestoesPaginaActivity : AppCompatActivity() {
                 return true
             }
             override fun onPageStarted(view: WebView?, u: String?, favicon: Bitmap?) { carga.visibility = View.VISIBLE }
+            // o site troca de página sem recarregar (turbolinks): aplica o visual de novo
+            override fun doUpdateVisitedHistory(view: WebView?, u: String?, isReload: Boolean) {
+                if (visual) web.postDelayed({ aplicarVisual(web.url) }, 800)
+            }
             override fun onPageFinished(view: WebView?, u: String?) {
                 carga.visibility = View.GONE
                 lerTotal(u)
+                aplicarVisual(u)
                 if (investigarAoCarregar) { investigarAoCarregar = false; web.postDelayed({ investigar() }, 2500) }
             }
         }
@@ -510,6 +519,14 @@ class QuestoesPaginaActivity : AppCompatActivity() {
     override fun onDestroy() {
         if (::web.isInitialized) runCatching { (web.parent as? android.view.ViewGroup)?.removeView(web); web.destroy() }
         super.onDestroy()
+    }
+
+    private fun aplicarVisual(u: String?) {
+        if (!visual || isFinishing || isDestroyed || !Questoes.ehPaginaDeQuestoes(u)) return
+        QuestoesVisual.aplicar(web, this) { r ->
+            // a página pode ainda estar montando as questões: tenta mais uma vez
+            if (r == "sem" && visual && !isDestroyed) web.postDelayed({ if (visual && !isDestroyed) QuestoesVisual.aplicar(web, this) }, 1500)
+        }
     }
 
     /** Total de questões do filtro, se a página mostrar (só para o cartão da lista). */
@@ -554,13 +571,15 @@ class QuestoesPaginaActivity : AppCompatActivity() {
     }
 
     private fun menu() {
-        val itens = listOf("Investigar esta página", "Atualizar", "Página inicial de questões", "Abrir no navegador")
+        val itens = listOf(if (visual) "Mostrar o site completo" else "Usar o visual do app",
+            "Investigar esta página", "Atualizar", "Página inicial de questões", "Abrir no navegador")
         MaterialAlertDialogBuilder(this).setItems(itens.toTypedArray()) { _, i ->
             when (i) {
-                0 -> investigar()
-                1 -> web.reload()
-                2 -> web.loadUrl(Questoes.INICIO)
-                3 -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(web.url ?: Questoes.INICIO))) }
+                0 -> { visual = !visual; web.reload() }
+                1 -> investigar()
+                2 -> web.reload()
+                3 -> web.loadUrl(Questoes.INICIO)
+                4 -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(web.url ?: Questoes.INICIO))) }
             }
         }.show()
     }

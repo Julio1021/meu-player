@@ -93,6 +93,7 @@ var c=q[0].parentElement;for(var i=1;i<q.length;i++)c=anc(c,q[i]);
 var guarda=/modal|dialog|popup|toast|swal|alert|notif|paginat|pager|tooltip|dropdown|overlay|backdrop|loading|spinner/i;
 function manter(el){
  if(/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|TEMPLATE|HEAD)$/.test(el.tagName))return true;
+ if(el.matches&&el.matches('div.js-question'))return true;
  if(el.getAttribute('role')==='dialog'||el.getAttribute('aria-modal')==='true')return true;
  var n=(el.id||'')+' '+(typeof el.className==='string'?el.className:'');
  if(guarda.test(n))return true;
@@ -102,7 +103,6 @@ for(var n=c;n&&n!==document.documentElement;n=n.parentElement){
  var p=n.parentElement;if(!p)break;
  for(var j=0;j<p.children.length;j++){var s=p.children[j];if(s!==n&&!manter(s))s.classList.add('mp-oculto');}
  if(n!==document.body)n.classList.add('mp-trilho');}
-for(var k=0;k<c.children.length;k++){var f=c.children[k];if(!manter(f))f.classList.add('mp-oculto');}
 if(!window.__mpVisualOuvindo){window.__mpVisualOuvindo=true;
  var de=function(){setTimeout(function(){try{window.__mpVisualAplicar&&window.__mpVisualAplicar();}catch(e){}},300);};
  document.addEventListener('turbolinks:load',de);document.addEventListener('turbo:load',de);}

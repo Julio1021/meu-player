@@ -176,10 +176,6 @@ class PlaylistService : MediaSessionService() {
         if (p.playerError == null) return@Runnable
         // 1ª tentativa: o mesmo link (queda de conexão). Da 2ª em diante: link novo do VK
         // (trocar de rede já pede outro sozinho, pois o link vale só para o IP de quem pediu)
-        // Estratégia Concursos: link recusado (403) → já na 1ª tentativa pede um link novo ao site
-        val erroHttp = generateSequence(p.playerError as Throwable?) { it.cause }.take(8)
-            .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
-        if (erroHttp in setOf(401, 403, 404, 410)) p.currentMediaItem?.let { CursoApi.pedirLinkNovo(it.localConfiguration?.uri?.toString()) }
         if (tentativas >= 2) p.currentMediaItem?.let { Vk.esquecer(it.mediaId); Vk.esquecer(it.localConfiguration?.uri?.toString())
             Gran.esquecer(it.mediaId); Gran.esquecer(it.localConfiguration?.uri?.toString())
             PcloudCurso.esquecer(it.mediaId) }
@@ -193,28 +189,10 @@ class PlaylistService : MediaSessionService() {
 
     private val salvarPeriodico = object : Runnable {
         override fun run() {
-            // pausado, a posição já foi guardada na pausa: não há o que gravar
-            if (sessao?.player?.isPlaying == true) salvar()
+            salvar()
             handler.postDelayed(this, 5000)
         }
     }
-
-    /** Índice do vídeo anterior (para saber se a troca foi para o seguinte). */
-    private var indiceAnterior = -1
-
-    /** Começa o vídeo de onde parou (como ao tocar nele na lista), se ele ficou pela metade. */
-    private fun retomarDeOndeParou(player: Player, item: MediaItem?) {
-        val id = item?.mediaId ?: return
-        val e = Progresso.de(this, id)
-        if (!e.concluido && e.posicao > 5000 && (e.duracao == 0L || e.posicao < e.duracao * 95 / 100) && player.currentPosition < 2000)
-            player.seekTo(e.posicao)
-    }
-
-    /** Pausa a aula (fechar a janela flutuante no X). */
-    fun pausar() { sessao?.player?.pause() }
-
-    /** Ainda vai tentar de novo sozinho depois do erro atual. */
-    fun vaiTentarDeNovo() = tentativas < esperas.size
 
     override fun onCreate() {
         super.onCreate()
@@ -317,14 +295,7 @@ class PlaylistService : MediaSessionService() {
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 // terminou sozinho e passou para o próximo: o anterior está concluído
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) anterior?.let { Progresso.marcar(this@PlaylistService, it, true) }
-                // passou para o seguinte (sozinho, "A seguir" ou botão da notificação): retoma de onde
-                // parou nele, em vez de começar do zero e apagar a marca guardada
-                val idx = player.currentMediaItemIndex
-                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
-                    (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && indiceAnterior >= 0 && idx == indiceAnterior + 1)) retomarDeOndeParou(player, item)
-                indiceAnterior = idx
                 anterior = item?.mediaId
-                parouPeloTimer = false
                 tentativas = 0
                 item?.mediaId?.let { Progresso.ultimo(this@PlaylistService, PlaylistAtual.slug, PlaylistAtual.chapterId, it) }
                 adiantar(player)
@@ -335,22 +306,11 @@ class PlaylistService : MediaSessionService() {
                 if (state == Player.STATE_ENDED) player.currentMediaItem?.mediaId?.let { Progresso.marcar(this@PlaylistService, it, true) }
             }
 
-            override fun onPositionDiscontinuity(velha: Player.PositionInfo, nova: Player.PositionInfo, reason: Int) {
-                if (reason != Player.DISCONTINUITY_REASON_SEEK && reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION) return
-                // o usuário mexeu na barra depois do fim: a rede de segurança do "A seguir" não pula mais sozinha
-                if (reason == Player.DISCONTINUITY_REASON_SEEK) handler.removeCallbacks(seguranca)
-                // trocou de vídeo: guarda o ponto exato do anterior (sem perder até 5 s)
-                if (velha.mediaItemIndex != nova.mediaItemIndex) velha.mediaItem?.mediaId?.let { id ->
-                    if (velha.positionMs > 0) Progresso.posicao(this@PlaylistService, id, velha.positionMs, 0)
-                }
-            }
-
             override fun onPlaybackParametersChanged(pp: androidx.media3.common.PlaybackParameters) { aplicarControles() }
             override fun onRepeatModeChanged(modo: Int) { aplicarControles() }
 
             override fun onIsPlayingChanged(tocando: Boolean) {
                 salvar()
-                if (tocando) parouPeloTimer = false
                 // tocou 30 s seguidos depois de uma falha: zera a contagem de tentativas
                 handler.removeCallbacks(zerarTentativas)
                 if (tocando && tentativas > 0) handler.postDelayed(zerarTentativas, 30_000)
@@ -434,10 +394,8 @@ class PlaylistService : MediaSessionService() {
         // trocou de Wi-Fi para dados móveis (ou o contrário): ajusta a qualidade no modo automático
         runCatching {
             val cb = object : ConnectivityManager.NetworkCallback() {
-                // espera a rede assentar (o sinal oscila e dispara isto várias vezes): sem recarregar o vídeo à toa
-                override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) { handler.post { reavaliarRede() } }
-                // perdeu a rede: não troca a qualidade (sem rede tudo parece "dados móveis"), só segue o que já carregou
-                override fun onLost(n: Network) { handler.post { atualizarPrecarga() } }
+                override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) { handler.post { aplicarQualidade(); atualizarPrecarga() } }
+                override fun onLost(n: Network) { handler.post { aplicarQualidade(); atualizarPrecarga() } }
                 // a internet voltou: se o vídeo parou por falta de rede, retoma já
                 override fun onAvailable(n: Network) {
                     handler.post {
@@ -452,9 +410,6 @@ class PlaylistService : MediaSessionService() {
     }
 
     private val rede = java.util.concurrent.Executors.newSingleThreadExecutor()
-
-    private val aplicarRede = Runnable { aplicarQualidade(); atualizarPrecarga() }
-    private fun reavaliarRede() { handler.removeCallbacks(aplicarRede); handler.postDelayed(aplicarRede, 3000) }
 
     private var indiceNoFim = -1
     /** Rede de segurança do "A seguir": passa para o próximo se ninguém cancelou nem seguiu. */
@@ -597,8 +552,6 @@ class PlaylistService : MediaSessionService() {
     /** Aplica a qualidade atual (escolha salva + rede) à playlist, sem perder a posição. */
     fun aplicarQualidade() {
         val p = sessao?.player ?: return
-        // sem rede nenhuma, o sistema diz "medida": trocar a qualidade agora jogaria fora o que já carregou
-        if (runCatching { getSystemService(ConnectivityManager::class.java).activeNetwork == null }.getOrDefault(false)) return
         val modo = Qualidade.efetiva(this)
         if (modo == modoAplicado) return
         modoAplicado = modo

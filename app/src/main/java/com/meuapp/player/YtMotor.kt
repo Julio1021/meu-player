@@ -715,8 +715,6 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         if (durAtual > 0) Progresso.posicao(ctx, YouTube.chave(v.id), (durAtual * 1000).toLong(), (durAtual * 1000).toLong())
         if (timerFimDoVideo) {
             timerFimDoVideo = false
-            // parou de vez no fim do vídeo: solta o celular para dormir (o estado "terminou" o mantinha acordado)
-            manterAcordado(false)
             tela?.aviso("Timer: pausado no fim do vídeo")
             tela?.atualizar()
             return
@@ -757,8 +755,6 @@ function qualidade(q){try{var f=document.getElementById('p');if(f&&f.contentWind
         guardar()
         erroCodigo = codigo
         tela?.erro(codigo)
-        // vídeo parado no erro: não há o que tocar, então o celular pode dormir (antes ficava acordado até 4 h)
-        manterAcordado(false)
     }
 
     // ---------------------------------------------------------------- ajustes

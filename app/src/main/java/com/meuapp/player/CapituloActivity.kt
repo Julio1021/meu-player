@@ -35,13 +35,7 @@ class CapituloActivity : AppCompatActivity() {
     private var rolouParaAtual = false
     /** Situação dos downloads dos vídeos (lida uma vez por montagem da tela). */
     private var dl: Map<String, BaixarCapitulo.Estado> = emptyMap()
-    private val atualizador = Runnable { if (!isDestroyed && secoes != null && naFrente()) montar() }
-    /** Tela na frente (atualizar a cada 2,5 s só faz sentido assim; atrás do player, não). */
-    private fun naFrente() = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
-    /** Cada carga ganha um número: o resultado de uma carga mais antiga é descartado. */
-    private var geracao = 0
-    /** Atualização pela internet em andamento (o botão vira o indicador e ignora novos toques). */
-    private var atualizando = false
+    private val atualizador = Runnable { if (!isDestroyed && secoes != null) montar() }
     private lateinit var rolagem: ScrollView
 
     private fun dp(v: Int) = Ui.dp(this, v.toFloat())
@@ -80,43 +74,32 @@ class CapituloActivity : AppCompatActivity() {
     }
 
     private fun carregar(atualizar: Boolean) {
-        if (atualizar && atualizando) return
         erro = null
-        atualizando = atualizar && secoes != null
-        val g = ++geracao
-        // a thread usa o contexto do app: não segura a tela enquanto termina durações e legendas
-        val app = applicationContext
-        fun valida() = !isDestroyed && g == geracao
         montar()
         Thread {
             try {
-                val ind = CursoApi.indice(app, slug, atualizar = false)
+                val ind = CursoApi.indice(this, slug, atualizar = false)
                 val c = ind.capitulos.firstOrNull { it.chapterId == capId } ?: throw IllegalStateException("Capítulo não encontrado.")
-                runOnUiThread { if (valida()) { cap = c; montar() } }
-                val s = CursoApi.secoes(app, slug, c, atualizar) { feitos, total ->
+                runOnUiThread { if (!isDestroyed) { cap = c; montar() } }
+                val s = CursoApi.secoes(this, slug, c, atualizar) { feitos, total ->
                     runOnUiThread {
-                        if (!valida()) return@runOnUiThread
                         progressoTxt?.text = "Carregando as seções… $feitos de $total"
                         progressoBarra?.apply { isIndeterminate = false; max = total; progress = feitos }
                     }
                 }
-                runOnUiThread { if (valida()) { secoes = s; atualizando = false; montar() } }
+                runOnUiThread { if (!isDestroyed) { secoes = s; montar() } }
                 // durações que faltam (Concursos): descobertas por trás, depois que a lista já apareceu
-                CursoApi.completarDuracoesDoCapitulo(app, slug, s)?.let { novas ->
-                    CursoApi.salvarResumo(app, slug, c.chapterId, novas)
-                    runOnUiThread { if (valida()) { secoes = novas; montar() } }
+                CursoApi.completarDuracoesDoCapitulo(this, slug, s)?.let { novas ->
+                    CursoApi.salvarResumo(this, slug, c.chapterId, novas)
+                    runOnUiThread { if (!isDestroyed) { secoes = novas; montar() } }
                 }
-                CursoApi.baixarLegendas(app, s.flatMap { it.videos })
+                CursoApi.baixarLegendas(this, s.flatMap { it.videos })
             } catch (e: Exception) {
-                if (e !is SemLogin) Registro.erro(app, "Capítulo", "não carregou o capítulo", e)
+                if (e !is SemLogin) Registro.erro(applicationContext, "Capítulo", "não carregou o capítulo", e)
                 runOnUiThread {
-                    if (!valida()) return@runOnUiThread
-                    val msg = if (e is SemLogin) "Entre no site para carregar os vídeos (abra a aba Site e espere carregar)."
+                    if (isDestroyed) return@runOnUiThread
+                    erro = if (e is SemLogin) "Entre no site para carregar os vídeos (abra a aba Site e espere carregar)."
                         else e.message ?: "Não consegui carregar o capítulo."
-                    val tinhaLista = secoes != null
-                    atualizando = false
-                    // com a lista já na tela, a falha ao atualizar aparece num aviso (antes ficava invisível)
-                    if (tinhaLista) Ui.aviso(this, "Não atualizou: ${msg.take(120)}") else erro = msg
                     montar()
                 }
             }
@@ -146,11 +129,7 @@ class CapituloActivity : AppCompatActivity() {
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(8), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         topo.addView(origem, LinearLayout.LayoutParams(0, -2, 1f))
-        if (secoes != null) topo.addView(if (atualizando) FrameLayout(this).apply {
-            addView(com.google.android.material.progressindicator.CircularProgressIndicator(this@CapituloActivity).apply {
-                isIndeterminate = true; indicatorSize = dp(22); trackThickness = dp(3); contentDescription = "Atualizando"
-            }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        } else icone(R.drawable.ms_atualizar, "Atualizar") { carregar(atualizar = true) }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        if (secoes != null) topo.addView(icone(R.drawable.ms_atualizar, "Atualizar") { carregar(atualizar = true) }, LinearLayout.LayoutParams(dp(44), dp(44)))
         corpo.addView(topo, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = -dp(8) })
 
         val c = cap
@@ -559,7 +538,7 @@ class CapituloActivity : AppCompatActivity() {
         }
         corpo.addView(caixa, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(4) })
         // enquanto baixa, a tela se atualiza sozinha
-        if (fila > 0 && naFrente()) corpo.postDelayed(atualizador, 2500)
+        if (fila > 0) corpo.postDelayed(atualizador, 2500)
     }
 
     private fun opcoesFila(videos: List<VideoAula>) {
@@ -685,9 +664,8 @@ class CapituloActivity : AppCompatActivity() {
             }.getOrElse { e -> "ERRO: ${e.javaClass.simpleName}: ${e.message}" }
             val texto = "Meu Player ${versaoApp(this)}\n$rel"
             runOnUiThread {
-                // a tela pode ter sido recriada (girou): o diálogo antigo já não está na janela
-                runCatching { if (janela.isShowing) janela.dismiss() }
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                janela.dismiss()
+                if (isFinishing) return@runOnUiThread
                 getSystemService(android.content.ClipboardManager::class.java)
                     .setPrimaryClip(android.content.ClipData.newPlainText("Investigação", texto))
                 com.google.android.material.dialog.MaterialAlertDialogBuilder(this)

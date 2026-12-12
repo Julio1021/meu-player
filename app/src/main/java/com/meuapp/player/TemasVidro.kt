@@ -408,7 +408,7 @@ object TemasVidro {
     val CORUJA = TemaVidro(
         escuro = true, estilo = R.style.Theme_MeuPlayer_T_Coruja, estiloVideo = R.style.Theme_MeuPlayer_T_Coruja_Video,
         solido = c("091C32"), superficieSolida = c("12294A"),
-        cores = escuro(c("E5C068"), 0x2EE5C068, c("091C32"), c("F4F1E8"), c("A9B6C8"),
+        cores = escuro(c("E5C068"), c("1E3E68"), c("091C32"), c("F4F1E8"), c("A9B6C8"),
             0xF2102644.toInt(), c("17325A"), c("1F4373"), c("0C2240"), c("6BD6A0"), c("FF8A7A"), c("F2C14E")),
         base = intArrayOf(c("0F2645"), c("091C32"), c("061322")),
         brilhos = listOf(
@@ -429,7 +429,7 @@ object TemasVidro {
             c("DDE2E8"), c("1F4373"), c("0C2240"), c("1D8752"), c("C73A2E"), c("9A6400")),
         base = intArrayOf(c("F6F7F9"), c("E4E7EB"), c("CBD1D8")),
         brilhos = listOf(
-            TemaVidro.Luz(0x40C18B29, 1.0f, 0.0f, 0.5f),
+            TemaVidro.Luz(0x1AC18B29, 1.0f, 0.0f, 0.4f),
             TemaVidro.Luz(0x33163A66, 0.0f, 0.95f, 0.6f),
             TemaVidro.Luz(0xB3FFFFFF.toInt(), 0.2f, 0.12f, 0.38f)
         ),

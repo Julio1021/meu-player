@@ -52,8 +52,9 @@ for T in $TEMAS; do
   adb shell am start -W -n $P/.DownloadsActivity; foto "t${T}_6_downloads"
   adb shell am start -W -n $P/.AjustesActivity; foto "t${T}_7_ajustes"
   adb shell input swipe 540 1900 540 600 400; foto "t${T}_8_ajustes_rolada"
-  adb shell am start -W -n $P/.AjustesActivity; sleep 2
+  adb shell input swipe 540 1900 540 600 400; sleep 1
   tocar_texto "Tema"; foto "t${T}_9_temas"
+  adb shell input keyevent KEYCODE_BACK; sleep 1
   adb shell input keyevent 4; sleep 1
 done
 # o site (a página do Estratégia) só uma vez

@@ -333,7 +333,7 @@ class QuestoesActivity : AppCompatActivity() {
             isClickable = true
             foreground = ripple()
             contentDescription = "${f.nome}. Toque para abrir as questões"
-            setOnClickListener { abrir(f, doComeco = false) }
+            setOnClickListener { abrirLista(f) }
             setOnLongClickListener { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); opcoes(f, pos, total); true }
         }
         Ui.afundar(c)
@@ -344,7 +344,7 @@ class QuestoesActivity : AppCompatActivity() {
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
         t.addView(Ui.texto(this, f.nome, 16f, R.color.mp_texto, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
         val meta = listOfNotNull(f.total?.let { "$it questões" }, quando(f.quando),
-            if ((f.ultima ?: "").contains("page=")) "continua de onde parou" else null)
+            if ((f.ultima ?: "").contains("page=")) "no site, de onde parou" else null)
             .joinToString("  ·  ")
         t.addView(Ui.texto(this, meta, 13f, R.color.mp_texto2).apply { setPadding(0, dp(3), 0, 0) })
         c.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
@@ -360,14 +360,15 @@ class QuestoesActivity : AppCompatActivity() {
 
     private fun opcoes(f: Questoes.Filtro, pos: Int, total: Int) {
         val itens = ArrayList<Pair<String, () -> Unit>>()
-        itens += "Abrir do começo" to { abrir(f, doComeco = true) }
+        itens += "Abrir no site (de onde parou)" to { abrir(f, doComeco = false) }
+        itens += "Abrir no site do começo" to { abrir(f, doComeco = true) }
         itens += "Renomear" to { renomear(f) }
         if (pos > 0) itens += "Mover para cima" to { Questoes.mover(this, f.id, -1); montar() }
         if (pos < total - 1) itens += "Mover para baixo" to { Questoes.mover(this, f.id, 1); montar() }
         itens += "Apagar" to {
             MaterialAlertDialogBuilder(this).setTitle("Apagar \"${f.nome}\"?")
                 .setMessage("Só some daqui do app. Nada muda no site do Qconcursos.")
-                .setPositiveButton("Apagar") { _, _ -> Questoes.apagar(this, f.id); montar() }
+                .setPositiveButton("Apagar") { _, _ -> Questoes.apagar(this, f.id); QuestoesLeitura.apagarCache(this, f.id); montar() }
                 .setNegativeButton("Cancelar", null).show()
         }
         MaterialAlertDialogBuilder(this).setTitle(f.nome)
@@ -385,6 +386,11 @@ class QuestoesActivity : AppCompatActivity() {
 
     private fun novoFiltro() {
         startActivity(Intent(this, QuestoesPaginaActivity::class.java).putExtra("url", Questoes.INICIO))
+    }
+
+    /** Toque no cartão: as questões no visual do app (QuestoesLista.kt). */
+    private fun abrirLista(f: Questoes.Filtro) {
+        startActivity(Intent(this, QuestoesListaActivity::class.java).putExtra("filtro", f.id))
     }
 
     private fun abrir(f: Questoes.Filtro, doComeco: Boolean) {

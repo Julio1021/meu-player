@@ -23,4 +23,11 @@ class QuestoesTest {
         assertTrue(Questoes.mesmoFiltro("$base?a=1", "$base?a=1#x"))
         assertFalse(Questoes.mesmoFiltro("$base?a=1", "$base?a=2"))
     }
+
+    @Test
+    fun comPaginaTrocaSoAPagina() {
+        assertEquals("$base?a=1", QuestoesLeitura.comPagina("$base?a=1&page=3", 1))
+        assertEquals("$base?a=1&page=2", QuestoesLeitura.comPagina("$base?a=1", 2))
+        assertEquals("$base?page=4", QuestoesLeitura.comPagina("$base?page=2", 4))
+    }
 }

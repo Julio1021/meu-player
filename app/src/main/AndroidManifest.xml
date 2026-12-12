@@ -133,6 +133,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".QuestoesListaActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
+        <activity
             android:name=".QuestoesPaginaActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />

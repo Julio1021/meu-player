@@ -181,7 +181,7 @@ class OfflinePlayerActivity : AppCompatActivity() {
         super.onPause()
         player?.let {
             // sem vídeo carregado ainda (link da nuvem chegando ou falhou): não apaga a posição guardada
-            if (it.mediaItemCount > 0 && it.playbackState != Player.STATE_IDLE && it.playbackState != Player.STATE_ENDED) salvarPosicao(it.currentPosition)
+            if (it.mediaItemCount > 0 && it.playbackState != Player.STATE_ENDED) salvarPosicao(it.currentPosition)
             it.pause()
         }
     }

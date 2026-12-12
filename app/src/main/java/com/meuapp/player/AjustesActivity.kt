@@ -315,6 +315,9 @@ class AjustesActivity : AppCompatActivity() {
             else escolherParaBaixar()
         }
         divisor(baixar)
+        linha(baixar, null, "Nome do arquivo: só número e título", "Ex.: \"01 - Princípios e Fontes\"  ·  vale para os próximos downloads",
+            interruptor(BaixarCapitulo.nomeCurto(this), true) { BaixarCapitulo.definirNomeCurto(this, it) })
+        divisor(baixar)
         val itens = Downloads.lista(this)
         val noCel = itens.filter { it.status == Downloads.CONCLUIDO && it.uri != null }
         linha(baixar, R.drawable.ms_biblioteca, "Aulas no celular",

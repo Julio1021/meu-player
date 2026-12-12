@@ -404,12 +404,6 @@ class AjustesActivity : AppCompatActivity() {
         linha(c, R.drawable.ms_aulas, "Investigar o curso", "Relatório do índice do curso (para as playlists)") { abrir("investigar_curso") }
         linha(c, R.drawable.ms_video, "Investigar o vídeo da página aberta", "Relatório técnico do player do site") { abrir("investigar") }
         linha(c, R.drawable.ms_check_circulo, "Investigar \"aula concluída\"", "Para sincronizar o assistido com o site") { abrir("investigar_concluir") }
-        linha(c, R.drawable.ms_documento, "Investigar as questões", "Relatório da página de questões do Qconcursos (para a aba Questões)") {
-            folha.dismiss()
-            val f = Questoes.lista(this).firstOrNull()
-            startActivity(Intent(this, QuestoesPaginaActivity::class.java)
-                .putExtra("url", f?.url ?: Questoes.INICIO).putExtra("filtro", f?.id).putExtra("investigar", true))
-        }
         folha.setOnDismissListener { if (!isDestroyed) montar() }
         folha.setContentView(ScrollView(this).apply { addView(c) })
         folha.show()

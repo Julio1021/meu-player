@@ -395,8 +395,7 @@ class InvestigacaoActivity : AppCompatActivity() {
             setOnClickListener { finish() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         topo.addView(TextView(this).apply {
-            text = if (Investigacao.relatorio.startsWith("INVESTIGAÇÃO DO CURSO")) "Investigação do curso"
-                else if (Investigacao.relatorio.startsWith("INVESTIGAÇÃO DAS QUESTÕES")) "Investigação das questões" else "Investigação do vídeo"
+            text = if (Investigacao.relatorio.startsWith("INVESTIGAÇÃO DO CURSO")) "Investigação do curso" else "Investigação do vídeo"
             setTextColor(Ui.cor(this@InvestigacaoActivity, R.color.mp_texto))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             typeface = Typeface.DEFAULT_BOLD

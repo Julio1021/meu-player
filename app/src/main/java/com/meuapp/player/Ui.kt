@@ -663,11 +663,6 @@ class BarraNavegacao(
             }, aoSegurar = if (id == R.id.nav_aulas) ({ fecharPainel(true); segurarSite() }) else null),
                 android.widget.LinearLayout.LayoutParams(-1, -2))
         }
-        // Questões (Qconcursos): só no menu lateral, porque a barra de baixo aceita no máximo 5 botões
-        painel.addView(item(R.drawable.ms_documento, "Questões", act is QuestoesActivity, aoTocar = {
-            fecharPainel(true)
-            if (act !is QuestoesActivity) ir(act, R.id.nav_questoes)
-        }), android.widget.LinearLayout.LayoutParams(-1, -2))
         // no Site, "Baixar" (que flutuava sobre a página) mora aqui
         if (act is MainActivity) {
             painel.addView(View(act).apply { setBackgroundColor(Ui.cor(act, R.color.mp_linha)) },
@@ -745,7 +740,6 @@ class BarraNavegacao(
                 R.id.nav_baixar -> Intent(act, MainActivity::class.java).putExtra("acao", "baixar")
                 R.id.nav_downloads -> Intent(act, DownloadsActivity::class.java)
                 R.id.nav_ajustes -> Intent(act, AjustesActivity::class.java)
-                R.id.nav_questoes -> Intent(act, QuestoesActivity::class.java)
                 else -> return
             }
             if (act is MainActivity && id == R.id.nav_baixar) { act.acaoBaixar(); return }

@@ -123,19 +123,6 @@ class PlaylistsActivity : AppCompatActivity() {
         // cabeçalho
         val cab = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         cab.addView(Ui.texto(this, "Playlists", 28f, R.color.mp_texto, true), LinearLayout.LayoutParams(0, -2, 1f))
-        // Questões do Qconcursos (filtros salvos): abre a tela própria, sem mexer nas playlists
-        cab.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(16).toFloat())
-            setPadding(dp(10), dp(6), dp(12), dp(6))
-            isClickable = true; foreground = ripple()
-            contentDescription = "Questões do Qconcursos"
-            addView(ImageView(this@PlaylistsActivity).apply {
-                setImageResource(R.drawable.ms_documento); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
-            }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(6) })
-            addView(Ui.texto(this@PlaylistsActivity, "Questões", 13f, R.color.mp_destaque, true))
-            setOnClickListener { startActivity(Intent(this@PlaylistsActivity, QuestoesActivity::class.java)) }
-        }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
         if (slug != null) cab.addView(if (carregando) CircularProgressIndicator(this).apply {
             isIndeterminate = true; indicatorSize = dp(22); trackThickness = dp(3)
         } else ImageButton(this).apply {

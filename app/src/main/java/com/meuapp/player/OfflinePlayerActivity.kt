@@ -81,6 +81,10 @@ class OfflinePlayerActivity : AppCompatActivity() {
                             .setDefaultRequestProperties(Vk.cabecalhos(this@OfflinePlayerActivity) - "User-Agent")
                             .setAllowCrossProtocolRedirects(true))))
             }
+            // pausa em ligações e outros áudios, e ao tirar o fone (como o player das playlists)
+            .setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()
+                .setUsage(androidx.media3.common.C.USAGE_MEDIA).setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
+            .setHandleAudioBecomingNoisy(true)
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .build()
@@ -176,7 +180,8 @@ class OfflinePlayerActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         player?.let {
-            if (it.playbackState != Player.STATE_ENDED) salvarPosicao(it.currentPosition)
+            // sem vídeo carregado ainda (link da nuvem chegando ou falhou): não apaga a posição guardada
+            if (it.mediaItemCount > 0 && it.playbackState != Player.STATE_IDLE && it.playbackState != Player.STATE_ENDED) salvarPosicao(it.currentPosition)
             it.pause()
         }
     }

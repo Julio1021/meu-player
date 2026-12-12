@@ -411,14 +411,14 @@ object CursoApi {
 
     private fun pasta(ctx: Context, slug: String) = File(File(ctx.filesDir, "cursos"), slug).apply { mkdirs() }
     private fun ler(f: File) = if (f.exists()) runCatching { f.readText() }.getOrNull() else null
-    /** Grava inteiro ou nada: cada gravação usa o seu próprio temporário (duas threads no mesmo arquivo não se misturam). */
+    /** Grava inteiro ou nada. Como na 11.0, uma falha ao gravar nunca interrompe quem pediu
+     *  (o dado baixado continua valendo na memória). */
     private fun gravar(f: File, t: String) {
         f.parentFile?.mkdirs()
-        val tmp = File.createTempFile(f.name, ".tmp", f.parentFile)
-        try {
-            tmp.writeText(t)
-            synchronized(f.path.intern()) { if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) throw IOException("Não consegui gravar ${f.name}") } }
-        } finally { tmp.delete() }
+        val tmp = File(f.path + ".tmp")
+        runCatching {
+            synchronized(f.path.intern()) { tmp.writeText(t); if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) } }
+        }
     }
 
     // ------------------------------------------------------------ índice
@@ -714,6 +714,16 @@ object CursoApi {
 
     /** Links já renovados (o link assinado do Concursos vence depois de um tempo). */
     private val renovados = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** Vídeos do Concursos cujo link o servidor recusou: o próximo pedido busca um link novo. */
+    private val forcarNovo: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Marca o link do Concursos para ser trocado por um novo na próxima tentativa do player. */
+    fun pedirLinkNovo(url: String?) {
+        if (url == null || !url.contains("cdn.estrategiaconcursos.com.br")) return
+        val chave = url.substringBefore('?')
+        renovados.remove(chave)
+        forcarNovo += chave
+    }
 
     private fun venceu(u: String): Boolean {
         val exp = Regex("[?&]Expires=(\\d+)").find(u)?.groupValues?.get(1)?.toLongOrNull() ?: return false
@@ -728,11 +738,19 @@ object CursoApi {
 
     /** Link válido de um vídeo do Concursos da aula [aula] (busca a aula de novo se o link venceu). */
     fun renovarLink(ctx: Context, slug: String, aula: String, url: String): String {
-        if (!url.contains("cdn.estrategiaconcursos.com.br") || !venceu(url)) return url
+        if (!url.contains("cdn.estrategiaconcursos.com.br")) return url
         val chave = url.substringBefore('?')
-        renovados[chave]?.takeIf { !venceu(it) }?.let { return it }
+        // o servidor recusou o link (403) antes da hora marcada nele: pede um novo de qualquer jeito
+        val forcado = forcarNovo.remove(chave)
+        // link já renovado e ainda válido: usa ele (mesmo que o antigo ainda não tenha vencido no relógio)
+        if (!forcado) renovados[chave]?.takeIf { !venceu(it) }?.let { return it }
+        if (!forcado && !venceu(url)) return url
         if (!ehConcursos(slug) || aula.isBlank()) return url
-        val txt = baixarAulaEc(ctx, aula)
+        val txt = try { baixarAulaEc(ctx, aula) } catch (e: Exception) {
+            // sem link novo o vídeo para com 403: o motivo real fica no registro (antes sumia)
+            Registro.erro(ctx.applicationContext, "Estratégia", "não consegui um link novo do vídeo (aula $aula)", e)
+            throw e
+        }
         gravar(File(File(pasta(ctx, slug), "itens2"), "$aula.json"), txt)
         val todos = mutableListOf<String>(); coletarMp4(JSONObject(txt), todos)
         todos.forEach { u -> renovados[u.substringBefore('?')] = u }
@@ -1069,17 +1087,10 @@ object CursoApi {
         if (atualizar) rotaFalhouEm = 0L
         val r = carregarSecoes(ctx, slug, cap, cap.itens, atualizar, progresso, log)
         if (ehConcursos(slug) && r.isEmpty() && log.contains("HTTP 404")) {
-            // o Estratégia não reconhece esta aula: confere a lista do curso no site para saber se ela
-            // mudou de número (curso atualizado) ou se só não está disponível para a sua conta
-            val nova = runCatching { indice(ctx, slug, atualizar = true) }.getOrNull()
-            val existe = nova?.capitulos?.any { it.chapterId == cap.chapterId }
-            log.append("Aula não encontrada no site · lista do curso atualizada: ${nova != null} · aula ainda na lista: $existe\n")
+            // o servidor do Estratégia respondeu "Aula não encontrada": diz isso claramente (sem novos pedidos)
             diagnostico = log.toString()
-            throw IOException(when (existe) {
-                false -> "O Estratégia trocou esta aula de lugar ao atualizar o curso. A lista já foi atualizada: volte e abra a aula de novo."
-                true -> "O Estratégia diz que esta aula não está disponível para a sua conta (pode ainda não ter sido liberada). Confira no site."
-                null -> "O Estratégia não encontrou esta aula. Volte, toque em Atualizar na lista do curso e abra de novo."
-            })
+            throw IOException("O site do Estratégia respondeu que não encontrou esta aula (erro 404). " +
+                "Abra a aba Site, entre no Estratégia e espere carregar; depois volte e abra a aula de novo.")
         }
         val achados = r.flatMap { it.videos }
         log.append("Resultado: ${achados.size} vídeos · ${achados.sumOf { it.duracao } / 60} min\n")

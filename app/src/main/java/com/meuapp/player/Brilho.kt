@@ -19,7 +19,7 @@ interface Brilho {
     val estilo: Int
     val estiloVideo: Int
     fun cartao(raio: Float, borda: Int): GradientDrawable
-    fun cartaoDestaque(raio: Float, borda: Int): GradientDrawable
+    fun cartaoDestaque(raio: Float, borda: Int): Drawable
     fun fundo(ctx: Context): Drawable
 
     /** Cores do conteúdo dentro do cartão principal. */

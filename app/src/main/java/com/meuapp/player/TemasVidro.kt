@@ -1,7 +1,16 @@
 package com.meuapp.player
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -28,8 +37,17 @@ class TemaVidro(
     /** Cartão de destaque na cor principal. */
     private val destaque: IntArray,
     private val bordaDestaque: Int,
-    override val heroi: Brilho.Heroi
+    override val heroi: Brilho.Heroi,
+    /** Temas da coruja: moldura dourada do cartão de destaque (degradê, como o ícone). */
+    private val molduraOuro: IntArray? = null,
+    /** Temas da coruja: cor da trama de losangos (a textura do fundo do ícone). */
+    private val trama: Int = 0
 ) : Brilho {
+
+    companion object {
+        /** Trama de losangos dentro do cartão de destaque (sempre clara sobre o azul-marinho). */
+        private const val TRAMA_HEROI = 0x1AC8D8EE
+    }
 
     /** Um brilho do fundo: cor (com transparência), centro (0..1) e raio (fração do lado maior). */
     class Luz(val cor: Int, val x: Float, val y: Float, val raio: Float)
@@ -39,8 +57,20 @@ class TemaVidro(
     override fun cartao(raio: Float, borda: Int) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, vidro)
         .apply { cornerRadius = raio; setStroke(borda, bordaVidro) }
 
-    override fun cartaoDestaque(raio: Float, borda: Int) = GradientDrawable(GradientDrawable.Orientation.TL_BR, destaque)
-        .apply { cornerRadius = raio; setStroke(borda, bordaDestaque) }
+    override fun cartaoDestaque(raio: Float, borda: Int): Drawable {
+        val moldura = molduraOuro
+            ?: return GradientDrawable(GradientDrawable.Orientation.TL_BR, destaque).apply { cornerRadius = raio; setStroke(borda, bordaDestaque) }
+        // como o ícone: azul-marinho com a trama de losangos, dentro de uma moldura de ouro
+        val fio = borda * 3 / 2 + 1
+        val ouro = GradientDrawable(GradientDrawable.Orientation.TL_BR, moldura).apply { cornerRadius = raio }
+        val dentro = GradientDrawable(GradientDrawable.Orientation.TL_BR, destaque).apply { cornerRadius = raio - fio }
+        val camadas = mutableListOf<Drawable>(ouro, dentro)
+        if (trama != 0) camadas += Losangos(TRAMA_HEROI, passo = borda * 20f, traco = (borda * 0.7f).coerceAtLeast(1f), raio = raio - fio, desvanece = false)
+        return LayerDrawable(camadas.toTypedArray()).apply {
+            setLayerInset(1, fio, fio, fio, fio)
+            if (trama != 0) setLayerInset(2, fio, fio, fio, fio)
+        }
+    }
 
     override fun fundo(ctx: Context): Drawable {
         val dm = ctx.resources.displayMetrics
@@ -55,8 +85,61 @@ class TemaVidro(
                 gradientRadius = maior * l.raio
             }
         }
+        if (trama != 0) camadas += Losangos(trama, passo = dm.density * 26f, traco = dm.density * 1f)
         return LayerDrawable(camadas.toTypedArray())
     }
+}
+
+/**
+ * Trama de losangos (a textura do fundo dos ícones da coruja): duas famílias de
+ * linhas finas cruzadas. No fundo da tela ela vai sumindo de cima para baixo.
+ */
+class Losangos(
+    private val cor: Int, private val passo: Float, traco: Float,
+    private val raio: Float = 0f, private val desvanece: Boolean = true
+) : Drawable() {
+    private val tinta = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = traco; color = cor }
+    private val recorte = Path()
+    private var linhas = FloatArray(0)
+    /** Inclinação das linhas: losangos mais altos que largos, como no ícone. */
+    private val k = 1.45f
+
+    override fun onBoundsChange(b: Rect) {
+        super.onBoundsChange(b)
+        val w = b.width().toFloat(); val h = b.height().toFloat()
+        if (w <= 0f || h <= 0f) return
+        if (desvanece) {
+            val a = cor ushr 24
+            tinta.shader = LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(),
+                intArrayOf(cor, (cor and 0x00FFFFFF) or ((a * 40 / 100) shl 24), (cor and 0x00FFFFFF) or ((a * 12 / 100) shl 24)),
+                floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        }
+        recorte.reset()
+        if (raio > 0f) recorte.addRoundRect(RectF(b), raio, raio, Path.Direction.CW)
+        // linhas que cruzam o retângulo inteiro, nas duas direções
+        val l = ArrayList<Float>()
+        val alcance = h / k
+        var x = -alcance
+        while (x < w + alcance) {
+            l += b.left + x; l += b.top.toFloat(); l += b.left + x + alcance; l += b.bottom.toFloat()
+            l += b.left + x; l += b.top.toFloat(); l += b.left + x - alcance; l += b.bottom.toFloat()
+            x += passo
+        }
+        linhas = l.toFloatArray()
+    }
+
+    override fun draw(c: Canvas) {
+        if (linhas.isEmpty()) return
+        val salvo = c.save()
+        if (raio > 0f) c.clipPath(recorte)
+        c.drawLines(linhas, tinta)
+        c.restoreToCount(salvo)
+    }
+
+    override fun setAlpha(alpha: Int) { tinta.alpha = alpha; invalidateSelf() }
+    override fun setColorFilter(cf: ColorFilter?) { tinta.colorFilter = cf; invalidateSelf() }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
 object TemasVidro {
@@ -308,7 +391,56 @@ object TemasVidro {
         heroi = HEROI_BRANCO
     )
 
+    /** Conteúdo do cartão de destaque nos temas da coruja: texto claro, ouro na barra e nos ícones. */
+    private val HEROI_CORUJA = Brilho.Heroi(
+        texto = 0xFFF6F1E3.toInt(), texto2 = 0xC2F6F1E3.toInt(),
+        barra = 0xFFE5C068.toInt(), trilho = 0x2EFFFFFF,
+        quadro = 0x12FFFFFF, quadroBorda = 0x40E5C068,
+        icone = 0xFF091C32.toInt(), iconeFundo1 = 0xFFE5C068.toInt(), iconeFundo2 = 0xFFE5C068.toInt()
+    )
+
+    /** Ouro do ícone (amostrado: #EDCE82 no brilho, #C18B29 na sombra), em moldura. */
+    private val OURO = intArrayOf(c("F3DA94"), c("D6A945"), c("A9761F"), c("E9C877"))
+    /** Azul-marinho do ícone (#091C32), um pouco mais claro no alto. */
+    private val MARINHO = intArrayOf(c("17375F"), c("0E2747"), c("08182C"))
+
+    /** Coruja Noite — azul-marinho e ouro, das cores do ícone azul (escuro). */
+    val CORUJA = TemaVidro(
+        escuro = true, estilo = R.style.Theme_MeuPlayer_T_Coruja, estiloVideo = R.style.Theme_MeuPlayer_T_Coruja_Video,
+        solido = c("091C32"), superficieSolida = c("12294A"),
+        cores = escuro(c("E5C068"), c("1E3E68"), c("091C32"), c("F4F1E8"), c("A9B6C8"),
+            0xF2102644.toInt(), c("17325A"), c("1F4373"), c("0C2240"), c("6BD6A0"), c("FF8A7A"), c("F2C14E")),
+        base = intArrayOf(c("0F2645"), c("091C32"), c("061322")),
+        brilhos = listOf(
+            TemaVidro.Luz(0x3DE5C068, 1.0f, 0.0f, 0.55f),
+            TemaVidro.Luz(0x662A5C9E, 0.0f, 0.9f, 0.6f),
+            TemaVidro.Luz(0x1FFFFFFF, 0.15f, 0.08f, 0.32f)
+        ),
+        vidro = intArrayOf(0xE6163259.toInt(), 0xE0112A4C.toInt(), 0xDB0D2340.toInt()), bordaVidro = 0x24FFFFFF,
+        destaque = MARINHO, bordaDestaque = 0x59E5C068,
+        heroi = HEROI_CORUJA, molduraOuro = OURO, trama = 0x1FB8CCE8
+    )
+
+    /** Coruja Prata — prata e azul-marinho, com ouro, das cores do ícone cinza (claro). */
+    val CORUJA_PRATA = TemaVidro(
+        escuro = false, estilo = R.style.Theme_MeuPlayer_T_CorujaPrata, estiloVideo = R.style.Theme_MeuPlayer_T_CorujaPrata_Video,
+        solido = c("E9ECF0"), superficieSolida = Color.WHITE,
+        cores = claro(c("163A66"), c("0B1B30"), c("556275"), 0xCCE8EBEF.toInt(), 0x240B1B30,
+            c("DDE2E8"), c("1F4373"), c("0C2240"), c("1D8752"), c("C73A2E"), c("9A6400")),
+        base = intArrayOf(c("F6F7F9"), c("E4E7EB"), c("CBD1D8")),
+        brilhos = listOf(
+            TemaVidro.Luz(0x1AC18B29, 1.0f, 0.0f, 0.4f),
+            TemaVidro.Luz(0x33163A66, 0.0f, 0.95f, 0.6f),
+            TemaVidro.Luz(0xB3FFFFFF.toInt(), 0.2f, 0.12f, 0.38f)
+        ),
+        vidro = intArrayOf(0xFAFFFFFF.toInt(), 0xF0FFFFFF.toInt(), 0xE6FFFFFF.toInt()), bordaVidro = 0xFFFFFFFF.toInt(),
+        destaque = MARINHO, bordaDestaque = 0x59E5C068,
+        heroi = HEROI_CORUJA, molduraOuro = OURO, trama = 0x1A163A66
+    )
+
     fun de(id: Int): TemaVidro = when (id) {
+        App.TEMA_CORUJA -> CORUJA
+        App.TEMA_CORUJA_PRATA -> CORUJA_PRATA
         App.TEMA_QCONCURSOS -> QCONCURSOS
         App.TEMA_CARREIRAS -> CARREIRAS
         App.TEMA_ESTRATEGIA -> ESTRATEGIA

@@ -73,6 +73,16 @@ class PlaylistsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         barra.aoVoltar()
+        // primeira vez com o visual novo: um aviso, com volta ao tema de antes
+        App.temaAntesDaCoruja(this)?.let { antes ->
+            window.decorView.postDelayed({
+                if (isFinishing || isDestroyed) return@postDelayed
+                Ui.aviso(this, "Visual novo: tema Coruja, nas cores do seu ícone", "Voltar ao anterior") {
+                    App.definirTema(this, antes)
+                    window.decorView.post { if (!isFinishing && !isDestroyed && !isChangingConfigurations) recreate() }
+                }
+            }, 700)
+        }
         // YouTube: entra em "Meus cursos" quando há playlists na aba YouTube
         YtSite.garantir(this)
         // da internet só quando falta o índice, o login falhou ou ele tem mais de 6 h
@@ -656,15 +666,21 @@ class PlaylistsActivity : AppCompatActivity() {
         }
         val h = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
             background = Ui.cartaoDestaque(this@PlaylistsActivity, 26f)
-            setPadding(dp(18), dp(18), dp(18), dp(18))
+            setPadding(dp(20), dp(18), dp(20), dp(18))
             clipToOutline = true
         }
-        h.addView(txt("Progresso do curso", 14f, suave))
-        h.addView(txt(if (total > 0) "$pct%" else "—", 40f, branco, true).apply { setPadding(0, dp(2), 0, 0) })
-        h.addView(txt(if (total > 0) "${Nomes.duracaoCurta(visto.toInt())} de ${Nomes.duracaoCurta(total.toInt())} assistidas" else "Abra os capítulos para medir o progresso",
-            13.5f, suave).apply { setPadding(0, 0, 0, dp(12)) })
+        // número grande à esquerda (na letra dos títulos), o resumo ao lado
+        val topoH = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        topoH.addView(Ui.titulo(txt(if (total > 0) "$pct%" else "—", 52f, hc.barra)).apply {
+            includeFontPadding = false; letterSpacing = -0.03f
+        })
+        val ladoH = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, dp(6)) }
+        ladoH.addView(txt("Progresso do curso", 13.5f, branco, true))
+        ladoH.addView(txt(if (total > 0) "${Nomes.duracaoCurta(visto.toInt())} de ${Nomes.duracaoCurta(total.toInt())} assistidas" else "Abra os capítulos para medir o progresso",
+            13f, suave).apply { setPadding(0, dp(2), 0, 0) })
+        topoH.addView(ladoH, LinearLayout.LayoutParams(0, -2, 1f))
+        h.addView(topoH, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
         h.addView(LinearProgressIndicator(this).apply {
             max = 100; progress = pct.coerceIn(0, 100)
             trackThickness = dp(6); trackCornerRadius = dp(3)
@@ -683,7 +699,7 @@ class PlaylistsActivity : AppCompatActivity() {
             addView(LinearLayout(this@PlaylistsActivity).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0)
                 addView(txt(rotulo, 12.5f, suave))
-                addView(txt(valor, 16.5f, branco, true))
+                addView(Ui.titulo(txt(valor, 17f, branco)))
             })
         }
         quadros.addView(quadro(R.drawable.ms_timer, "Faltam", if (total > 0) Nomes.duracaoCurta((total - visto).toInt()) else "—", hc.iconeFundo1),

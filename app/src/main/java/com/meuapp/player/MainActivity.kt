@@ -718,7 +718,8 @@ class MainActivity : AppCompatActivity() {
             }
         fun texto(t: String, tam: Float, cor: Int, negrito: Boolean = false) = TextView(this).apply {
             text = t; textSize = tam; setTextColor(cor)
-            if (negrito) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            if (negrito && tam >= Ui.TAMANHO_TITULO) Ui.titulo(this)
+            else if (negrito) setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
 
         // Seções com o mesmo título seguidas viram uma só.
@@ -763,7 +764,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { dlg.dismiss() }
         }, android.widget.LinearLayout.LayoutParams(dp(48), dp(48)))
         val cabecalho = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
-        cabecalho.addView(texto("BAIXAR CAPÍTULO", 11f, corSuave, true).apply { letterSpacing = 0.08f })
+        cabecalho.addView(texto("Baixar capítulo", 13f, corSuave, true))
         cabecalho.addView(texto(r.titulo.ifBlank { "Capítulo" }, 18f, corTexto, true).apply {
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         })
@@ -859,7 +860,7 @@ class MainActivity : AppCompatActivity() {
             gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(18), dp(4), dp(6))
         }
-        linhaLista.addView(texto("VÍDEOS", 11f, corSuave, true).apply { letterSpacing = 0.08f },
+        linhaLista.addView(Ui.titulo(texto("Vídeos", 15f, corSuave)),
             android.widget.LinearLayout.LayoutParams(0, -2, 1f))
         val todos = texto("Desmarcar todos", 13f, corDestaque, true)
         linhaLista.addView(todos)

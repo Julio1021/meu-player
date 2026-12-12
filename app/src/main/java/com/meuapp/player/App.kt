@@ -12,6 +12,7 @@ import java.util.WeakHashMap
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        estrearCoruja(this)
         temaAtual = tema(this)
         aplicarTema(this)
         // guarda o motivo se o app fechar sozinho (mostrado na próxima abertura)
@@ -80,6 +81,9 @@ class App : Application() {
         const val TEMA_AZUL_CEU = 18
         // tema claro novo: turquesa sobre água clara
         const val TEMA_TURQUESA = 19
+        // os temas da coruja, das cores dos dois ícones do app
+        const val TEMA_CORUJA = 20
+        const val TEMA_CORUJA_PRATA = 21
 
         @Volatile var temaAtual = TEMA_LAVANDA
             private set
@@ -96,12 +100,34 @@ class App : Application() {
         /** Converte os temas antigos (eram 15) para um dos atuais. */
         private fun normalizar(t: Int) = when (t) {
             TEMA_LAVANDA, TEMA_SAFIRA, TEMA_VIDRO, TEMA_ESMERALDA, TEMA_RUBI,
-            TEMA_QCONCURSOS, TEMA_CARREIRAS, TEMA_ESTRATEGIA, TEMA_AZUL_CEU, TEMA_TURQUESA -> t
+            TEMA_QCONCURSOS, TEMA_CARREIRAS, TEMA_ESTRATEGIA, TEMA_AZUL_CEU, TEMA_TURQUESA,
+            TEMA_CORUJA, TEMA_CORUJA_PRATA -> t
             4, 14 -> TEMA_ESMERALDA                // Floresta, Eclipse claro
             7, 11, 12 -> TEMA_SAFIRA               // Oceano, Neblina, Aurora
             8 -> TEMA_RUBI                         // Pêssego
             10, 13 -> TEMA_VIDRO                   // Café, Eclipse
             else -> TEMA_LAVANDA                   // Sistema, Ameixa
+        }
+
+        /**
+         * Visual novo (v11): na primeira abertura, troca uma vez para o tema da coruja
+         * que combina com o ícone em uso (azul → Coruja Noite, cinza → Coruja Prata).
+         * O tema anterior fica guardado para o aviso "Voltar ao anterior".
+         */
+        private fun estrearCoruja(ctx: Context) {
+            val p = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE)
+            if (p.getBoolean("repaginada_vista", false)) return
+            val novo = if (runCatching { IconeApp.atual(ctx) }.getOrNull() == IconeApp.CINZA) TEMA_CORUJA_PRATA else TEMA_CORUJA
+            p.edit().putInt("tema_antes_coruja", p.getInt("tema", TEMA_LAVANDA)).putInt("tema", novo)
+                .putBoolean("repaginada_vista", true).putBoolean("repaginada_aviso", false).apply()
+        }
+
+        /** Tema de antes do visual novo, enquanto o aviso ainda não foi mostrado (null: nada a oferecer). */
+        fun temaAntesDaCoruja(ctx: Context): Int? {
+            val p = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE)
+            if (p.getBoolean("repaginada_aviso", true)) return null
+            p.edit().putBoolean("repaginada_aviso", true).apply()
+            return p.getInt("tema_antes_coruja", -1).takeIf { it >= 0 }?.let { normalizar(it) }?.takeIf { it != tema(ctx) }
         }
 
         fun tema(ctx: Context): Int {

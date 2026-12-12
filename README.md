@@ -25,6 +25,22 @@ tela e a navegação é a de sempre. O player fecha de vez quando o usuário pau
 o 2º plano está desligado, a playlist terminou ou o vídeo deu erro. Cada Voltar
 fica registrado em Ajustes > Sobre > "Diagnóstico do 2º plano do YouTube".
 
+## Visual novo: Coruja (v11.0)
+
+Dois temas tirados das cores dos ícones da coruja, que viram o padrão na
+primeira abertura (o tema segue o ícone escolhido): **Coruja Noite**
+(azul-marinho `#091C32` e ouro `#E5C068`, do ícone azul) e **Coruja
+Prata** (prata `#E9ECF0`, azul-marinho `#163A66` e ouro, do ícone cinza).
+Um aviso na primeira vez oferece "Voltar ao anterior". O fundo ganhou a
+trama de losangos do ícone, bem leve, e o cartão de progresso virou o
+próprio ícone: azul-marinho com moldura dourada e a trama por cima, com o
+número grande à esquerda. Letras novas, livres (licenças em `licencas/`):
+Bricolage Grotesque nos títulos e Figtree no resto; os rótulos de seção
+deixaram de ser em maiúsculas. Os ícones da coruja não mudaram. O player,
+o 2º plano do YouTube, o VK/pCloud, o progresso, os logins e os
+downloads não mudam. Os prints das telas saem pelo workflow
+`Prints das telas` (só no ramo `repaginada`).
+
 ## Tema Azul Céu (v10.12)
 
 Tema claro novo em Ajustes > Aparência > Tema: fundo quase branco com

@@ -351,7 +351,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         // ---- painel de baixo (retrato): título, concluir e a lista
         val conteudo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(14), 0, dp(24)) }
         pTitulo = TextView(this).apply {
-            setTextColor(cor(R.color.mp_texto)); textSize = 19f; setTypeface(typeface, Typeface.BOLD)
+            setTextColor(cor(R.color.mp_texto)); textSize = 19f; Ui.titulo(this)
             setPadding(dp(18), 0, dp(18), dp(4))
         }
         pSub = TextView(this).apply { setTextColor(cor(R.color.mp_texto2)); textSize = 13.5f; setPadding(dp(18), 0, dp(18), 0) }
@@ -715,7 +715,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             setPadding(dp(18), dp(12), dp(18), dp(10))
         }
         aSeguirRotulo = TextView(this).apply {
-            textSize = 11.5f; letterSpacing = 0.12f; setTypeface(typeface, Typeface.BOLD)
+            textSize = 13f; setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.parseColor("#B3FFFFFF"))
         }
         caixa.addView(aSeguirRotulo)
@@ -783,7 +783,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         val prox = c.getMediaItemAt(c.nextMediaItemIndex)
         val secao = PlaylistAtual.secaoDe[prox.mediaId] ?: ""
         fimDoCapitulo = false
-        aSeguirRotulo.text = "A SEGUIR"
+        aSeguirRotulo.text = "A seguir"
         aSeguirTitulo.text = prox.mediaMetadata.title ?: "Próximo vídeo"
         aSeguirSub.text = listOfNotNull(secao.ifBlank { null }, "${c.nextMediaItemIndex + 1} de ${c.mediaItemCount}").joinToString("  ·  ")
         aSeguirIcone.setImageResource(R.drawable.ms_play)
@@ -810,7 +810,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         val ids = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
         val feitos = ids.count { Progresso.de(this, it).concluido }
         fimDoCapitulo = true
-        aSeguirRotulo.text = "FIM DO CAPÍTULO"
+        aSeguirRotulo.text = "Fim do capítulo"
         aSeguirTitulo.text = PlaylistAtual.nomeCapitulo.ifBlank { "Capítulo concluído" }
         aSeguirSub.text = "$feitos de ${ids.size} vídeos concluídos"
         aSeguirIcone.setImageResource(R.drawable.ms_check)

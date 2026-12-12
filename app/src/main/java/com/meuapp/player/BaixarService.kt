@@ -494,6 +494,7 @@ class BaixarService : Service() {
         // Gran Cursos: o endereço do app vira o link atual do .mp4 na qualidade pedida
         if (Gran.ehPseudo(src)) {
             src = Gran.resolver(this, src); t.p.put("src", src); t.anota("Link do Gran obtido")
+            runCatching { t.anota(Gran.explicar(this, origem, src)) }
         }
         if (PcloudCurso.ehPseudo(src)) {
             src = try { PcloudCurso.resolver(this, src, paraBaixar = true) }
@@ -688,7 +689,23 @@ class BaixarService : Service() {
             }.ifBlank { null }
             progresso(t, if (total > 0) (lidos * 100 / total).toInt().coerceAtMost(99) else 0, extra)
         }
+        anotarResolucao(t, dest)
         return salvarNaGaleria(dest, nomeSeguro(t.titulo) + ".mp4", "video/mp4")
+    }
+
+    /** Só para o diagnóstico: largura × altura lidas do próprio arquivo baixado. */
+    private fun anotarResolucao(t: Tarefa, arquivo: File) {
+        runCatching {
+            val r = android.media.MediaMetadataRetriever()
+            try {
+                r.setDataSource(arquivo.path)
+                val l = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                val a = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                val taxa = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()
+                t.anota("Resolução do arquivo baixado: ${l ?: "?"} × ${a ?: "?"}" +
+                    (taxa?.takeIf { it > 0 }?.let { " · " + String.format(java.util.Locale("pt", "BR"), "%.1f Mbps", it / 1_000_000.0) } ?: ""))
+            } finally { runCatching { r.release() } }
+        }.onFailure { t.anota("Resolução do arquivo baixado: não consegui ler (${it.javaClass.simpleName})") }
     }
 
     /**

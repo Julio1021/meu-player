@@ -351,7 +351,8 @@ object Gran {
     }
 
     /** Arquivos de uma aula, lidos da sala de aula do site (guardados por um tempo). */
-    private class Info(val quando: Long, val fontes: List<Pair<Int, String>>, val legenda: String?)
+    private class Info(val quando: Long, val fontes: List<Pair<Int, String>>, val legenda: String?,
+                       val rotulos: Map<String, String> = emptyMap())   // link → nome que o site deu à qualidade
     private val infos = ConcurrentHashMap<String, Info>()
 
     /** Aulas sem legenda no site (não pergunta de novo a cada abertura). */
@@ -396,11 +397,12 @@ object Gran {
         val o = JSONObject(get(ctx, "$SITE/aluno/sala-de-aula/video/co/${enc(curso)}/a/${enc(aula)}"))
         val player = o.optJSONObject("player") ?: o.optJSONObject("data")?.optJSONObject("player") ?: JSONObject()
         val fontes = ArrayList<Pair<Int, String>>()
+        val rotulos = HashMap<String, String>()
         val src = player.optJSONArray("sources") ?: JSONArray()
         for (i in 0 until src.length()) {
             val s = src.optJSONObject(i) ?: continue
             val f = absoluto(s.optString("file").ifBlank { s.optString("src") })
-            if (f.startsWith("http")) fontes += altura(s.optString("label")) to f
+            if (f.startsWith("http")) { fontes += altura(s.optString("label")) to f; rotulos[f] = s.optString("label") }
         }
         if (fontes.isEmpty()) player.optString("file").takeIf { it.isNotBlank() }?.let { fontes += 0 to absoluto(it) }
         val leg = (player.optJSONObject("caption")?.optString("src")
@@ -410,7 +412,7 @@ object Gran {
             ?: o.optJSONObject("_links")?.optString("legenda")?.takeIf { it.isNotBlank() && it != "null" }?.let(::absoluto)
         // altura desconhecida vai para o fim (tratada como a melhor) só se for a única
         val ordenadas = fontes.distinctBy { it.second }.sortedBy { it.first }
-        return Info(System.currentTimeMillis(), ordenadas, leg).also { infos[k] = it }
+        return Info(System.currentTimeMillis(), ordenadas, leg, rotulos).also { infos[k] = it }
     }
 
     /** Troca o endereço fixo do app pelo link atual do arquivo na qualidade pedida. */
@@ -427,6 +429,21 @@ object Gran {
             else -> conhecidas.lastOrNull() ?: fs.last()                                                    // a maior
         }
         return escolhida.second
+    }
+
+    /**
+     * Só para o diagnóstico do download: as qualidades que o site ofereceu para a aula
+     * (nome que o site deu e a altura que o app entendeu) e qual delas é o link [escolhido].
+     */
+    fun explicar(ctx: Context, pseudo: String, escolhido: String): String {
+        val p = pseudo.removePrefix(MP).split('/')
+        if (p.size < 3) return "Gran: endereço sem qualidade"
+        val i = info(ctx, original(p[0]), original(p[1]))
+        fun nome(f: Pair<Int, String>) = "\"" + i.rotulos[f.second].orEmpty().ifBlank { "sem nome" } + "\"" +
+            if (f.first > 0) " (${f.first}p)" else " (altura desconhecida)"
+        val ofereceu = i.fontes.joinToString(" · ") { nome(it) }
+        val pegou = i.fontes.firstOrNull { it.second == escolhido }?.let { nome(it) } ?: "?"
+        return "Gran ofereceu ${i.fontes.size}: $ofereceu\nGran: pedido \"${p[2].substringBefore('.')}\", o app pegou $pegou"
     }
 
     /** Baixa as legendas das aulas (WebVTT; converte se o site mandar SRT). Devolve quantas gravou. */

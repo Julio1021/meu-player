@@ -558,7 +558,7 @@ class DownloadsActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, pos: Int) {
             when (val l = linhas[pos]) {
-                is Linha.Cabecalho -> (h.itemView as TextView).text = l.texto.uppercase()
+                is Linha.Cabecalho -> (h.itemView as TextView).text = l.texto
                 is Linha.Aula -> (h as CartaoAula).ligar(l.item)
                 is Linha.Grupo -> (h as CartaoGrupo).ligar(l)
             }

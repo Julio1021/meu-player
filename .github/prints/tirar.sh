@@ -42,7 +42,7 @@ for T in $TEMAS; do
   adb shell "run-as $P sh -c 'cat > files/youtube.json'" < $DADOS/youtube.json
   adb shell "run-as $P sh -c 'cat > files/progresso.json'" < $DADOS/progresso.json
   adb shell "run-as $P sh -c 'rm -rf files/cursos'"
-  printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><int name=\"tema\" value=\"$T\" /><boolean name=\"dica_alca\" value=\"true\" /><boolean name=\"repaginada_vista\" value=\"true\" /><boolean name=\"barra_baixo\" value=\"true\" /></map>" \
+  printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><int name=\"tema\" value=\"$T\" /><boolean name=\"dica_alca\" value=\"true\" /><boolean name=\"repaginada_vista\" value=\"true\" /><boolean name=\"repaginada_aviso\" value=\"true\" /><boolean name=\"barra_baixo\" value=\"true\" /></map>" \
     | adb shell "run-as $P sh -c 'cat > shared_prefs/ui.xml'"
   adb shell am start -W -n $P/.PlaylistsActivity; ESPERA=6 foto "t${T}_1_playlists"
   adb shell input swipe 540 1900 540 700 400; foto "t${T}_2_playlists_rolada"

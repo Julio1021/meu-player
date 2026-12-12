@@ -135,27 +135,49 @@ object Ui {
     }
 
     /** Cartão principal da tela, na cor principal do tema. */
-    fun cartaoDestaque(ctx: Context, raioDp: Float = 20f): GradientDrawable =
+    fun cartaoDestaque(ctx: Context, raioDp: Float = 20f): android.graphics.drawable.Drawable =
         App.brilho.cartaoDestaque(dp(ctx, raioDp).toFloat(), dp(ctx, 1f))
 
     fun texto(ctx: Context, t: CharSequence, sp: Float, corId: Int, negrito: Boolean = false) = TextView(ctx).apply {
         text = t
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
         setTextColor(cor(ctx, corId))
-        if (negrito) setTypeface(typeface, android.graphics.Typeface.BOLD)
+        // títulos (texto grande em negrito) usam a letra dos títulos; o resto, a do texto
+        if (negrito && sp >= TAMANHO_TITULO) titulo(this)
+        else if (negrito) setTypeface(typeface, android.graphics.Typeface.BOLD)
     }
 
-    /** Rótulo pequeno em maiúsculas (cabeçalho de seção). */
+    /** A partir deste tamanho (sp), texto em negrito vira título. */
+    const val TAMANHO_TITULO = 17f
+
+    private var letraTitulo: android.graphics.Typeface? = null
+    private var letraTexto: android.graphics.Typeface? = null
+
+    /** Bricolage Grotesque: a letra dos títulos. */
+    fun fonteTitulo(ctx: Context): android.graphics.Typeface =
+        letraTitulo ?: (runCatching { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.titulo) }.getOrNull()
+            ?: android.graphics.Typeface.DEFAULT_BOLD).also { letraTitulo = it }
+
+    /** Figtree: a letra do texto (as telas já recebem pelo tema; aqui para quem cria a letra na mão). */
+    fun fonteTexto(ctx: Context): android.graphics.Typeface =
+        letraTexto ?: (runCatching { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.corpo) }.getOrNull()
+            ?: android.graphics.Typeface.DEFAULT).also { letraTexto = it }
+
+    /** Põe o texto na letra dos títulos, em negrito. */
+    fun <T : TextView> titulo(tv: T): T {
+        tv.setTypeface(android.graphics.Typeface.create(fonteTitulo(tv.context), android.graphics.Typeface.BOLD))
+        tv.letterSpacing = -0.01f
+        return tv
+    }
+
     /** Faz o cartão/botão "afundar" de leve ao toque. */
     fun afundar(v: View): View {
         runCatching { v.stateListAnimator = android.animation.AnimatorInflater.loadStateListAnimator(v.context, R.animator.afundar) }
         return v
     }
 
-    /** Rótulo de seção: em maiúsculas, na cor do tema. */
-    fun rotulo(ctx: Context, t: String) = texto(ctx, t.uppercase(), 11.5f, R.color.mp_destaque, true).apply {
-        letterSpacing = 0.08f
-    }
+    /** Rótulo de seção: na letra dos títulos, na cor do tema (sem maiúsculas forçadas). */
+    fun rotulo(ctx: Context, t: String) = titulo(texto(ctx, t, 15f, R.color.mp_destaque))
 
     /** Selo arredondado colorido (ex.: "No pCloud", "360p"). */
     fun selo(ctx: Context, t: String, corId: Int, fundoId: Int) = texto(ctx, t, 11.5f, corId, true).apply {

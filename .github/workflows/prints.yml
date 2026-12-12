@@ -7,6 +7,9 @@ on:
     branches: [repaginada]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   prints:
     runs-on: ubuntu-latest
@@ -45,3 +48,14 @@ jobs:
         with:
           name: prints
           path: prints/
+      - name: Guardar prints no ramo prints-telas
+        if: always()
+        run: |
+          [ -d prints ] || exit 0
+          cd prints
+          git init -q -b prints-telas
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Prints de ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" prints-telas

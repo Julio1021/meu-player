@@ -417,7 +417,11 @@ class AjustesActivity : AppCompatActivity() {
         var grupo = ""
         Temas.lista.forEach { t ->
             // separa os temas claros dos escuros
-            val g = when { t.id == App.TEMA_SISTEMA -> ""; t.claro -> "Claros"; else -> "Escuros" }
+            val g = when {
+                t.id == App.TEMA_SISTEMA -> ""
+                t.id == App.TEMA_CORUJA || t.id == App.TEMA_CORUJA_PRATA -> "Da coruja"
+                t.claro -> "Claros"; else -> "Escuros"
+            }
             if (g != grupo && g.isNotEmpty()) lista.addView(Ui.rotulo(this, g).apply { setPadding(dp(22), dp(14), dp(22), dp(4)) })
             grupo = g
             val l = LinearLayout(this).apply {

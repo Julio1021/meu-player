@@ -13,6 +13,11 @@ object Temas {
 
     val lista: List<Tema> by lazy {
         listOf(
+            // os temas da coruja: a amostra é o próprio ícone do app
+            Tema(App.TEMA_CORUJA, "Coruja Noite", "Azul-marinho e ouro, como o ícone azul", 0xFF091C32.toInt(), 0xFFE5C068.toInt(),
+                claro = false, logo = R.drawable.ic_coruja_azul_fundo),
+            Tema(App.TEMA_CORUJA_PRATA, "Coruja Prata", "Prata, azul-marinho e ouro, como o ícone cinza", 0xFFE9ECF0.toInt(), 0xFF163A66.toInt(),
+                logo = R.drawable.ic_coruja_cinza_fundo),
             Tema(App.TEMA_VIDRO, "Vidro", "Grafite e laranja", 0xFF1A1A1E.toInt(), 0xFFFF9F0A.toInt(), fundo2 = 0xFF6B3A08.toInt(), claro = false),
             Tema(App.TEMA_SAFIRA, "Safira", "Azul-noite e azul elétrico", 0xFF0B1124.toInt(), 0xFF5B9BFF.toInt(), fundo2 = 0xFF1E3F8F.toInt(), claro = false),
             Tema(App.TEMA_ESMERALDA, "Esmeralda", "Vidro sobre verde forte", 0xFFF1FBF6.toInt(), 0xFF087A56.toInt(), fundo2 = 0xFF6FD3A8.toInt()),

@@ -10,6 +10,28 @@
 
     <style name="Theme.MeuPlayer" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowAnimationStyle">@style/Animacao.Telas</item>
+        <!-- Tipografia: Figtree no texto, Bricolage Grotesque nos títulos -->
+        <item name="android:fontFamily">@font/corpo</item>
+        <item name="fontFamily">@font/corpo</item>
+        <item name="textAppearanceDisplayLarge">@style/Letra.DisplayLarge</item>
+        <item name="textAppearanceDisplayMedium">@style/Letra.DisplayMedium</item>
+        <item name="textAppearanceDisplaySmall">@style/Letra.DisplaySmall</item>
+        <item name="textAppearanceHeadlineLarge">@style/Letra.HeadlineLarge</item>
+        <item name="textAppearanceHeadlineMedium">@style/Letra.HeadlineMedium</item>
+        <item name="textAppearanceHeadlineSmall">@style/Letra.HeadlineSmall</item>
+        <item name="textAppearanceTitleLarge">@style/Letra.TitleLarge</item>
+        <item name="textAppearanceTitleMedium">@style/Letra.TitleMedium</item>
+        <item name="textAppearanceTitleSmall">@style/Letra.TitleSmall</item>
+        <item name="textAppearanceBodyLarge">@style/Letra.BodyLarge</item>
+        <item name="textAppearanceBodyMedium">@style/Letra.BodyMedium</item>
+        <item name="textAppearanceBodySmall">@style/Letra.BodySmall</item>
+        <item name="textAppearanceLabelLarge">@style/Letra.LabelLarge</item>
+        <item name="textAppearanceLabelMedium">@style/Letra.LabelMedium</item>
+        <item name="textAppearanceLabelSmall">@style/Letra.LabelSmall</item>
+        <!-- Botões: cantos de 14dp, sem maiúsculas, altura confortável -->
+        <item name="materialButtonStyle">@style/Botao</item>
+        <item name="materialButtonOutlinedStyle">@style/Botao.Contorno</item>
+        <item name="borderlessButtonStyle">@style/Botao.Texto</item>
         <item name="colorPrimary">@color/mp_destaque</item>
         <item name="colorOnPrimary">@color/mp_sobre_destaque</item>
         <item name="colorSecondary">@color/mp_destaque</item>
@@ -31,38 +53,49 @@
         <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/barras_claras</item>
     </style>
 
+    <!-- ===== Tipografia (a família vem da letra, não do padrão do Material) ===== -->
+    <style name="Letra.DisplayLarge" parent="TextAppearance.Material3.DisplayLarge"><item name="fontFamily">@font/titulo</item><item name="android:fontFamily">@font/titulo</item><item name="android:textStyle">bold</item></style>
+    <style name="Letra.DisplayMedium" parent="TextAppearance.Material3.DisplayMedium"><item name="fontFamily">@font/titulo</item><item name="android:fontFamily">@font/titulo</item><item name="android:textStyle">bold</item></style>
+    <style name="Letra.DisplaySmall" parent="TextAppearance.Material3.DisplaySmall"><item name="fontFamily">@font/titulo</item><item name="android:fontFamily">@font/titulo</item><item name="android:textStyle">bold</item></style>
+    <style name="Letra.HeadlineLarge" parent="TextAppearance.Material3.HeadlineLarge"><item name="fontFamily">@font/titulo</item><item name="android:fontFamily">@font/titulo</item><item name="android:textStyle">bold</item></style>
+    <style name="Letra.HeadlineMedium" parent="TextAppearance.Material3.HeadlineMedium"><item name="fontFamily">@font/titulo</item><item name="android:fontFamily">@font/titulo</item><item name="android:textStyle">bold</item></style>
+    <style name="Letra.HeadlineSmall" parent="TextAppearance.Material3.HeadlineSmall"><item name="fontFamily">@font/titulo</item><item name="android:fontFamily">@font/titulo</item><item name="android:textStyle">bold</item></style>
+    <style name="Letra.TitleLarge" parent="TextAppearance.Material3.TitleLarge"><item name="fontFamily">@font/titulo</item><item name="android:fontFamily">@font/titulo</item><item name="android:textStyle">bold</item></style>
+    <style name="Letra.TitleMedium" parent="TextAppearance.Material3.TitleMedium"><item name="fontFamily">@font/corpo</item><item name="android:fontFamily">@font/corpo</item></style>
+    <style name="Letra.TitleSmall" parent="TextAppearance.Material3.TitleSmall"><item name="fontFamily">@font/corpo</item><item name="android:fontFamily">@font/corpo</item></style>
+    <style name="Letra.BodyLarge" parent="TextAppearance.Material3.BodyLarge"><item name="fontFamily">@font/corpo</item><item name="android:fontFamily">@font/corpo</item></style>
+    <style name="Letra.BodyMedium" parent="TextAppearance.Material3.BodyMedium"><item name="fontFamily">@font/corpo</item><item name="android:fontFamily">@font/corpo</item></style>
+    <style name="Letra.BodySmall" parent="TextAppearance.Material3.BodySmall"><item name="fontFamily">@font/corpo</item><item name="android:fontFamily">@font/corpo</item></style>
+    <style name="Letra.LabelLarge" parent="TextAppearance.Material3.LabelLarge"><item name="fontFamily">@font/corpo</item><item name="android:fontFamily">@font/corpo</item><item name="android:textStyle">bold</item><item name="android:letterSpacing">0</item></style>
+    <style name="Letra.LabelMedium" parent="TextAppearance.Material3.LabelMedium"><item name="fontFamily">@font/corpo</item><item name="android:fontFamily">@font/corpo</item><item name="android:letterSpacing">0</item></style>
+    <style name="Letra.LabelSmall" parent="TextAppearance.Material3.LabelSmall"><item name="fontFamily">@font/corpo</item><item name="android:fontFamily">@font/corpo</item><item name="android:letterSpacing">0</item></style>
+
+    <!-- ===== Botões ===== -->
+    <style name="Botao" parent="Widget.Material3.Button">
+        <item name="cornerRadius">14dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:paddingStart">20dp</item>
+        <item name="android:paddingEnd">20dp</item>
+    </style>
+    <style name="Botao.Contorno" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="cornerRadius">14dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:paddingStart">20dp</item>
+        <item name="android:paddingEnd">20dp</item>
+    </style>
+    <style name="Botao.Texto" parent="Widget.Material3.Button.TextButton">
+        <item name="cornerRadius">14dp</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+
     <!-- Telas de vídeo: sempre escuras -->
     <style name="Theme.MeuPlayer.Video" parent="Theme.MeuPlayer">
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
     </style>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     <!-- ===== Os temas de vidro (cores das telas em TemasVidro.kt) ===== -->
     <!-- Vidro: grafite e laranja -->
@@ -359,6 +392,66 @@
     </style>
 
     <style name="Theme.MeuPlayer.T.Turquesa.Video" parent="Theme.MeuPlayer.T.Turquesa">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+    </style>
+    <!-- ===== Os temas da coruja (das cores dos dois ícones do app) ===== -->
+    <!-- Coruja Noite: azul-marinho e ouro, como o ícone azul -->
+    <style name="Theme.MeuPlayer.T.Coruja" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#E5C068</item>
+        <item name="colorOnPrimary">#091C32</item>
+        <item name="colorSecondary">#E5C068</item>
+        <item name="colorSecondaryContainer">#33E5C068</item>
+        <item name="colorOnSecondaryContainer">#EDCE82</item>
+        <item name="colorSurface">#12294A</item>
+        <item name="colorOnSurface">#F4F1E8</item>
+        <item name="colorOnSurfaceVariant">#A9B6C8</item>
+        <item name="colorSurfaceContainer">#12294A</item>
+        <item name="colorSurfaceContainerLow">#12294A</item>
+        <item name="colorSurfaceContainerHigh">#173159</item>
+        <item name="colorSurfaceContainerHighest">#1C3963</item>
+        <item name="colorOutline">#4DEDCE82</item>
+        <item name="colorOutlineVariant">#26FFFFFF</item>
+        <item name="android:colorBackground">#091C32</item>
+        <item name="android:windowBackground">#091C32</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="materialAlertDialogTheme">@style/Sobreposicao.Dialogo</item>
+        <item name="bottomSheetDialogTheme">@style/Sobreposicao.Folha</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.T.Coruja.Video" parent="Theme.MeuPlayer.T.Coruja">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+    </style>
+
+    <!-- Coruja Prata: prata e azul-marinho, com ouro, como o ícone cinza -->
+    <style name="Theme.MeuPlayer.T.CorujaPrata" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#163A66</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#163A66</item>
+        <item name="colorSecondaryContainer">#24163A66</item>
+        <item name="colorOnSecondaryContainer">#0F2A4D</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#0B1B30</item>
+        <item name="colorOnSurfaceVariant">#556275</item>
+        <item name="colorSurfaceContainer">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFFFFF</item>
+        <item name="colorSurfaceContainerHigh">#F5F6F8</item>
+        <item name="colorSurfaceContainerHighest">#E8EBEF</item>
+        <item name="colorOutline">#C9CFD8</item>
+        <item name="colorOutlineVariant">#E1E5EA</item>
+        <item name="android:colorBackground">#E9ECF0</item>
+        <item name="android:windowBackground">#E9ECF0</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="materialAlertDialogTheme">@style/Sobreposicao.Dialogo</item>
+        <item name="bottomSheetDialogTheme">@style/Sobreposicao.Folha</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.T.CorujaPrata.Video" parent="Theme.MeuPlayer.T.CorujaPrata">
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>

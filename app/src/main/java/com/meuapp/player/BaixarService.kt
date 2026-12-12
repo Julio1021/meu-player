@@ -86,6 +86,9 @@ class BaixarService : Service() {
 
         @Volatile private var retomou = false
 
+        /** Deixa a próxima volta do app à tela continuar os downloads parados (depois do tempo-limite). */
+        private fun liberarRetomada() { retomou = false }
+
         /**
          * Downloads que ficaram no meio porque o Android fechou o app: continuam sozinhos
          * (uma vez por abertura do app, com ele na tela), na ordem em que foram pedidos.
@@ -192,6 +195,13 @@ class BaixarService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ultimoPedido = startId
         val id = intent?.getStringExtra("id")
+        if (esgotado) {
+            // pedido que chegou depois do tempo-limite (o serviço já está parando): fica para quando o
+            // app abrir de novo, em vez de derrubar o app com a fila já desligada
+            id?.let { ativos.remove(it); ativos.remove("nuvem:$it"); ativos.remove("vk:$it") }
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         val item = id?.let { Downloads.obter(this, it) }
         ServiceCompat.startForeground(
             this, ID_PROGRESSO, notifProgresso(item?.titulo ?: "Download", 0, 0),
@@ -319,6 +329,10 @@ class BaixarService : Service() {
         esgotado = true
         Registro.info(this, "Download", "o Android pediu para pausar os downloads (tempo-limite); continuam ao abrir o app")
         executor.shutdownNow()
+        // os que estavam esperando na fila nunca vão rodar: saem de "em execução" para aparecerem como
+        // interrompidos e continuarem sozinhos na próxima vez que o app vier para a tela
+        ativos.clear()
+        liberarRetomada()
         segurarAcordado(false)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -711,6 +725,8 @@ class BaixarService : Service() {
             val totalAnotado = runCatching { anotado.readText().trim().toLong() }.getOrDefault(-1L)
             if (ja > 0 && ja == totalAnotado) { t.anota("Arquivo já estava completo (${ja / 1048576} MB)"); return }
             val c = h.abrir(link)
+            // sem compressão: com gzip o tamanho e o "continuar de onde parou" (Range) deixam de bater
+            c.setRequestProperty("Accept-Encoding", "identity")
             if (ja > 0) c.setRequestProperty("Range", "bytes=$ja-")
             var avancou = false
             try {
@@ -898,6 +914,8 @@ class BaixarService : Service() {
             } catch (e: Aviso) {
                 throw e
             } catch (e: Exception) {
+                // cancelado no meio da junção: some da lista, como em qualquer outra etapa (antes virava "Falhou")
+                if (t.id in cancelados) throw Cancelado()
                 t.anota("Junção falhou: ${e.javaClass.simpleName} ${e.message}")
                 throw Aviso("Não consegui juntar os vídeos. Toque em \"Copiar detalhes\" e me envie.")
             }

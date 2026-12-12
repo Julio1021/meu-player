@@ -288,10 +288,23 @@ object Qc {
             val code = c.responseCode
             if (code == 401 || code == 403) throw SemLogin("O Qconcursos pediu login de novo (HTTP $code).")
             if (code == 404) throw NaoAchado()
+            // sessão vencida: o site manda para a página de entrar (por redirecionamento comum ou o do Remix)
+            val destino = c.getHeaderField("X-Remix-Redirect").orEmpty() + " " + c.url.toString()
+            if (url.startsWith(SITE) && pareceLogin(destino)) throw SemLogin("O Qconcursos pediu login de novo.")
+            if (code == 202 || code == 204) throw java.io.IOException("O Qconcursos respondeu sem os dados (HTTP $code).")
             if (code !in 200..299) throw java.io.IOException("HTTP $code")
-            return c.inputStream.use { String(it.readBytes()) }
+            val txt = c.inputStream.use { String(it.readBytes()) }
+            if (url.substringBefore('?').endsWith(".data")) {
+                val ini = txt.trimStart()
+                // no lugar dos dados veio uma página (login ou verificação do site): antes virava um erro de leitura sem sentido
+                if (ini.startsWith("<")) throw SemLogin("O Qconcursos devolveu uma página no lugar dos dados.")
+                if (ini.contains("SingleFetchRedirect") && pareceLogin(ini.take(600))) throw SemLogin("O Qconcursos pediu login de novo.")
+            }
+            return txt
         } finally { c.disconnect() }
     }
+
+    private fun pareceLogin(s: String) = Regex("/(login|entrar|sign[_-]?in|auth)\\b", RegexOption.IGNORE_CASE).containsMatchIn(s)
 
     private fun pasta(ctx: Context, slug: String) = java.io.File(java.io.File(ctx.filesDir, "cursos"), slug).apply { mkdirs() }
     private fun gravar(f: java.io.File, t: String) { val tmp = java.io.File(f.path + ".tmp"); tmp.writeText(t); tmp.renameTo(f) }
@@ -525,16 +538,20 @@ object Qc {
             (0 until vs.length()).map { vs.getJSONObject(it).let { v -> Triple(v.getString("id"), v.optString("t"), v.optString("n")) } }
         }
         val cache = synchronized(this) { lerJson(cacheVideos(ctx, slug)) }
-        if (atualizar) alvo.forEach { (id, _) -> cache.remove(id) }
+        // ao atualizar, os links antigos saem para serem pedidos de novo, mas ficam guardados aqui:
+        // se a busca falhar no meio (sem login, sem rede), voltam e o capítulo não fica vazio
+        val antigos = JSONObject()
+        if (atualizar) alvo.forEach { (id, _) -> cache.optJSONObject(id)?.let { antigos.put(id, it) }; cache.remove(id) }
         log.append("Qconcursos · ${alvo.size} vídeos · com link guardado: ${alvo.count { cache.has(it.first) }}\n")
         if (rede) {
             try {
                 if (alvo.any { !cache.has(it.first) }) buscarLinks(ctx, slug, alvo, cache, progresso, log)
                 medirDuracoes(ctx, alvo.map { it.first }.filter { cache.has(it) }, cache)
             } finally {
+                antigos.keys().forEach { id -> if (!cache.has(id)) cache.put(id, antigos.get(id)) }
                 synchronized(this) { gravar(cacheVideos(ctx, slug), cache.toString()) }
             }
-        }
+        } else antigos.keys().forEach { id -> if (!cache.has(id)) cache.put(id, antigos.get(id)) }
         val sem = alvo.filter { !cache.has(it.first) }
         if (sem.isNotEmpty()) {
             log.append("Sem link (${sem.size}):\n")

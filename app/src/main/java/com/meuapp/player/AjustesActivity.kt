@@ -141,7 +141,8 @@ class AjustesActivity : AppCompatActivity() {
         Thread {
             val txt = runCatching { Vk.testarEnvio(this) }.getOrElse { "Falhou: ${it.javaClass.simpleName}: ${it.message}" }
             runOnUiThread {
-                espera.dismiss()
+                // a tela pode ter fechado enquanto esperava: fechar o diálogo de uma tela já destruída derrubava o app
+                runCatching { espera.dismiss() }
                 if (isDestroyed) return@runOnUiThread
                 MaterialAlertDialogBuilder(this)
                     .setTitle("Teste de envio ao VK")
@@ -163,7 +164,8 @@ class AjustesActivity : AppCompatActivity() {
         Thread {
             val txt = runCatching { Registro.relatorio(applicationContext) }.getOrElse { "Não consegui montar o relatório: ${it.message}" }
             runOnUiThread {
-                espera.dismiss()
+                // a tela pode ter fechado enquanto esperava: fechar o diálogo de uma tela já destruída derrubava o app
+                runCatching { espera.dismiss() }
                 if (isDestroyed) return@runOnUiThread
                 val corpo = TextView(this).apply {
                     text = txt

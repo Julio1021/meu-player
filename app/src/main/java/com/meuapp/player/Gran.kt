@@ -211,6 +211,9 @@ object Gran {
         porMateria.forEachIndexed { i, r ->
             r.exceptionOrNull()?.let { e ->
                 log.append("  ✗ ${disciplinas[i].second}: ${e.javaClass.simpleName}: ${e.message}\n")
+                // tempo esgotado chega como "cancelado", sem mensagem: vira um aviso que diz o que houve
+                if (e is java.util.concurrent.CancellationException)
+                    throw IOException("O Gran Cursos demorou demais para listar \"${disciplinas[i].second}\". Toque em Atualizar para tentar de novo.")
                 throw e
             }
         }

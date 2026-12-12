@@ -72,7 +72,7 @@ object CursoApi {
     /** Quando o curso foi usado por último (0 = desconhecido). */
     fun quandoUsado(ctx: Context, slug: String): Long = runCatching {
         val a = JSONArray(prefs(ctx).getString("cursos", "[]"))
-        (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("slug") == slug }?.optLong("t") ?: 0L
+        (0 until a.length()).mapNotNull { a.optJSONObject(it) }.firstOrNull { it.optString("slug") == slug }?.optLong("t") ?: 0L
     }.getOrDefault(0L)
 
     /** Tira o curso da lista (os dados guardados ficam; abrir de novo no site o traz de volta). */
@@ -96,11 +96,14 @@ object CursoApi {
 
     fun cursos(ctx: Context): List<Pair<String, String>> = runCatching {
         val a = JSONArray(prefs(ctx).getString("cursos", "[]"))
-        (0 until a.length()).map { a.getJSONObject(it).let { o -> o.getString("slug") to o.optString("nome") } }
+        // uma entrada estragada não esconde os outros cursos
+        (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let { o -> o.optString("slug").takeIf { it.isNotBlank() }?.let { s -> s to o.optString("nome") } } }
     }.getOrDefault(emptyList())
 
-    fun cursoAtual(ctx: Context): String? = prefs(ctx).getString("selecionado", null)?.takeIf { s -> cursos(ctx).any { it.first == s } }
-        ?: cursos(ctx).firstOrNull()?.first
+    fun cursoAtual(ctx: Context): String? {
+        val lista = cursos(ctx)
+        return prefs(ctx).getString("selecionado", null)?.takeIf { s -> lista.any { it.first == s } } ?: lista.firstOrNull()?.first
+    }
 
     fun selecionar(ctx: Context, slug: String) = prefs(ctx).edit().putString("selecionado", slug).apply()
 
@@ -408,7 +411,15 @@ object CursoApi {
 
     private fun pasta(ctx: Context, slug: String) = File(File(ctx.filesDir, "cursos"), slug).apply { mkdirs() }
     private fun ler(f: File) = if (f.exists()) runCatching { f.readText() }.getOrNull() else null
-    private fun gravar(f: File, t: String) { f.parentFile?.mkdirs(); val tmp = File(f.path + ".tmp"); tmp.writeText(t); tmp.renameTo(f) }
+    /** Grava inteiro ou nada: cada gravação usa o seu próprio temporário (duas threads no mesmo arquivo não se misturam). */
+    private fun gravar(f: File, t: String) {
+        f.parentFile?.mkdirs()
+        val tmp = File.createTempFile(f.name, ".tmp", f.parentFile)
+        try {
+            tmp.writeText(t)
+            synchronized(f.path.intern()) { if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) throw IOException("Não consegui gravar ${f.name}") } }
+        } finally { tmp.delete() }
+    }
 
     // ------------------------------------------------------------ índice
 
@@ -416,12 +427,20 @@ object CursoApi {
     /** Índices já lidos (o arquivo do curso pode ter vários MB): reabrir a tela é instantâneo. */
     private val memIndice = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, IndiceCurso>>()
 
+    /** Arquivo em que cada site guarda o índice do curso (Qconcursos, Gran e pCloud têm o seu). */
+    private fun arquivoIndice(ctx: Context, slug: String) = File(pasta(ctx, slug), when {
+        Qc.eh(slug) -> "indice_qc3.json"
+        Gran.eh(slug) -> "indice_gr6.json"
+        PcloudCurso.eh(slug) -> "indice_pc.json"
+        else -> "indice.json"
+    })
+
     /** Idade (ms) do índice salvo no aparelho; null se ainda não há. */
     fun idadeIndice(ctx: Context, slug: String): Long? =
-        File(pasta(ctx, slug), "indice.json").takeIf { it.exists() }?.let { System.currentTimeMillis() - it.lastModified() }
+        arquivoIndice(ctx, slug).takeIf { it.exists() }?.let { System.currentTimeMillis() - it.lastModified() }
 
     fun indice(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
-        val arq = File(pasta(ctx, slug), "indice.json")
+        val arq = arquivoIndice(ctx, slug)
         if (!atualizar) memIndice[slug]?.let { (t, ind) -> if (arq.lastModified() == t) return ind }
         val ind = when {
             Qc.eh(slug) -> Qc.indice(ctx, slug, atualizar)
@@ -623,8 +642,18 @@ object CursoApi {
         try {
             c.connectTimeout = 10_000; c.readTimeout = 15_000
             c.setRequestProperty("Range", "bytes=$de-$ate")
-            val total = c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: -1L
-            val b = c.inputStream.use { it.readBytes() }
+            // servidor que ignora o Range mandaria o vídeo inteiro para a memória
+            // (lê só o pedaço pedido: sem o Range, só o começo do arquivo serve)
+            val code = c.responseCode
+            if (code != 206 && !(code == 200 && de == 0L)) return ByteArray(0) to -1L
+            val total = if (code == 200) c.contentLengthLong
+                else c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: -1L
+            val max = (ate - de + 1).toInt().coerceAtLeast(0)
+            val b = c.inputStream.use { ent ->
+                val buf = java.io.ByteArrayOutputStream(minOf(max, 1 shl 20)); val tmp = ByteArray(16 * 1024)
+                while (buf.size() < max) { val n = ent.read(tmp, 0, minOf(tmp.size, max - buf.size())); if (n < 0) break; buf.write(tmp, 0, n) }
+                buf.toByteArray()
+            }
             return b to total
         } finally { c.disconnect() }
     }
@@ -1087,7 +1116,16 @@ object CursoApi {
                         else Secao(itemId, tituloIndice.ifBlank { t }, duracoesSalvas(ctx, slug, v))
                     }
                 }
-            }, 120, TimeUnit.SECONDS).map { runCatching { it.get() }.getOrNull() }
+            }, 120, TimeUnit.SECONDS).mapIndexed { i, fut ->
+                runCatching { fut.get() }.getOrElse {
+                    // seção que passou do tempo: usa a guardada no aparelho, para o capítulo não perder vídeos
+                    val (itemId, tit) = alvo[i]
+                    linhas.putIfAbsent(itemId, "• ${tit.take(50)} [$itemId]\n   tempo esgotado · usando o guardado")
+                    ler(File(dir, "$itemId.json"))?.let { t -> runCatching { if (ec) videosEc(t) else videosDe(t) }.getOrNull() }?.let { (tt, v) ->
+                        if (ec) Secao(itemId, "Vídeos", duracoesSalvas(ctx, slug, v)) else Secao(itemId, tit.ifBlank { tt }, duracoesSalvas(ctx, slug, v))
+                    }
+                }
+            }
         } finally {
             pool.shutdownNow()
         }
@@ -1185,20 +1223,45 @@ object Progresso {
     private var cache: JSONObject? = null
     private fun arquivo(ctx: Context) = File(ctx.filesDir, "progresso.json")
 
+    // Gravação fora da thread principal, sempre do estado mais novo: várias mudanças
+    // seguidas viram uma gravação só, e a tela nunca espera o disco.
+    private val escritor = Executors.newSingleThreadExecutor { r -> Thread(r, "progresso").apply { isDaemon = true } }
+    private val agendado = java.util.concurrent.atomic.AtomicBoolean(false)
+
     @Synchronized
     private fun dados(ctx: Context): JSONObject {
         cache?.let { return it }
-        val o = runCatching { JSONObject(arquivo(ctx).readText()) }.getOrElse { JSONObject() }
+        val f = arquivo(ctx)
+        val af = android.util.AtomicFile(f)
+        val o = runCatching { JSONObject(String(af.readFully())) }.getOrElse {
+            // arquivo ilegível: guarda uma cópia antes de recomeçar, para nunca apagar o progresso sem volta
+            if (f.exists() && f.length() > 0) {
+                runCatching { f.copyTo(File(f.path + ".corrompido"), overwrite = true) }
+                Registro.erro(ctx.applicationContext, "Progresso", "progresso.json ilegível; cópia guardada em progresso.json.corrompido", it)
+            }
+            JSONObject()
+        }
         cache = o
         return o
     }
 
-    @Synchronized
     private fun salvar(ctx: Context) {
-        val f = arquivo(ctx)
-        val tmp = File(f.path + ".tmp")
-        tmp.writeText(dados(ctx).toString())
-        tmp.renameTo(f)
+        val app = ctx.applicationContext
+        if (!agendado.compareAndSet(false, true)) return
+        escritor.execute {
+            agendado.set(false)
+            val texto = synchronized(this) { cache?.toString() } ?: return@execute
+            val af = android.util.AtomicFile(arquivo(app))
+            var saida: java.io.FileOutputStream? = null
+            try {
+                saida = af.startWrite()
+                saida.write(texto.toByteArray())
+                af.finishWrite(saida)
+            } catch (e: Exception) {
+                saida?.let { af.failWrite(it) }
+                Registro.erro(app, "Progresso", "não consegui gravar o progresso", e)
+            }
+        }
     }
 
     @Synchronized
@@ -1216,14 +1279,19 @@ object Progresso {
 
     /**
      * Guarda a posição; a partir de 95% do vídeo conta como concluído.
-     * [doSite] = a mudança veio do site (não é enviada de volta para ele).
+     * [doSite] = a mudança veio do site (não é enviada de volta para ele e não conta
+     * como estudo de hoje: "dias seguidos" e "assistidas recentemente" ficam como estavam).
      */
     @Synchronized
     fun posicao(ctx: Context, videoId: String, pos: Long, dur: Long, doSite: Boolean = false) {
         val e = de(ctx, videoId)
         val antes = e.concluido
-        e.posicao = pos; if (dur > 0) e.duracao = dur; e.quando = System.currentTimeMillis()
-        if (dur > 0 && pos >= dur * 95 / 100) e.concluido = true
+        val agoraConcluido = antes || (dur > 0 && pos >= dur * 95 / 100)
+        // nada mudou (player pausado, mesmo ponto): não grava nem avisa o site de novo
+        if (e.posicao == pos && (dur <= 0 || e.duracao == dur) && agoraConcluido == antes) return
+        e.posicao = pos; if (dur > 0) e.duracao = dur
+        if (!doSite) e.quando = System.currentTimeMillis()
+        e.concluido = agoraConcluido
         por(ctx, videoId, e)
         salvar(ctx)
         if (!doSite) {
@@ -1236,9 +1304,11 @@ object Progresso {
     fun marcar(ctx: Context, videoId: String, concluido: Boolean, doSite: Boolean = false) {
         val e = de(ctx, videoId)
         val mudou = e.concluido != concluido
+        val zerar = !concluido && e.duracao > 0 && e.posicao >= e.duracao * 95 / 100
+        if (!mudou && !zerar) return
         e.concluido = concluido
-        if (!concluido && e.duracao > 0 && e.posicao >= e.duracao * 95 / 100) e.posicao = 0
-        e.quando = System.currentTimeMillis()
+        if (zerar) e.posicao = 0
+        if (!doSite) e.quando = System.currentTimeMillis()
         por(ctx, videoId, e)
         salvar(ctx)
         if (!doSite && mudou) SyncSite.aoMarcar(ctx, videoId, concluido)

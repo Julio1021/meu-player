@@ -232,6 +232,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         super.onResume()
         barra?.aoVoltar()
         runCatching { if (sensor.canDetectOrientation()) sensor.enable() }
+        // a permissão de notificações pode ter acabado de ser dada: o aviso some na hora
+        if (::avisoNotif.isInitialized) avisoNotif.visibility = if (NotificationManagerCompat.from(this).areNotificationsEnabled()) View.GONE else View.VISIBLE
         // parou fora da tela esperando a resposta do "só tem o original" (pCloud)
         if (controle?.playerError != null) perguntarOriginalPcloud()
     }
@@ -495,7 +497,10 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         PlaylistService.telaAtiva = !pip && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
         if (pip) esconderASeguir()
         // fechou a janela flutuante (no X): pausa; os controles seguem na notificação
-        if (!pip && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) controle?.pause()
+        // (pelo serviço: nessa hora a tela já liberou o controle dela)
+        if (!pip && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+            controle?.pause() ?: PlaylistService.instancia?.pausar()
+        }
         aplicarLayout()
     }
 
@@ -503,7 +508,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private fun parametrosPip(): PictureInPictureParams? {
         if (Build.VERSION.SDK_INT < 26) return null
         val b = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
-        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(controle?.isPlaying == true && flutuarAoSair()).setSeamlessResizeEnabled(true)
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(controle?.isPlaying == true && flutuarAoSair()).setSeamlessResizeEnabled(false)
         return b.build()
     }
 
@@ -582,20 +587,11 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) = atualizarQualidade()
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                     if (perguntarOriginalPcloud()) return
-                    // pCloud trocando de caminho (versão pronta ⇄ em partes): o serviço já continua sozinho
-                    if (generateSequence(error as Throwable) { it.cause }.take(8).any { c ->
-                            c is PcloudCurso.TrocarParaPartes || c is PcloudCurso.TrocarParaArquivo ||
-                                (c.message ?: "").let { m -> m.startsWith("pCloud: sem versão pronta") || m.startsWith("pCloud: conversão em partes") }
-                        }) return
-                    var causa: Throwable? = error.cause
-                    val partes = mutableListOf(error.errorCodeName)
-                    while (causa != null && partes.size < 4) { causa.message?.let { partes += it.take(160) }; causa = causa.cause }
-                    val volta = error.errorCode in 2000..2999 || error.errorCode in 1000..1004 || error.errorCode == 3001 || error.errorCode == 3002
-                    erroTxt.text = partes.joinToString("\n") + if (volta) "\n\nTentando continuar sozinho…" else ""
-                    if (!emPip) erroPainel.visibility = View.VISIBLE
-                    vista.showController()
+                    mostrarErro(error)
                 }
             })
+            // o erro aconteceu com a tela fechada: mostra já (antes ficava a tela preta, sem explicação)
+            c.playerError?.let { if (!perguntarOriginalPcloud()) mostrarErro(it) }
             if (intent.getBooleanExtra("iniciar", false) && PlaylistAtual.itens.isNotEmpty()) {
                 intent.removeExtra("iniciar")
                 c.setMediaItems(PlaylistAtual.itens.values.toList(), intent.getIntExtra("indice", 0), intent.getLongExtra("posicao", 0))
@@ -610,6 +606,23 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             atualizarTopo()
             atualizarPip()
         }, MoreExecutors.directExecutor())
+    }
+
+    /** Painel de erro sobre o vídeo, com o motivo e se o app ainda vai tentar sozinho. */
+    private fun mostrarErro(error: androidx.media3.common.PlaybackException) {
+        // pCloud trocando de caminho (versão pronta ⇄ em partes): o serviço já continua sozinho
+        if (generateSequence(error as Throwable) { it.cause }.take(8).any { c ->
+                c is PcloudCurso.TrocarParaPartes || c is PcloudCurso.TrocarParaArquivo ||
+                    (c.message ?: "").let { m -> m.startsWith("pCloud: sem versão pronta") || m.startsWith("pCloud: conversão em partes") }
+            }) return
+        var causa: Throwable? = error.cause
+        val partes = mutableListOf(error.errorCodeName)
+        while (causa != null && partes.size < 4) { causa.message?.let { partes += it.take(160) }; causa = causa.cause }
+        val volta = (error.errorCode in 2000..2999 || error.errorCode in 1000..1004 || error.errorCode == 3001 || error.errorCode == 3002) &&
+            PlaylistService.instancia?.vaiTentarDeNovo() != false
+        erroTxt.text = partes.joinToString("\n") + if (volta) "\n\nTentando continuar sozinho…" else ""
+        if (!emPip) erroPainel.visibility = View.VISIBLE
+        vista.showController()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -694,8 +707,11 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             if (!isFinishing && c != null && c.hasNextMediaItem()) { c.seekToNextMediaItem(); c.play() }
         }
         // saiu do player com a aula pausada: encerra o serviço (a posição já está salva)
+        // (playWhenReady, não isPlaying: carregando ou tentando de novo depois de um erro, a aula segue)
         if (isFinishing) Despertar.ativo = false
-        if (isFinishing && controle?.isPlaying != true) runCatching { stopService(Intent(this, PlaylistService::class.java)) }
+        // saiu da tela com a trava ligada e a tela acesa: o botão do fone volta a pausar normalmente
+        else if (Despertar.ativo && getSystemService(android.os.PowerManager::class.java).isInteractive) destravarDeVez()
+        if (isFinishing && controle?.playWhenReady != true) runCatching { stopService(Intent(this, PlaylistService::class.java)) }
         vista.player = null
         futuro?.let { MediaController.releaseFuture(it) }
         futuro = null
@@ -1086,7 +1102,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         ladoSoma = lado
         soma += 10
         pularAte = agora + 700
-        val dur = c.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+        // avançar para no finzinho (como o botão da notificação): o fim do vídeo e o "A seguir" funcionam igual
+        val dur = c.duration.takeIf { it > 0 }?.let { maxOf(0L, it - 500) } ?: Long.MAX_VALUE
         c.seekTo((c.currentPosition + lado * 10_000L).coerceIn(0L, dur))
         vista.hideController()
         val (mostra, esconde) = if (lado < 0) bolhaEsq to bolhaDir else bolhaDir to bolhaEsq
@@ -1260,7 +1277,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             .setPositiveButton("Entrar no pCloud") { _, _ ->
                 entrarSitePcloud.launch(Intent(this, PcloudLoginActivity::class.java).putExtra("site", true))
             }
-            .setNeutralButton("Tocar o original") { _, _ -> PcloudCurso.liberarOriginal(this, id, false); c.prepare(); c.play() }
+            .setNeutralButton("Tocar o original") { _, _ -> PcloudCurso.liberarOriginal(this, id, false); controle?.run { prepare(); play() } }
             .setNegativeButton("Agora não") { _, _ -> PcloudCurso.aguardandoSite = null }
             .setOnDismissListener { perguntando = false }
             .show()
@@ -1285,9 +1302,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Só tem a qualidade original")
             .setMessage("O pCloud não conseguiu uma versão menor deste vídeo agora. Tocar na qualidade original gasta mais internet$gasto.\n\nVocê está nos dados móveis.")
-            .setPositiveButton("Tocar mesmo assim") { _, _ -> PcloudCurso.liberarOriginal(this, id, false); c.prepare(); c.play() }
+            .setPositiveButton("Tocar mesmo assim") { _, _ -> PcloudCurso.liberarOriginal(this, id, false); controle?.run { prepare(); play() } }
             .setNeutralButton("Sempre tocar") { _, _ ->
-                PcloudCurso.liberarOriginal(this, id, true); c.prepare(); c.play()
+                PcloudCurso.liberarOriginal(this, id, true); controle?.run { prepare(); play() }
                 Ui.aviso(this, "Ok: vídeos só com o original tocam sem perguntar")
             }
             .setNegativeButton("Agora não") { _, _ -> PcloudCurso.aguardando = null }
@@ -1334,8 +1351,11 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     }
 
     private fun alternarConcluida() {
-        val id = controle?.currentMediaItem?.mediaId ?: return
+        val c = controle ?: return
+        val id = c.currentMediaItem?.mediaId ?: return
         val ok = !Progresso.de(this, id).concluido
+        // desmarcar parado no fim: volta ao começo, senão a próxima gravação da posição (≥ 95%) remarcaria sozinha
+        if (!ok && c.duration > 0 && c.currentPosition >= c.duration * 95 / 100) c.seekTo(0)
         Progresso.marcar(this, id, ok)
         PlaylistService.instancia?.aplicarControles()
         listaMontadaPara = -1
@@ -1441,9 +1461,15 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 contentDescription = "Concluída"
                 setOnClickListener {
                     val ok = !Progresso.de(context, item.mediaId).concluido
+                    val cc = controle
+                    // desmarcar o vídeo que está parado no fim: volta ao começo (senão remarcaria sozinho)
+                    if (!ok && cc != null && cc.currentMediaItem?.mediaId == item.mediaId && cc.duration > 0 &&
+                        cc.currentPosition >= cc.duration * 95 / 100) cc.seekTo(0)
                     Progresso.marcar(context, item.mediaId, ok)
                     setImageResource(if (ok) R.drawable.ms_check_circulo else R.drawable.ms_circulo)
                     imageTintList = ColorStateList.valueOf(cor(if (ok) R.color.mp_ok else R.color.mp_texto2))
+                    // o botão "Concluir" da notificação acompanha
+                    PlaylistService.instancia?.aplicarControles()
                     if (atual) { atualizarTopo() }
                 }
             }
@@ -1469,8 +1495,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             linha.setOnClickListener {
                 val p = Progresso.de(this, item.mediaId)
                 val pos = if (!p.concluido && (p.duracao == 0L || p.posicao < p.duracao * 95 / 100)) p.posicao else 0L
-                c.seekTo(i, pos)
-                c.play()
+                val cc = controle ?: return@setOnClickListener
+                cc.seekTo(i, pos)
+                cc.play()
                 aoTocar()
             }
             if (Vk.eh(PlaylistAtual.slug)) linha.setOnLongClickListener {
@@ -1526,6 +1553,10 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
                     r.onSuccess {
+                        // a playlist montada primeiro: o serviço completa o item com ela (senão voltaria o nome antigo)
+                        PlaylistAtual.itens[id]?.let { b ->
+                            PlaylistAtual.itens[id] = b.buildUpon().setMediaMetadata(b.mediaMetadata.buildUpon().setTitle(novo).setDisplayTitle(novo).build()).build()
+                        }
                         // troca só o nome do item (mesmo endereço: o player não recomeça)
                         val cc = controle
                         val pos = cc?.let { k -> (0 until k.mediaItemCount).firstOrNull { k.getMediaItemAt(it).mediaId == id } }
@@ -1533,9 +1564,6 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                             val velho = cc.getMediaItemAt(pos)
                             cc.replaceMediaItem(pos, velho.buildUpon()
                                 .setMediaMetadata(velho.mediaMetadata.buildUpon().setTitle(novo).setDisplayTitle(novo).build()).build())
-                        }
-                        PlaylistAtual.itens[id]?.let { b ->
-                            PlaylistAtual.itens[id] = b.buildUpon().setMediaMetadata(b.mediaMetadata.buildUpon().setTitle(novo).setDisplayTitle(novo).build()).build()
                         }
                         rotulo?.text = novo
                         listaMontadaPara = -1

@@ -102,12 +102,22 @@ object Pcloud {
     private fun chamar(ctx: Context, metodo: String, params: Map<String, String> = emptyMap()) =
         chamar(host(ctx), metodo, params + ("access_token" to token(ctx)))
 
+    /** Pasta já conferida nesta abertura do app (junto do login em que foi conferida). */
+    @Volatile private var pastaConferida: Pair<String, Long>? = null
+
     private fun pastaId(ctx: Context): Long {
-        val salvo = prefs(ctx).getLong("pasta", -1)
-        if (salvo >= 0) return salvo
-        val r = chamar(ctx, "createfolderifnotexists", mapOf("path" to PASTA))
-        val id = r.getJSONObject("metadata").getLong("folderid")
+        val tok = token(ctx)
+        pastaConferida?.takeIf { it.first == tok }?.let { return it.second }
+        // confere uma vez por abertura do app (é um pedido leve): se a pasta foi apagada ou renomeada
+        // no pCloud, é recriada antes do envio, em vez de o arquivo subir inteiro e ser recusado no fim
+        val id = runCatching {
+            chamar(ctx, "createfolderifnotexists", mapOf("path" to PASTA)).getJSONObject("metadata").getLong("folderid")
+        }.getOrElse { e ->
+            if (e is Sessao) throw e
+            prefs(ctx).getLong("pasta", -1).takeIf { it >= 0 } ?: throw e
+        }
         prefs(ctx).edit().putLong("pasta", id).apply()
+        pastaConferida = tok to id
         return id
     }
 

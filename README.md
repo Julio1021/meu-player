@@ -25,6 +25,31 @@ tela e a navegação é a de sempre. O player fecha de vez quando o usuário pau
 o 2º plano está desligado, a playlist terminou ou o vídeo deu erro. Cada Voltar
 fica registrado em Ajustes > Sobre > "Diagnóstico do 2º plano do YouTube".
 
+## Revisão minuciosa (v11.1)
+
+Sem mudar o visual Coruja nem os ícones, uma revisão do app inteiro:
+- **Progresso**: gravado fora da tela, num só arquivo à prova de corte de
+  energia (`AtomicFile`); um arquivo estragado é guardado à parte e avisado.
+- **Player**: o próximo vídeo continua de onde você parou; fechar a janela
+  flutuante pausa; queda curta de rede não recarrega o vídeo; o erro que
+  aconteceu com a tela fechada aparece ao voltar; a pré-carga não fica
+  ligando e desligando.
+- **Cursos**: o índice do Qconcursos, do Gran e do pCloud não é pedido de
+  novo a cada volta à tela; o Atualizar do capítulo mostra que está
+  trabalhando e avisa quando falha; a lista nunca mostra a resposta atrasada
+  de outro curso.
+- **Sites**: login vencido do Qconcursos é reconhecido (antes virava erro de
+  leitura) e os links não somem se a atualização falhar; o Gran explica quando
+  demora demais; a pasta do pCloud é conferida antes de enviar; a validade do
+  código do VK é lida dos dois jeitos que o VK manda.
+- **Downloads**: a fila não trava quando o Android 15 pausa os downloads;
+  cancelar durante a junção remove da lista; miniaturas que não saem não
+  ficam sendo tentadas sem parar.
+- **YouTube**: o celular volta a dormir quando o vídeo dá erro ou o timer
+  pausa no fim.
+- **Outros**: o teclado não cobre mais o login dos sites no Android 15;
+  diálogos e o aviso de reprodução não derrubam o app ao fechar a tela.
+
 ## Visual novo: Coruja (v11.0)
 
 Dois temas tirados das cores dos ícones da coruja, que viram o padrão na

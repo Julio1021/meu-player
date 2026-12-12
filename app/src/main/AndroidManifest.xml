@@ -127,6 +127,16 @@
             android:name=".InvestigacaoActivity"
             android:exported="false" />
 
+        <!-- Questões do Qconcursos: filtros salvos e a página de questões dentro do app -->
+        <activity
+            android:name=".QuestoesActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".QuestoesPaginaActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" />
+
         <activity
             android:name=".PcloudLoginActivity"
             android:exported="false" />

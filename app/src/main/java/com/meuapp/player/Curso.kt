@@ -1068,6 +1068,19 @@ object CursoApi {
         // todas as seções (o índice às vezes não marca uma seção que tem vídeo): nenhum vídeo fica de fora
         if (atualizar) rotaFalhouEm = 0L
         val r = carregarSecoes(ctx, slug, cap, cap.itens, atualizar, progresso, log)
+        if (ehConcursos(slug) && r.isEmpty() && log.contains("HTTP 404")) {
+            // o Estratégia não reconhece esta aula: confere a lista do curso no site para saber se ela
+            // mudou de número (curso atualizado) ou se só não está disponível para a sua conta
+            val nova = runCatching { indice(ctx, slug, atualizar = true) }.getOrNull()
+            val existe = nova?.capitulos?.any { it.chapterId == cap.chapterId }
+            log.append("Aula não encontrada no site · lista do curso atualizada: ${nova != null} · aula ainda na lista: $existe\n")
+            diagnostico = log.toString()
+            throw IOException(when (existe) {
+                false -> "O Estratégia trocou esta aula de lugar ao atualizar o curso. A lista já foi atualizada: volte e abra a aula de novo."
+                true -> "O Estratégia diz que esta aula não está disponível para a sua conta (pode ainda não ter sido liberada). Confira no site."
+                null -> "O Estratégia não encontrou esta aula. Volte, toque em Atualizar na lista do curso e abra de novo."
+            })
+        }
         val achados = r.flatMap { it.videos }
         log.append("Resultado: ${achados.size} vídeos · ${achados.sumOf { it.duracao } / 60} min\n")
         if (achados.isEmpty() && !ehConcursos(slug)) log.append("Rotas da API vistas no site:\n${Registro.semSegredos(rotasVistas(ctx))}\n")

@@ -56,14 +56,17 @@ object Vk {
         val agora = System.currentTimeMillis() / 1000
         if (!forcar) p.getString("tok", null)?.takeIf { p.getLong("ttl", 0) > agora + 60 }?.let { return it }
         // novo código com o login do site (cookies da aba Site)
-        val r = runCatching { chamarCru(ctx, "video.getWebToken", mapOf("app_id" to APP), null, comCookies = true) }.getOrNull()
-        val resp = r?.optJSONObject("response")
+        // sem rede (celular acordando, troca Wi-Fi/dados) não é login vencido: o player espera a rede e tenta de novo
+        val r = try { chamarCru(ctx, "video.getWebToken", mapOf("app_id" to APP), null, comCookies = true) }
+            catch (e: IOException) { throw IOException("VK: sem conexão para renovar o acesso (${e.javaClass.simpleName})", e) }
+        val resp = r.optJSONObject("response")
         val tok = resp?.optString("token").orEmpty()
         if (tok.length >= 20) {
             guardarToken(ctx, tok, resp!!.optLong("ttl"), resp.optLong("user_id").takeIf { it > 0 }?.toString())
             return tok
         }
         falhouNovo = System.currentTimeMillis()
+        Registro.info(ctx, "VK", "renovar o acesso: " + (r.optJSONObject("error")?.let { "erro ${it.optInt("error_code")} ${it.optString("error_msg").take(80)}" } ?: "resposta sem código"))
         throw SemLogin("Abra o VK Vídeo na aba Site (com login) e tente de novo.")
     }
 
@@ -94,21 +97,24 @@ object Vk {
     }
 
     /** Chama um método da API (renova o código e espera quando o VK pede calma). */
-    fun chamar(ctx: Context, metodo: String, params: Map<String, String>, base: String = API): JSONObject {
+    fun chamar(ctx: Context, metodo: String, params: Map<String, String>, base: String = API, insistir: Int = 5): JSONObject {
         var forcar = false
-        repeat(5) { tentativa ->
+        var ultimo = 0
+        repeat(insistir) { tentativa ->
             val r = chamarCru(ctx, metodo, params, token(ctx, forcar), base = base)
             val erro = r.optJSONObject("error") ?: return r
             when (erro.optInt("error_code")) {
                 5 -> { if (forcar) { Registro.erro(ctx, "VK", "$metodo: o VK pediu login de novo"); throw SemLogin("O VK pediu login de novo. Abra o VK Vídeo na aba Site.") }; forcar = true }
-                6, 9, 10 -> Thread.sleep(400L * (tentativa + 1))
+                6, 9, 10 -> { ultimo = erro.optInt("error_code"); Thread.sleep(400L * (tentativa + 1)) }
                 else -> {
                     Registro.info(ctx, "VK", "$metodo → erro ${erro.optInt("error_code")} ${erro.optString("error_msg").take(120)}")
                     throw IOException("VK: ${erro.optInt("error_code")} ${erro.optString("error_msg")}")
                 }
             }
         }
-        Registro.erro(ctx, "VK", "$metodo: sem resposta depois de 5 tentativas")
+        // chamada opcional (insistir < 5) não é falha de verdade: só anota
+        val msg = "$metodo: sem resposta depois de $insistir tentativas (erro $ultimo)"
+        if (insistir < 5) Registro.info(ctx, "VK", msg) else Registro.erro(ctx, "VK", msg)
         throw IOException("VK não respondeu ($metodo).")
     }
 

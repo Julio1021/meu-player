@@ -148,9 +148,11 @@ object VkEnvio {
             throw e
         }
 
-        // 3) garante que está na lista (o album_id do video.save às vezes é ignorado) e na ordem
+        // 3) garante que está na lista (o album_id do video.save às vezes é ignorado) e na ordem.
+        // Logo depois do envio o VK costuma responder "aguarde" (o vídeo já entrou pela reserva):
+        // uma tentativa curta basta — insistir só gastava ~6 s por aula e enchia o registro de erros.
         val naLista = runCatching {
-            Vk.chamar(ctx, "video.addToAlbum", mapOf("target_id" to dono, "album_ids" to lista, "owner_id" to vdono, "video_id" to "$vid"))
+            Vk.chamar(ctx, "video.addToAlbum", mapOf("target_id" to dono, "album_ids" to lista, "owner_id" to vdono, "video_id" to "$vid"), insistir = 2)
         }
         naLista.exceptionOrNull()?.let { e ->
             // lista apagada no VK: cria de novo e tenta mais uma vez

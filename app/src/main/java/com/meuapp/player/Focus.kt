@@ -68,21 +68,27 @@ object Focus {
         ?: runCatching { WebSettings.getDefaultUserAgent(ctx) }.getOrDefault("Mozilla/5.0")
 
     /** Cabeçalhos para o site (cookies do login) e para o Panda (só origem; o Panda confere o site). */
-    fun cabecalhos(ctx: Context, url: String): Map<String, String> {
+    /** Origem que o Panda aceitou (a página do player ou o site do Focus); aprendida no primeiro vídeo. */
+    @Volatile private var refPanda: String? = null
+
+    fun cabecalhos(ctx: Context, url: String, referer: String? = null): Map<String, String> {
         val m = LinkedHashMap<String, String>()
         m["User-Agent"] = ua(ctx)
-        m["Referer"] = "$SITE/"
-        m["Origin"] = SITE
+        val host = runCatching { URL(url).host }.getOrDefault("")
+        if (refPanda == null) refPanda = ctx.getSharedPreferences("focus", Context.MODE_PRIVATE).getString("panda_ref", null)
+        val ref = referer ?: (if (ehHostVideo(host)) refPanda else null) ?: "$SITE/"
+        m["Referer"] = ref
+        m["Origin"] = ref.trimEnd('/')
         if (runCatching { URL(url).host }.getOrDefault("").endsWith("focusconcursos.com.br"))
             CookieManager.getInstance().getCookie(url)?.let { m["Cookie"] = it }
         return m
     }
 
-    private fun get(ctx: Context, url: String, json: Boolean = true): Pair<Int, String> {
+    private fun get(ctx: Context, url: String, json: Boolean = true, referer: String? = null): Pair<Int, String> {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000; c.readTimeout = 40_000
-            cabecalhos(ctx, url).forEach { (k, v) -> c.setRequestProperty(k, v) }
+            cabecalhos(ctx, url, referer).forEach { (k, v) -> c.setRequestProperty(k, v) }
             c.setRequestProperty("Accept", if (json) "application/json, text/plain, */*" else "*/*")
             val code = c.responseCode
             val t = runCatching { (if (code in 200..299) c.inputStream else c.errorStream)?.use { String(it.readBytes()) } }.getOrNull().orEmpty()
@@ -253,11 +259,41 @@ object Focus {
         return r.distinct()
     }
 
-    /** Lê o começo de uma lista e confere se é HLS. */
-    private fun lista(ctx: Context, url: String): String? = runCatching {
-        val (code, t) = get(ctx, url, json = false)
+    /** Lê uma lista e confere se é HLS. */
+    private fun lista(ctx: Context, url: String, referer: String? = null): String? = runCatching {
+        val (code, t) = get(ctx, url, json = false, referer = referer)
         t.takeIf { code in 200..299 && it.trimStart().startsWith("#EXTM3U") }
     }.getOrNull()
+
+    /** Duração (s) do vídeo pela lista: soma os trechos da primeira qualidade. */
+    private fun duracaoHls(ctx: Context, url: String, corpo: String, referer: String?): Double {
+        fun soma(t: String) = Regex("#EXTINF:([0-9.]+)").findAll(t).sumOf { it.groupValues[1].toDoubleOrNull() ?: 0.0 }
+        soma(corpo).takeIf { it > 0 }?.let { return it }
+        val v = corpo.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return 0.0
+        val u = runCatching { URL(URL(url), v).toString() }.getOrNull() ?: return 0.0
+        return lista(ctx, u, referer)?.let(::soma) ?: 0.0
+    }
+
+    /**
+     * O Panda responde com um vídeo de erro de ~6 s ("This video encountered an error") quando
+     * o vídeo é de outra biblioteca ou a origem não é aceita: só vale a lista com a duração da aula.
+     */
+    private fun conferir(ctx: Context, url: String, referer: String, esperado: Int, notas: MutableList<String>): Boolean {
+        val corpo = lista(ctx, url, referer) ?: return false
+        val d = duracaoHls(ctx, url, corpo, referer)
+        val ok = if (esperado > 60) d >= minOf(esperado * 0.6, esperado - 120.0) else d > 15
+        if (!ok) notas += "vídeo de ${d.toInt()} s (esperado ${esperado} s)"
+        return ok
+    }
+
+    private fun aceitar(ctx: Context, aula: String, url: String, host: String, referer: String): String {
+        aprenderHost(ctx, host)
+        refPanda = referer
+        ctx.getSharedPreferences("focus", Context.MODE_PRIVATE).edit().putString("panda_ref", referer).apply()
+        links[aula] = Link(url, System.currentTimeMillis())
+        Registro.info(ctx, "Focus", "aula $aula: vídeo do Panda em ${host.removePrefix("player-")} (origem ${if (referer.startsWith(SITE)) "do site" else "do player"})")
+        return url
+    }
 
     /**
      * Endereço atual da lista HLS (.m3u8) do Panda para a aula: lê a página do player
@@ -272,32 +308,36 @@ object Focus {
         val cand = candidatos(ctx, dados)
         if (cand.isEmpty()) throw IOException("Esta aula do Focus só tem o player antigo (Kaltura), que o app ainda não toca.")
         val tentados = ArrayList<String>()
+        val esperado = dados.optInt("d")
+        // origens a tentar: a que já deu certo, a página do player (como no navegador) e o site
+        fun origens(host: String) = listOfNotNull(refPanda, "https://$host/", "$SITE/").distinct()
         // 1) endereço padrão do Panda (b-vz-…/{id}/playlist.m3u8): rápido, uma biblioteca por vez
         for ((host, id) in cand) {
             val u = "https://${host.replaceFirst("player-", "b-")}/$id/playlist.m3u8"
-            if (lista(ctx, u) != null) { aprenderHost(ctx, host); links[aula] = Link(u, System.currentTimeMillis()); return u }
+            for (ref in origens(host)) if (conferir(ctx, u, ref, esperado, tentados)) return aceitar(ctx, aula, u, host, ref)
         }
-        tentados += "lista padrão: ${cand.size} tentativas sem resposta"
+        tentados += "lista padrão: ${cand.size} tentativas"
         for ((host, id) in cand) {
             // 2) a página do player traz o endereço da lista
             runCatching {
-                val (code, html) = get(ctx, "https://$host/embed/?v=$id", json = false)
+                val (code, html) = get(ctx, "https://$host/embed/?v=$id", json = false, referer = "$SITE/")
                 tentados += "player HTTP $code"
                 Regex("https?:(?:\\\\?/){2}[^\"'\\s<>]+?\\.m3u8[^\"'\\s<>]*").findAll(html)
                     .map { it.value.replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&") }
-                    .distinct().forEach { u -> if (lista(ctx, u) != null) { links[aula] = Link(u, System.currentTimeMillis()); return u } }
+                    .distinct().forEach { u -> for (ref in origens(host)) if (conferir(ctx, u, ref, esperado, tentados)) return aceitar(ctx, aula, u, host, ref) }
             }.onFailure { tentados += "player: ${it.javaClass.simpleName}" }
         }
         Registro.info(ctx, "Focus", "aula $aula: não achei a lista do Panda (${tentados.joinToString(" / ").take(200)}) · " +
-            "campos do Panda: ${(0 until (dados.optJSONArray("p")?.length() ?: 0)).mapNotNull { dados.optJSONArray("p")?.optJSONObject(it) }
-                .filter { it.optString("name").contains("panda", true) }.joinToString { o -> o.keys().asSequence().joinToString("/") }}")
+            "Panda na aula: ${(0 until (dados.optJSONArray("p")?.length() ?: 0)).mapNotNull { dados.optJSONArray("p")?.optJSONObject(it) }
+                .filter { it.optString("name").contains("panda", true) }.joinToString { o ->
+                    o.keys().asSequence().filter { it != "updated_at" && it != "created_at" }.joinToString(", ") { k -> "$k=${o.optString(k).take(110)}" } }}")
         throw IOException("Não consegui o vídeo desta aula no Panda (o player do Focus). Tente de novo; se continuar, rode a investigação do Focus nesta aula.")
     }
 
     /** Para o player: a lista do Panda com os endereços completos (o app troca o endereço). */
     fun listaParaPlayer(ctx: Context, pseudo: String): String {
         val real = listaReal(ctx, pseudo)
-        val corpo = lista(ctx, real) ?: run { esquecer(pseudo); throw IOException("O Panda não entregou a lista do vídeo.") }
+        val corpo = lista(ctx, real, refPanda) ?: run { esquecer(pseudo); throw IOException("O Panda não entregou a lista do vídeo.") }
         val base = URL(real)
         fun abs(u: String) = runCatching { URL(base, u.trim()).toString() }.getOrDefault(u)
         val reescrita = corpo.lines().joinToString("\n") { l ->
@@ -310,6 +350,12 @@ object Focus {
         }
         return "data:application/vnd.apple.mpegurl;base64," +
             android.util.Base64.encodeToString(reescrita.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+    }
+
+    /** Origem a mandar ao Panda (a que ele aceitou por último; senão, o site do Focus). */
+    fun refererPanda(ctx: Context): String {
+        if (refPanda == null) refPanda = ctx.getSharedPreferences("focus", Context.MODE_PRIVATE).getString("panda_ref", null)
+        return refPanda ?: "$SITE/"
     }
 
     fun ehHostVideo(host: String) = host.endsWith("pandavideo.com.br") || host.endsWith("pandavideo.com")

@@ -478,9 +478,15 @@ class BaixarService : Service() {
     private fun baixar(t: Tarefa): Pair<Uri, Long> {
         // arquivo escolhido no celular ou no Google Drive (content://): copia para a galeria
         if (t.p.optString("src").startsWith("content://")) return copiarLocal(t, Uri.parse(t.p.optString("src")))
+        // Focus Concursos: o endereço do app vira a lista HLS atual do Panda, com a origem que o Panda aceita
+        val origemFocus = t.p.optString("src").takeIf { Focus.ehPseudo(it) }
+        if (origemFocus != null) {
+            t.p.put("src", Focus.listaReal(this, origemFocus)).put("referer", Focus.refererPanda(this))
+            t.anota("Lista do Panda (Focus) obtida")
+        }
         val h = HlsCliente(t.p) { t.anota(it) }
         var src = t.p.optString("src")
-        val origem = src
+        val origem = origemFocus ?: src
         // vídeo da playlist do Concursos: o link assinado vence; renova antes de baixar
         val ecSlug = t.p.optString("playlist_slug")
         if (CursoApi.ehConcursos(ecSlug)) runCatching {
@@ -495,10 +501,6 @@ class BaixarService : Service() {
         if (Gran.ehPseudo(src)) {
             src = Gran.resolver(this, src); t.p.put("src", src); t.anota("Link do Gran obtido")
             runCatching { t.anota(Gran.explicar(this, origem, src)) }
-        }
-        // Focus Concursos: o endereço do app vira a lista HLS atual do Panda
-        if (Focus.ehPseudo(src)) {
-            src = Focus.listaReal(this, src); t.p.put("src", src); t.anota("Lista do Panda (Focus) obtida")
         }
         if (PcloudCurso.ehPseudo(src)) {
             src = try { PcloudCurso.resolver(this, src, paraBaixar = true) }

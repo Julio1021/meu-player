@@ -216,6 +216,8 @@ class PlaylistService : MediaSessionService() {
                 Gran.ehPseudo(u) -> Gran.resolver(this, u).let { f -> spec.withUri(android.net.Uri.parse(f)).withAdditionalHeaders(CursoApi.cabecalhosPara(this, f)) }
                 // pCloud: endereço fixo do app → link atual do arquivo (o do pCloud vence em horas)
                 // Focus Concursos: endereço fixo do app → lista HLS do Panda com endereços completos
+                Focus.ehLista(u) -> spec.withUri(android.net.Uri.parse(Focus.mediaParaPlayer(this, u)))
+                Focus.ehPedaco(u) -> spec   // aberto e decifrado pela FocusFonte
                 Focus.ehPseudo(u) -> spec.withUri(android.net.Uri.parse(Focus.listaParaPlayer(this, u)))
                 Focus.ehHostVideo(spec.uri.host ?: "") -> spec.withAdditionalHeaders(Focus.cabecalhos(this, u))
                 PcloudCurso.ehLista(u) -> spec.withUri(android.net.Uri.parse(PcloudCurso.listaParaPlayer(this, u)))
@@ -244,7 +246,7 @@ class PlaylistService : MediaSessionService() {
         val carga = CargaAjustavel { alvoPrecargaMs }
         val player = ExoPlayer.Builder(this)
             .setLoadControl(carga)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(fonte))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(FocusFonte.Fabrica(this, fonte)))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true
             )

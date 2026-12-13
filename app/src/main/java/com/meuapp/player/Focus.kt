@@ -185,7 +185,7 @@ object Focus {
     }
 
     private fun pseudo(curso: String, aula: String) = "$MP$curso/$aula/video.m3u8"
-    fun ehPseudo(u: String?) = u != null && u.startsWith(MP)
+    fun ehPseudo(u: String?) = u != null && u.startsWith(MP) && !u.startsWith(PL) && !u.startsWith(SEG)
 
     fun secoes(ctx: Context, slug: String, cap: CapituloCurso, rede: Boolean, atualizar: Boolean, log: StringBuilder): List<Secao> {
         val a = arvore(ctx, slug, atualizar && rede, rede = rede, log = log)
@@ -443,8 +443,11 @@ object Focus {
         val base = URL(real)
         val tk = Regex("[?&]token=([^&]+)").find(real)?.groupValues?.get(1)
         // as listas de cada qualidade também levam o código (o player do Panda faz assim)
+        // cada lista de qualidade/áudio passa pelo app (ver mediaParaPlayer): a proteção do Panda
+        // não segue o padrão e o player do Android não abriria os pedaços sozinho
         fun abs(u: String) = runCatching { URL(base, u.trim()).toString() }.getOrDefault(u)
             .let { a -> if (tk != null && a.contains(".m3u8") && URL(a).host == base.host) comToken(a, tk) else a }
+            .let { a -> if (a.substringBefore('?').endsWith(".m3u8")) PL + b64(a) + ".m3u8" else a }
         val reescrita = corpo.lines().joinToString("\n") { l ->
             when {
                 l.isBlank() -> l
@@ -455,6 +458,165 @@ object Focus {
         }
         return "data:application/vnd.apple.mpegurl;base64," +
             android.util.Base64.encodeToString(reescrita.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+    }
+
+    // ---------------------------------------------------------------- pedaços protegidos
+
+    /**
+     * O Panda protege o vídeo (fMP4 num arquivo só, lido por faixas de bytes) com AES-128 de um
+     * jeito fora do padrão: o arquivo inteiro é cifrado de uma vez, então cada faixa depende do
+     * fim da anterior e só a última tem o preenchimento. O player do Android espera cada pedaço
+     * cifrado à parte e falha (BAD_DECRYPT). Por isso o app reescreve as listas: os pedaços vão
+     * para um endereço do app ([SEG]) e são abertos por [FocusFonte], que decifra do jeito certo.
+     */
+    const val PL = "$SITE/mp/pl/"
+    const val SEG = "$SITE/mp/seg/"
+    fun ehLista(u: String) = u.startsWith(PL)
+    fun ehPedaco(u: String) = u.startsWith(SEG)
+
+    private fun b64(t: String) = android.util.Base64.encodeToString(t.toByteArray(Charsets.UTF_8),
+        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+    internal fun deB64(t: String) = String(android.util.Base64.decode(t, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING), Charsets.UTF_8)
+
+    /** Lista de uma qualidade (ou do áudio): pedaços cifrados viram endereços do app, sem EXT-X-KEY. */
+    fun mediaParaPlayer(ctx: Context, pseudo: String): String {
+        val real = deB64(pseudo.removePrefix(PL).substringBefore(".m3u8"))
+        val corpo = lista(ctx, real, refPanda) ?: throw IOException("O Panda não entregou a lista da qualidade.")
+        val base = URL(real)
+        fun abs(u: String) = runCatching { URL(base, u.trim()).toString() }.getOrDefault(u)
+        val linhas = corpo.lines()
+        // fim de cada arquivo: a maior faixa pedida dele (só ela tem o preenchimento do AES)
+        val fimDe = HashMap<String, Long>()
+        run {
+            var off = HashMap<String, Long>(); var pend: Pair<Long, Long?>? = null
+            fun conta(u: String, faixa: Pair<Long, Long?>?) {
+                val (len, o) = faixa ?: return
+                val ini = o ?: off[u] ?: 0L
+                off[u] = ini + len
+                fimDe[u] = maxOf(fimDe[u] ?: 0L, ini + len)
+            }
+            fun br(t: String): Pair<Long, Long?>? = t.split('@').let { p -> p[0].trim().toLongOrNull()?.let { it to p.getOrNull(1)?.trim()?.toLongOrNull() } }
+            for (l in linhas) {
+                when {
+                    l.startsWith("#EXT-X-MAP") -> Regex("URI=\"([^\"]+)\"").find(l)?.groupValues?.get(1)?.let { u ->
+                        conta(abs(u), Regex("BYTERANGE=\"([^\"]+)\"").find(l)?.groupValues?.get(1)?.let(::br) ?: return@let) }
+                    l.startsWith("#EXT-X-BYTERANGE:") -> pend = br(l.substringAfter(':'))
+                    l.isNotBlank() && !l.startsWith("#") -> { conta(abs(l), pend); pend = null }
+                }
+            }
+        }
+        var chave: String? = null; var iv: String? = null; var seq = 0L
+        val fora = StringBuilder()
+        var pendFaixa: String? = null
+        fun pedaco(u: String, faixa: String?): String {
+            val k = chave ?: return u
+            val fim = faixa?.split('@')?.let { p -> val len = p[0].toLongOrNull() ?: 0; p.getOrNull(1)?.toLongOrNull()?.let { it + len } }
+            return SEG + b64(u) + "?k=" + b64(k) + "&iv=" + (iv ?: "") + "&sq=$seq" + "&fim=" + (fimDe[u] ?: 0L) +
+                (if (fim != null) "&ate=$fim" else "")
+        }
+        for (l in linhas) {
+            when {
+                l.startsWith("#EXT-X-MEDIA-SEQUENCE:") -> { seq = l.substringAfter(':').trim().toLongOrNull() ?: 0L; fora.append(l).append('\n') }
+                l.startsWith("#EXT-X-KEY") -> {
+                    val m = Regex("METHOD=([A-Z0-9-]+)").find(l)?.groupValues?.get(1)
+                    if (m == "AES-128") {
+                        chave = Regex("URI=\"([^\"]+)\"").find(l)?.groupValues?.get(1)?.let(::abs)
+                        iv = Regex("IV=0[xX]([0-9a-fA-F]+)").find(l)?.groupValues?.get(1)
+                    } else if (m == "NONE") { chave = null; iv = null } else fora.append(l).append('\n')
+                }
+                l.startsWith("#EXT-X-MAP") -> fora.append(l.replace(Regex("URI=\"([^\"]+)\"")) { mm ->
+                    "URI=\"${pedaco(abs(mm.groupValues[1]), Regex("BYTERANGE=\"([^\"]+)\"").find(l)?.groupValues?.get(1))}\"" }).append('\n')
+                l.startsWith("#EXT-X-BYTERANGE:") -> { pendFaixa = l.substringAfter(':').trim(); fora.append(l).append('\n') }
+                l.isNotBlank() && !l.startsWith("#") -> { fora.append(pedaco(abs(l), pendFaixa)).append('\n'); pendFaixa = null; seq++ }
+                else -> fora.append(l).append('\n')
+            }
+        }
+        return "data:application/vnd.apple.mpegurl;base64," +
+            android.util.Base64.encodeToString(fora.toString().toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+    }
+
+    private val chaves = ConcurrentHashMap<String, ByteArray>()
+    /** Modo de cada chave: true = arquivo cifrado inteiro (cada faixa segue a anterior); false = padrão. */
+    private val emCadeia = ConcurrentHashMap<String, Boolean>()
+    @Volatile private var avisouModo = false
+
+    private fun bytes(ctx: Context, url: String, ini: Long, fim: Long?): ByteArray {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15_000; c.readTimeout = 30_000
+            cabecalhos(ctx, url).forEach { (k, v) -> c.setRequestProperty(k, v) }
+            if (ini > 0 || fim != null) c.setRequestProperty("Range", "bytes=$ini-${fim?.let { it - 1 } ?: ""}")
+            val code = c.responseCode
+            if (code !in 200..299) throw IOException("Panda: HTTP $code no pedaço do vídeo")
+            val b = c.inputStream.use { it.readBytes() }
+            // servidor que ignora o Range: recorta aqui
+            return if (code == 200 && (ini > 0 || fim != null)) b.copyOfRange(ini.toInt().coerceAtMost(b.size), (fim?.toInt() ?: b.size).coerceAtMost(b.size)) else b
+        } finally { c.disconnect() }
+    }
+
+    private fun aes(k: ByteArray, iv: ByteArray, d: ByteArray): ByteArray {
+        val c = javax.crypto.Cipher.getInstance("AES/CBC/NoPadding")
+        c.init(javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(k, "AES"), javax.crypto.spec.IvParameterSpec(iv))
+        return c.doFinal(d, 0, d.size - d.size % 16)
+    }
+
+    private fun semPreenchimento(d: ByteArray): ByteArray {
+        val n = d.lastOrNull()?.toInt()?.and(0xff) ?: return d
+        if (n !in 1..16 || n > d.size) return d
+        for (i in d.size - n until d.size) if (d[i].toInt() and 0xff != n) return d
+        return d.copyOf(d.size - n)
+    }
+
+    /** Começo de uma caixa do MP4 (sinal de que a decifragem deu certo). */
+    private fun pareceMp4(d: ByteArray) = d.size >= 8 &&
+        String(d, 4, 4, Charsets.ISO_8859_1) in setOf("ftyp", "styp", "moof", "sidx", "moov", "emsg", "prft", "mdat", "free")
+
+    private fun hexIv(h: String?, seq: Long): ByteArray =
+        if (!h.isNullOrBlank()) h.padStart(32, '0').takeLast(32).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        else ByteArray(16).also { for (i in 0 until 8) it[15 - i] = (seq ushr (8 * i)).toByte() }
+
+    /** Abre um pedaço protegido: baixa, decifra e devolve os bytes do vídeo. */
+    fun pedacoDecifrado(ctx: Context, pseudo: String, ini: Long, compr: Long): ByteArray {
+        val q = android.net.Uri.parse(pseudo)
+        val url = deB64(q.lastPathSegment ?: throw IOException("Focus: pedaço inválido"))
+        val ku = deB64(q.getQueryParameter("k") ?: throw IOException("Focus: pedaço sem chave"))
+        val iv0 = hexIv(q.getQueryParameter("iv"), q.getQueryParameter("sq")?.toLongOrNull() ?: 0L)
+        val fim = if (compr > 0) ini + compr else q.getQueryParameter("ate")?.toLongOrNull()
+        val k = chaves.getOrPut(ku) { bytes(ctx, ku, 0, null).also { if (it.size != 16) throw IOException("Panda: chave com ${it.size} bytes") } }
+        val modo = emCadeia[ku]
+
+        // padrão HLS: cada pedaço cifrado à parte, com o IV da lista e o preenchimento no fim
+        fun padrao(): ByteArray = semPreenchimento(aes(k, iv0, bytes(ctx, url, ini, fim)))
+
+        // arquivo cifrado inteiro: os blocos de 16 bytes contam do começo do arquivo; o IV de um
+        // bloco é o bloco cifrado anterior. Lê do bloco alinhado (com o anterior junto) e recorta.
+        fun cadeia(): ByteArray {
+            val alinhado = ini - ini % 16
+            val de = if (alinhado >= 16) alinhado - 16 else 0L
+            val ate = fim?.let { f -> f + (16 - f % 16) % 16 }
+            val b = bytes(ctx, url, de, ate)
+            val (iv, cif) = if (alinhado >= 16) b.copyOf(16) to b.copyOfRange(16, b.size) else iv0 to b
+            val d = aes(k, iv, cif)
+            val desde = (ini - alinhado).toInt()
+            val ateR = fim?.let { (it - alinhado).toInt().coerceAtMost(d.size) } ?: d.size
+            val r = d.copyOfRange(desde.coerceAtMost(ateR), ateR)
+            return if (fim == null) semPreenchimento(r) else r
+        }
+
+        if (modo == true) return cadeia()
+        if (modo == false) return padrao()
+        // ainda não se sabe: o começo do arquivo não decide (os dois jeitos coincidem)
+        if (ini < 16) return if (fim != null && fim % 16 != 0L) cadeia() else padrao()
+        val c = cadeia()
+        if (pareceMp4(c)) {
+            emCadeia[ku] = true
+            if (!avisouModo) { avisouModo = true; Registro.info(ctx, "Focus", "vídeo do Panda: arquivo cifrado inteiro (decifrando faixa a faixa)") }
+            return c
+        }
+        val p = padrao()
+        if (pareceMp4(p)) emCadeia[ku] = false
+        else if (!avisouModo) { avisouModo = true; Registro.info(ctx, "Focus", "vídeo do Panda: nenhum jeito de decifrar deu um MP4 (faixa $ini)") }
+        return p
     }
 
     /** Origem a mandar ao Panda (a que ele aceitou por último; senão, o site do Focus). */

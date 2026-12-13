@@ -619,6 +619,43 @@ object Focus {
         return p
     }
 
+    /**
+     * Para baixar: os pedaços de uma lista (qualidade ou áudio) na ordem, já com a faixa de bytes:
+     * (endereço — do app se for protegido —, início, tamanho ou -1). O início vem primeiro (EXT-X-MAP).
+     */
+    fun pedacos(ctx: Context, listaUrl: String): List<Triple<String, Long, Long>> {
+        val data = mediaParaPlayer(ctx, PL + b64(listaUrl) + ".m3u8")
+        val txt = String(android.util.Base64.decode(data.substringAfter(','), android.util.Base64.DEFAULT), Charsets.UTF_8)
+        val r = ArrayList<Triple<String, Long, Long>>()
+        val prox = HashMap<String, Long>()
+        var faixa: Pair<Long, Long?>? = null
+        fun br(t: String) = t.split('@').let { p -> (p[0].trim().toLongOrNull() ?: -1L) to p.getOrNull(1)?.trim()?.toLongOrNull() }
+        for (l in txt.lines()) {
+            when {
+                l.startsWith("#EXT-X-MAP") -> Regex("URI=\"([^\"]+)\"").find(l)?.groupValues?.get(1)?.let { u ->
+                    val f = Regex("BYTERANGE=\"([^\"]+)\"").find(l)?.groupValues?.get(1)?.let(::br)
+                    val ini = f?.second ?: 0L
+                    r += Triple(u, ini, f?.first ?: -1L)
+                    if (f != null) prox[u] = ini + f.first
+                }
+                l.startsWith("#EXT-X-BYTERANGE:") -> faixa = br(l.substringAfter(':'))
+                l.isNotBlank() && !l.startsWith("#") -> {
+                    val f = faixa
+                    if (f == null) r += Triple(l, 0L, -1L) else {
+                        val ini = f.second ?: prox[l] ?: 0L
+                        r += Triple(l, ini, f.first); prox[l] = ini + f.first
+                    }
+                    faixa = null
+                }
+            }
+        }
+        return r
+    }
+
+    /** Bytes de um pedaço para o download (decifrado se for protegido). */
+    fun baixarPedaco(ctx: Context, u: String, ini: Long, compr: Long): ByteArray =
+        if (ehPedaco(u)) pedacoDecifrado(ctx, u, ini, compr) else bytes(ctx, u, ini, if (compr > 0) ini + compr else null)
+
     /** Origem a mandar ao Panda (a que ele aceitou por último; senão, o site do Focus). */
     fun refererPanda(ctx: Context): String {
         if (refPanda == null) refPanda = ctx.getSharedPreferences("focus", Context.MODE_PRIVATE).getString("panda_ref", null)

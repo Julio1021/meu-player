@@ -1000,6 +1000,8 @@ class BaixarService : Service() {
     private class Seg(val url: String, val chave: ByteArray?, val iv: ByteArray?, val seq: Long)
 
     private fun baixarMidia(h: HlsCliente, urlPl: String, destino: File, t: Tarefa, faixa: Pair<Int, Int>) {
+        // Focus (Panda): arquivo único lido por faixas e cifrado inteiro — o app decifra pedaço a pedaço
+        if (Focus.ehHostVideo(runCatching { URL(urlPl).host }.getOrDefault(""))) return baixarMidiaFocus(urlPl, destino, t, faixa)
         val pl = try { h.lerPlaylist(urlPl) } catch (e: Aviso) { throw e } catch (e: IOException) {
             throw Aviso("A lista do vídeo veio em formato inválido.")
         }
@@ -1053,6 +1055,32 @@ class BaixarService : Service() {
                 if (agora - ultima > 1000 || i == segs.size - 1) {
                     ultima = agora
                     progresso(t, faixa.first + (faixa.second - faixa.first) * (i + 1) / segs.size)
+                }
+            }
+        }
+    }
+
+    private fun pedacoFocus(t: Tarefa, u: String, ini: Long, compr: Long): ByteArray {
+        var tent = 0
+        while (true) {
+            try { return Focus.baixarPedaco(this, u, ini, compr) }
+            catch (e: IOException) { if (++tent >= 4) throw e; esperarRede(t); Thread.sleep(1500L * tent) }
+        }
+    }
+
+    private fun baixarMidiaFocus(urlPl: String, destino: File, t: Tarefa, faixa: Pair<Int, Int>) {
+        val ps = Focus.pedacos(this, urlPl)
+        if (ps.isEmpty()) throw Aviso("A lista do vídeo está vazia.")
+        t.anota("Focus: ${ps.size} pedaços (decifrados pelo app)")
+        var ultima = 0L
+        FileOutputStream(destino).use { out ->
+            ps.forEachIndexed { i, (u, ini, compr) ->
+                if (t.id in cancelados) throw Cancelado()
+                out.write(pedacoFocus(t, u, ini, compr))
+                val agora = System.currentTimeMillis()
+                if (agora - ultima > 1000 || i == ps.size - 1) {
+                    ultima = agora
+                    progresso(t, faixa.first + (faixa.second - faixa.first) * (i + 1) / ps.size)
                 }
             }
         }

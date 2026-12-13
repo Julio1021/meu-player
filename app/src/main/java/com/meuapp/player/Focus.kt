@@ -84,11 +84,12 @@ object Focus {
         return m
     }
 
-    private fun get(ctx: Context, url: String, json: Boolean = true, referer: String? = null): Pair<Int, String> {
+    private fun get(ctx: Context, url: String, json: Boolean = true, referer: String? = null, extra: Map<String, String> = emptyMap()): Pair<Int, String> {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000; c.readTimeout = 40_000
             cabecalhos(ctx, url, referer).forEach { (k, v) -> c.setRequestProperty(k, v) }
+            extra.forEach { (k, v) -> c.setRequestProperty(k, v) }
             c.setRequestProperty("Accept", if (json) "application/json, text/plain, */*" else "*/*")
             val code = c.responseCode
             val t = runCatching { (if (code in 200..299) c.inputStream else c.errorStream)?.use { String(it.readBytes()) } }.getOrNull().orEmpty()
@@ -253,7 +254,7 @@ object Focus {
             val doLink = if (url.contains("pandavideo", true)) runCatching { URL(if (url.startsWith("http")) url else "https://$url").host }.getOrNull()
                 ?.let { h -> if (h.startsWith("b-")) h.replaceFirst("b-", "player-") else h }?.takeIf { it.startsWith("player-") } else null
             val ids = (Regex("[?&]v=([0-9a-f-]{36})", RegexOption.IGNORE_CASE).find(url)?.groupValues?.get(1)?.let { listOf(it) } ?: emptyList()) +
-                listOf(url, o.optString("url_external_id"), o.optString("external_id"), o.optString("video_id")).flatMap { t -> UUID.findAll(t).map { it.value }.toList() }
+                listOf(o.optString("url_external_id"), o.optString("external_id"), o.optString("video_id"), url).flatMap { t -> UUID.findAll(t).map { it.value }.toList() }
             ids.distinct().forEach { id -> (listOfNotNull(doLink) + hosts).distinct().forEach { h -> r += h to id } }
         }
         return r.distinct()
@@ -299,6 +300,65 @@ object Focus {
      * Endereço atual da lista HLS (.m3u8) do Panda para a aula: lê a página do player
      * (que traz o endereço da lista) e, se não achar, tenta o endereço padrão do Panda.
      */
+    /** Resumo de uma resposta para o registro: código, tipo, tamanho e as chaves (sem os valores). */
+    private fun forma(code: Int, t: String): String {
+        val raiz = runCatching { org.json.JSONTokener(t).nextValue() }.getOrNull()
+        val chaves = when (raiz) {
+            is JSONObject -> raiz.keys().asSequence().take(25).joinToString(",") { k ->
+                val v = raiz.opt(k); k + when (v) { is JSONObject -> "{${v.keys().asSequence().take(10).joinToString(",")}}"; is JSONArray -> "[${v.length()}]"; else -> "" } }
+            is JSONArray -> "lista[${raiz.length()}]"
+            else -> if (t.trimStart().startsWith("#EXTM3U")) "m3u8" else t.take(40).replace(Regex("[A-Za-z0-9_-]{24,}"), "•••").replace(Regex("\\s+"), " ")
+        }
+        return "HTTP $code · ${t.length} b · $chaves"
+    }
+
+    /** Procura um "token" (valor de chave com "token" no nome, ou token=… num endereço). */
+    private fun acharToken(t: String): String? {
+        Regex("[?&]token=([A-Za-z0-9._~%-]{16,})").find(t)?.let { return it.groupValues[1] }
+        fun andar(no: Any?): String? = when (no) {
+            is JSONObject -> no.keys().asSequence().firstNotNullOfOrNull { k ->
+                val v = no.opt(k)
+                if (k.contains("token", true) && v is String && v.length >= 16) v else andar(v)
+            }
+            is JSONArray -> (0 until no.length()).firstNotNullOfOrNull { andar(no.opt(it)) }
+            else -> null
+        }
+        andar(runCatching { org.json.JSONTokener(t).nextValue() }.getOrNull())?.let { return it }
+        return Regex("[\"']?token[\"']?\\s*[:=]\\s*[\"']([A-Za-z0-9._~%-]{16,})[\"']", RegexOption.IGNORE_CASE).find(t)?.groupValues?.get(1)
+    }
+
+    /**
+     * O player do Panda pede a lista com um código ("token"): sem ele o Panda entrega uma chave
+     * que não abre o vídeo (BAD_DECRYPT). O código vem do pedido "get_qualities" (com o
+     * cabeçalho X-Custom-Referer), da configuração do vídeo ou da página do player.
+     * O registro guarda só a forma das respostas — nunca o código.
+     */
+    private fun tokenPanda(ctx: Context, host: String, id: String): String? {
+        val cdn = host.replaceFirst("player-", "b-")
+        val lib = host.removePrefix("player-").substringBefore(".tv.")
+        val ref = "https://$host/"
+        val notas = ArrayList<String>()
+        val pedidos = listOf(
+            "qualidades" to ("https://$cdn/$id/playlist.m3u8?get_qualities=1" to mapOf("X-Custom-Referer" to "$SITE/")),
+            "config" to ("https://config.tv.pandavideo.com.br/$lib/$id.json?date=${System.currentTimeMillis()}" to emptyMap()),
+            "player" to ("https://$host/embed/?v=$id" to emptyMap<String, String>())
+        )
+        for ((nome, par) in pedidos) {
+            val (u, extra) = par
+            val (code, t) = try { get(ctx, u, json = nome != "player", referer = if (nome == "player") "$SITE/" else ref, extra = extra) }
+                catch (e: Exception) { notas += "$nome: ${e.javaClass.simpleName}"; continue }
+            notas += "$nome: ${forma(code, t)}"
+            if (code in 200..299) acharToken(t)?.let { tk ->
+                Registro.info(ctx, "Focus", "código do Panda achado em \"$nome\" (${tk.length} caracteres) · " + notas.joinToString(" | ").take(500))
+                return tk
+            }
+        }
+        Registro.info(ctx, "Focus", "código do Panda não achado · " + notas.joinToString(" | ").take(700))
+        return null
+    }
+
+    private fun comToken(u: String, tk: String?) = if (tk == null || u.contains("token=")) u else u + (if ('?' in u) "&" else "?") + "token=" + tk
+
     fun listaReal(ctx: Context, pseudo: String): String {
         val partes = pseudo.removePrefix(MP).split('/')
         val curso = partes.getOrNull(0) ?: throw IOException("Focus: endereço inválido")
@@ -314,7 +374,13 @@ object Focus {
         // 1) endereço padrão do Panda (b-vz-…/{id}/playlist.m3u8): rápido, uma biblioteca por vez
         for ((host, id) in cand) {
             val u = "https://${host.replaceFirst("player-", "b-")}/$id/playlist.m3u8"
-            for (ref in origens(host)) if (conferir(ctx, u, ref, esperado, tentados)) return aceitar(ctx, aula, u, host, ref)
+            for (ref in origens(host)) if (conferir(ctx, u, ref, esperado, tentados)) {
+                // lista certa: agora o código que libera a chave verdadeira (sem ele, BAD_DECRYPT)
+                val tk = tokenPanda(ctx, host, id)
+                val comTk = comToken(u, tk)
+                if (tk != null && lista(ctx, comTk, "https://$host/") != null) return aceitar(ctx, aula, comTk, host, "https://$host/")
+                return aceitar(ctx, aula, u, host, ref)
+            }
         }
         tentados += "lista padrão: ${cand.size} tentativas"
         for ((host, id) in cand) {
@@ -375,7 +441,10 @@ object Focus {
         val corpo = lista(ctx, real, refPanda) ?: run { esquecer(pseudo); throw IOException("O Panda não entregou a lista do vídeo.") }
         conferirChave(ctx, real, corpo)
         val base = URL(real)
+        val tk = Regex("[?&]token=([^&]+)").find(real)?.groupValues?.get(1)
+        // as listas de cada qualidade também levam o código (o player do Panda faz assim)
         fun abs(u: String) = runCatching { URL(base, u.trim()).toString() }.getOrDefault(u)
+            .let { a -> if (tk != null && a.contains(".m3u8") && URL(a).host == base.host) comToken(a, tk) else a }
         val reescrita = corpo.lines().joinToString("\n") { l ->
             when {
                 l.isBlank() -> l

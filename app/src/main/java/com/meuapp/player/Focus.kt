@@ -512,7 +512,7 @@ object Focus {
             val k = chave ?: return u
             val fim = faixa?.split('@')?.let { p -> val len = p[0].toLongOrNull() ?: 0; p.getOrNull(1)?.toLongOrNull()?.let { it + len } }
             return SEG + b64(u) + "?k=" + b64(k) + "&iv=" + (iv ?: "") + "&sq=$seq" + "&fim=" + (fimDe[u] ?: 0L) +
-                (if (fim != null) "&ate=$fim" else "")
+                (if (fim != null) "&ate=$fim" else "") + "&pl=" + b64(real)
         }
         for (l in linhas) {
             when {
@@ -547,11 +547,47 @@ object Focus {
             cabecalhos(ctx, url).forEach { (k, v) -> c.setRequestProperty(k, v) }
             if (ini > 0 || fim != null) c.setRequestProperty("Range", "bytes=$ini-${fim?.let { it - 1 } ?: ""}")
             val code = c.responseCode
+            if (code == 401 || code == 403 || code == 410) throw Recusado(code)
             if (code !in 200..299) throw IOException("Panda: HTTP $code no pedaço do vídeo")
             val b = c.inputStream.use { it.readBytes() }
             // servidor que ignora o Range: recorta aqui
             return if (code == 200 && (ini > 0 || fim != null)) b.copyOfRange(ini.toInt().coerceAtMost(b.size), (fim?.toInt() ?: b.size).coerceAtMost(b.size)) else b
         } finally { c.disconnect() }
+    }
+
+    /** O Panda recusou o pedaço ou a chave: a autorização do endereço venceu (ou mudou a rede). */
+    private class Recusado(code: Int) : IOException("Panda: HTTP $code no pedaço do vídeo")
+
+    private fun semQ(u: String) = u.substringBefore('?')
+    /** Endereço mais novo (com autorização renovada) de cada arquivo/chave, pelo caminho sem a query. */
+    private val renovados = ConcurrentHashMap<String, String>()
+    private fun atual(u: String) = renovados[semQ(u)] ?: u
+    private val ultimaRenovacao = ConcurrentHashMap<String, Long>()
+    @Volatile private var avisoRenovacao = 0L
+
+    /**
+     * Lê de novo a lista da qualidade (o Panda dá autorizações novas para os pedaços e a chave)
+     * e guarda os endereços novos. Uma renovação por lista a cada 5 s: vários pedaços recusados
+     * ao mesmo tempo usam a mesma. Devolve se há endereços novos para tentar.
+     */
+    private fun renovar(ctx: Context, plUrl: String): Boolean = synchronized(ultimaRenovacao) {
+        val agora = System.currentTimeMillis()
+        if (agora - (ultimaRenovacao[plUrl] ?: 0L) < 5_000) return true   // acabou de renovar: usa o que veio
+        val corpo = lista(ctx, plUrl, refPanda) ?: return false
+        val base = URL(plUrl)
+        var n = 0
+        fun guardar(u: String) { runCatching { URL(base, u.trim()).toString() }.getOrNull()?.let { a -> renovados[semQ(a)] = a; n++ } }
+        corpo.lines().forEach { l ->
+            when {
+                l.isBlank() -> Unit
+                !l.startsWith("#") -> guardar(l)
+                "URI=\"" in l -> Regex("URI=\"([^\"]+)\"").findAll(l).forEach { guardar(it.groupValues[1]) }
+            }
+        }
+        if (n == 0) return false
+        ultimaRenovacao[plUrl] = agora
+        if (agora - avisoRenovacao > 60_000) { avisoRenovacao = agora; Registro.info(ctx, "Focus", "autorização do vídeo renovada (o Panda recusou um pedaço; troca de rede?)") }
+        true
     }
 
     private fun aes(k: ByteArray, iv: ByteArray, d: ByteArray): ByteArray {
@@ -578,12 +614,22 @@ object Focus {
     /** Abre um pedaço protegido: baixa, decifra e devolve os bytes do vídeo. */
     fun pedacoDecifrado(ctx: Context, pseudo: String, ini: Long, compr: Long): ByteArray {
         val q = android.net.Uri.parse(pseudo)
-        val url = deB64(q.lastPathSegment ?: throw IOException("Focus: pedaço inválido"))
-        val ku = deB64(q.getQueryParameter("k") ?: throw IOException("Focus: pedaço sem chave"))
+        return try { decifrar(ctx, q, ini, compr) } catch (e: Recusado) {
+            // autorização vencida (ou outra rede): pega endereços novos e tenta uma vez mais, por dentro
+            val pl = q.getQueryParameter("pl")?.let(::deB64) ?: throw e
+            if (!renovar(ctx, pl)) throw e
+            decifrar(ctx, q, ini, compr)
+        }
+    }
+
+    private fun decifrar(ctx: Context, q: android.net.Uri, ini: Long, compr: Long): ByteArray {
+        val url = atual(deB64(q.lastPathSegment ?: throw IOException("Focus: pedaço inválido")))
+        val ku = atual(deB64(q.getQueryParameter("k") ?: throw IOException("Focus: pedaço sem chave")))
+        val idChave = semQ(ku)
         val iv0 = hexIv(q.getQueryParameter("iv"), q.getQueryParameter("sq")?.toLongOrNull() ?: 0L)
         val fim = if (compr > 0) ini + compr else q.getQueryParameter("ate")?.toLongOrNull()
-        val k = chaves.getOrPut(ku) { bytes(ctx, ku, 0, null).also { if (it.size != 16) throw IOException("Panda: chave com ${it.size} bytes") } }
-        val modo = emCadeia[ku]
+        val k = chaves[idChave] ?: bytes(ctx, ku, 0, null).also { if (it.size != 16) throw IOException("Panda: chave com ${it.size} bytes"); chaves[idChave] = it }
+        val modo = emCadeia[idChave]
 
         // padrão HLS: cada pedaço cifrado à parte, com o IV da lista e o preenchimento no fim
         fun padrao(): ByteArray = semPreenchimento(aes(k, iv0, bytes(ctx, url, ini, fim)))
@@ -609,12 +655,12 @@ object Focus {
         if (ini < 16) return if (fim != null && fim % 16 != 0L) cadeia() else padrao()
         val c = cadeia()
         if (pareceMp4(c)) {
-            emCadeia[ku] = true
+            emCadeia[idChave] = true
             if (!avisouModo) { avisouModo = true; Registro.info(ctx, "Focus", "vídeo do Panda: arquivo cifrado inteiro (decifrando faixa a faixa)") }
             return c
         }
         val p = padrao()
-        if (pareceMp4(p)) emCadeia[ku] = false
+        if (pareceMp4(p)) emCadeia[idChave] = false
         else if (!avisouModo) { avisouModo = true; Registro.info(ctx, "Focus", "vídeo do Panda: nenhum jeito de decifrar deu um MP4 (faixa $ini)") }
         return p
     }

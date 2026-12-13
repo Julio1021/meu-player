@@ -28,6 +28,18 @@ object Focus {
     private const val MP = "$SITE/mp/"
     /** Servidor do player do Panda visto no site (cada biblioteca tem o seu). */
     private const val PANDA_PADRAO = "player-vz-5c216740-104.tv.pandavideo.com.br"
+    /** Bibliotecas do Panda já vistas nas aulas do Focus (a aula pode estar em qualquer uma). */
+    private val PANDA_CONHECIDOS = listOf(PANDA_PADRAO, "player-vz-ded14ebd-85a.tv.pandavideo.com.br")
+
+    private fun hostsConhecidos(ctx: Context): List<String> {
+        val p = ctx.getSharedPreferences("focus", Context.MODE_PRIVATE)
+        return (listOfNotNull(p.getString("panda_host", null)) + p.getStringSet("panda_hosts", emptySet())!!.toList() + PANDA_CONHECIDOS).distinct()
+    }
+
+    private fun aprenderHost(ctx: Context, host: String) {
+        val p = ctx.getSharedPreferences("focus", Context.MODE_PRIVATE)
+        p.edit().putString("panda_host", host).putStringSet("panda_hosts", (p.getStringSet("panda_hosts", emptySet())!! + host).toSet()).apply()
+    }
 
     fun eh(slug: String) = slug.startsWith("fc-")
     fun slugDe(idCurso: String) = "fc-$idCurso"
@@ -224,22 +236,19 @@ object Focus {
 
     /** (servidor do player, id do vídeo) a tentar, do mais provável ao menos. */
     private fun candidatos(ctx: Context, aula: JSONObject): List<Pair<String, String>> {
-        val p = ctx.getSharedPreferences("focus", Context.MODE_PRIVATE)
         val prov = aula.optJSONArray("p") ?: JSONArray()
         val r = ArrayList<Pair<String, String>>()
+        val hosts = hostsConhecidos(ctx)
         for (i in 0 until prov.length()) {
             val o = prov.optJSONObject(i) ?: continue
             if (!o.optString("name").contains("panda", true)) continue
             val url = o.optString("url")
-            var host = p.getString("panda_host", null) ?: PANDA_PADRAO
-            if (url.contains("pandavideo", true)) {
-                runCatching { URL(if (url.startsWith("http")) url else "https://$url").host }.getOrNull()
-                    ?.takeIf { it.startsWith("player-") }?.let { host = it; p.edit().putString("panda_host", it).apply() }
-                Regex("[?&]v=([0-9a-f-]{36})", RegexOption.IGNORE_CASE).find(url)?.groupValues?.get(1)?.let { r += host to it }
-            }
-            listOf(url, o.optString("url_external_id"), o.optString("external_id"), o.optString("video_id")).forEach { s ->
-                UUID.findAll(s).forEach { m -> r += host to m.value }
-            }
+            // endereço completo do Panda: a biblioteca (servidor) vem nele
+            val doLink = if (url.contains("pandavideo", true)) runCatching { URL(if (url.startsWith("http")) url else "https://$url").host }.getOrNull()
+                ?.let { h -> if (h.startsWith("b-")) h.replaceFirst("b-", "player-") else h }?.takeIf { it.startsWith("player-") } else null
+            val ids = (Regex("[?&]v=([0-9a-f-]{36})", RegexOption.IGNORE_CASE).find(url)?.groupValues?.get(1)?.let { listOf(it) } ?: emptyList()) +
+                listOf(url, o.optString("url_external_id"), o.optString("external_id"), o.optString("video_id")).flatMap { t -> UUID.findAll(t).map { it.value }.toList() }
+            ids.distinct().forEach { id -> (listOfNotNull(doLink) + hosts).distinct().forEach { h -> r += h to id } }
         }
         return r.distinct()
     }
@@ -263,8 +272,14 @@ object Focus {
         val cand = candidatos(ctx, dados)
         if (cand.isEmpty()) throw IOException("Esta aula do Focus só tem o player antigo (Kaltura), que o app ainda não toca.")
         val tentados = ArrayList<String>()
+        // 1) endereço padrão do Panda (b-vz-…/{id}/playlist.m3u8): rápido, uma biblioteca por vez
         for ((host, id) in cand) {
-            // 1) a página do player traz o endereço da lista
+            val u = "https://${host.replaceFirst("player-", "b-")}/$id/playlist.m3u8"
+            if (lista(ctx, u) != null) { aprenderHost(ctx, host); links[aula] = Link(u, System.currentTimeMillis()); return u }
+        }
+        tentados += "lista padrão: ${cand.size} tentativas sem resposta"
+        for ((host, id) in cand) {
+            // 2) a página do player traz o endereço da lista
             runCatching {
                 val (code, html) = get(ctx, "https://$host/embed/?v=$id", json = false)
                 tentados += "player HTTP $code"
@@ -272,14 +287,10 @@ object Focus {
                     .map { it.value.replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&") }
                     .distinct().forEach { u -> if (lista(ctx, u) != null) { links[aula] = Link(u, System.currentTimeMillis()); return u } }
             }.onFailure { tentados += "player: ${it.javaClass.simpleName}" }
-            // 2) endereço padrão do Panda: b-vz-… (mesma biblioteca do player)
-            val cdn = host.replaceFirst("player-", "b-")
-            listOf("https://$cdn/$id/playlist.m3u8").forEach { u ->
-                if (lista(ctx, u) != null) { links[aula] = Link(u, System.currentTimeMillis()); return u }
-                tentados += "lista padrão sem resposta"
-            }
         }
-        Registro.info(ctx, "Focus", "aula $aula: não achei a lista do Panda (${tentados.joinToString(" / ").take(200)})")
+        Registro.info(ctx, "Focus", "aula $aula: não achei a lista do Panda (${tentados.joinToString(" / ").take(200)}) · " +
+            "campos do Panda: ${(0 until (dados.optJSONArray("p")?.length() ?: 0)).mapNotNull { dados.optJSONArray("p")?.optJSONObject(it) }
+                .filter { it.optString("name").contains("panda", true) }.joinToString { o -> o.keys().asSequence().joinToString("/") }}")
         throw IOException("Não consegui o vídeo desta aula no Panda (o player do Focus). Tente de novo; se continuar, rode a investigação do Focus nesta aula.")
     }
 

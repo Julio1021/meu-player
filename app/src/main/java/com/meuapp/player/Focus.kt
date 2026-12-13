@@ -1,0 +1,305 @@
+package com.meuapp.player
+
+import android.content.Context
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Cursos do Focus Concursos como playlists.
+ *
+ * Índice: a página do curso carrega /api/concursos/courses/{curso} (com o login dos
+ * cookies da aba Site): "subjects" são as matérias (uma playlist cada) e cada uma traz
+ * "lessons" com nome, duração e "providers" — o vídeo novo fica no Panda Video
+ * (o antigo, Kaltura, o site não usa mais).
+ *
+ * Vídeo: o player do Panda (player-vz-….tv.pandavideo.com.br/embed/?v={id}) toca uma
+ * lista HLS (.m3u8). O app guarda um endereço fixo por aula e, na hora de tocar ou
+ * baixar, descobre a lista atual do Panda e entrega com os endereços completos.
+ */
+object Focus {
+    const val SITE = "https://focusconcursos.com.br"
+    private const val MP = "$SITE/mp/"
+    /** Servidor do player do Panda visto no site (cada biblioteca tem o seu). */
+    private const val PANDA_PADRAO = "player-vz-5c216740-104.tv.pandavideo.com.br"
+
+    fun eh(slug: String) = slug.startsWith("fc-")
+    fun slugDe(idCurso: String) = "fc-$idCurso"
+    fun curso(slug: String) = slug.removePrefix("fc-")
+    fun codigoValido(id: String) = Regex("^[0-9a-f]{24}$").matches(id)
+
+    /** Caminho do aluno no site (ex.: "julio_dHL8m"), visto na aba Site — para "Abrir no site". */
+    @Volatile private var aluno: String? = null
+
+    fun urlDoCurso(slug: String): String = aluno?.let { "$SITE/aluno/$it/concursos/meus-cursos/${curso(slug)}" } ?: "$SITE/aluno"
+
+    fun lembrarAluno(ctx: Context, url: String) {
+        Regex("focusconcursos\\.com\\.br/aluno/([^/?#]+)/").find(url)?.groupValues?.get(1)?.let {
+            aluno = it
+            ctx.getSharedPreferences("focus", Context.MODE_PRIVATE).edit().putString("aluno", it).apply()
+        }
+    }
+
+    private fun carregarAluno(ctx: Context) {
+        if (aluno == null) aluno = ctx.getSharedPreferences("focus", Context.MODE_PRIVATE).getString("aluno", null)
+    }
+
+    // ---------------------------------------------------------------- rede
+
+    private fun ua(ctx: Context) = ctx.getSharedPreferences("curso", Context.MODE_PRIVATE).getString("ua", null)
+        ?: runCatching { WebSettings.getDefaultUserAgent(ctx) }.getOrDefault("Mozilla/5.0")
+
+    /** Cabeçalhos para o site (cookies do login) e para o Panda (só origem; o Panda confere o site). */
+    fun cabecalhos(ctx: Context, url: String): Map<String, String> {
+        val m = LinkedHashMap<String, String>()
+        m["User-Agent"] = ua(ctx)
+        m["Referer"] = "$SITE/"
+        m["Origin"] = SITE
+        if (runCatching { URL(url).host }.getOrDefault("").endsWith("focusconcursos.com.br"))
+            CookieManager.getInstance().getCookie(url)?.let { m["Cookie"] = it }
+        return m
+    }
+
+    private fun get(ctx: Context, url: String, json: Boolean = true): Pair<Int, String> {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15_000; c.readTimeout = 40_000
+            cabecalhos(ctx, url).forEach { (k, v) -> c.setRequestProperty(k, v) }
+            c.setRequestProperty("Accept", if (json) "application/json, text/plain, */*" else "*/*")
+            val code = c.responseCode
+            val t = runCatching { (if (code in 200..299) c.inputStream else c.errorStream)?.use { String(it.readBytes()) } }.getOrNull().orEmpty()
+            return code to t
+        } finally { c.disconnect() }
+    }
+
+    private fun pasta(ctx: Context, slug: String) = File(File(ctx.filesDir, "cursos"), slug).apply { mkdirs() }
+    private fun gravar(f: File, t: String) { val tmp = File(f.path + ".tmp"); tmp.writeText(t); tmp.renameTo(f) }
+
+    // ---------------------------------------------------------------- índice
+
+    private fun segundos(d: String): Int {
+        val p = d.split(':').mapNotNull { it.trim().toIntOrNull() }
+        return when (p.size) { 3 -> p[0] * 3600 + p[1] * 60 + p[2]; 2 -> p[0] * 60 + p[1]; else -> 0 }
+    }
+
+    private fun montar(ctx: Context, slug: String, log: StringBuilder): JSONObject {
+        val (code, t) = get(ctx, "$SITE/api/concursos/courses/${curso(slug)}")
+        if (code == 401 || code == 403) throw SemLogin("O Focus Concursos pediu login de novo (HTTP $code). Entre pela aba Site.")
+        if (code !in 200..299) throw IOException("Focus Concursos: HTTP $code")
+        if (t.trimStart().startsWith("<")) throw SemLogin("O Focus Concursos mostrou a página de login. Entre pela aba Site.")
+        val o = JSONObject(t)
+        val ms = o.optJSONArray("subjects") ?: JSONArray()
+        val caps = JSONArray()
+        var semPanda = 0
+        for (i in 0 until ms.length()) {
+            val m = ms.optJSONObject(i) ?: continue
+            val ls = m.optJSONArray("lessons") ?: JSONArray()
+            val vs = JSONArray()
+            for (j in 0 until ls.length()) {
+                val l = ls.optJSONObject(j) ?: continue
+                val id = l.optString("_id").takeIf { it.isNotBlank() } ?: continue
+                val prov = l.optJSONArray("providers") ?: JSONArray()
+                if ((0 until prov.length()).none { prov.optJSONObject(it)?.optString("name").orEmpty().contains("panda", true) }) semPanda++
+                val pdfs = JSONArray()
+                l.optJSONArray("attachments")?.let { a -> for (k in 0 until a.length()) a.optJSONObject(k)?.optString("url")?.takeIf { it.startsWith("http") }?.let { pdfs.put(it) } }
+                vs.put(JSONObject().put("id", id).put("t", l.optString("name").replace(Regex("\\s+"), " ").trim().ifBlank { "Aula ${j + 1}" })
+                    .put("d", segundos(l.optString("duration"))).put("p", prov).put("pdf", pdfs))
+            }
+            if (vs.length() == 0) continue
+            val prof = m.optJSONObject("teacher")?.optString("name").orEmpty().trim()
+            caps.put(JSONObject().put("id", m.optString("_id").ifBlank { "m$i" })
+                .put("t", m.optString("name").replace(Regex("\\s+"), " ").trim().ifBlank { "Matéria ${i + 1}" })
+                .put("prof", prof).put("v", vs))
+        }
+        if (caps.length() == 0) throw IOException("O Focus Concursos não mostrou aulas neste curso.")
+        log.append("Focus Concursos · ${caps.length()} matérias · aulas sem vídeo do Panda: $semPanda\n")
+        return JSONObject().put("nome", o.optString("name").trim()).put("caps", caps)
+    }
+
+    @Volatile private var atualizandoPorTras = false
+
+    private fun arvore(ctx: Context, slug: String, atualizar: Boolean, rede: Boolean, log: StringBuilder = StringBuilder()): JSONObject {
+        val f = File(pasta(ctx, slug), "indice_fc1.json")
+        val salvo = if (f.exists()) runCatching { JSONObject(f.readText()) }.getOrNull() else null
+        if (salvo != null && !atualizar) {
+            if (rede && !atualizandoPorTras && System.currentTimeMillis() - f.lastModified() > 24 * 3600_000L) {
+                atualizandoPorTras = true
+                val app = ctx.applicationContext
+                Thread {
+                    try { synchronized(this) { gravar(f, montar(app, slug, StringBuilder()).toString()) } }
+                    catch (e: Exception) { if (e !is SemLogin) Registro.erro(app, "Focus", "não atualizou a lista de aulas", e) }
+                    finally { atualizandoPorTras = false }
+                }.start()
+            }
+            return salvo
+        }
+        if (!rede) return salvo ?: throw IOException("A lista de aulas deste curso do Focus ainda não foi carregada.")
+        return montar(ctx, slug, log).also { n ->
+            if (n.optString("nome").isBlank()) salvo?.optString("nome")?.let { n.put("nome", it) }
+            synchronized(this) { gravar(f, n.toString()) }
+        }
+    }
+
+    private fun caps(a: JSONObject) = (0 until (a.optJSONArray("caps")?.length() ?: 0)).mapNotNull { a.getJSONArray("caps").optJSONObject(it) }
+
+    fun indice(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
+        carregarAluno(ctx)
+        val a = arvore(ctx, slug, atualizar, rede = true)
+        val lista = caps(a).mapIndexed { i, c ->
+            val vs = c.optJSONArray("v") ?: JSONArray()
+            val n = vs.length()
+            val dur = (0 until n).sumOf { vs.optJSONObject(it)?.optInt("d") ?: 0 }
+            val prof = c.optString("prof")
+            val desc = (if (prof.isNotBlank()) "$prof · " else "") + "$n ${if (n == 1) "vídeo" else "vídeos"}"
+            val id = c.getString("id")
+            CapituloCurso(id, c.optString("t"), i, listOf(id to c.optString("t")), setOf(id), emptyMap(), dur, desc)
+        }
+        val nome = a.optString("nome").ifBlank { "Curso do Focus" }
+        CursoApi.registrarCurso(ctx, slug, nome)
+        return IndiceCurso(slug, curso(slug), nome, lista)
+    }
+
+    private fun pseudo(curso: String, aula: String) = "$MP$curso/$aula/video.m3u8"
+    fun ehPseudo(u: String?) = u != null && u.startsWith(MP)
+
+    fun secoes(ctx: Context, slug: String, cap: CapituloCurso, rede: Boolean, atualizar: Boolean, log: StringBuilder): List<Secao> {
+        val a = arvore(ctx, slug, atualizar && rede, rede = rede, log = log)
+        val c = caps(a).firstOrNull { it.optString("id") == cap.chapterId } ?: return emptyList()
+        val curso = curso(slug)
+        val vs = c.optJSONArray("v") ?: JSONArray()
+        val videos = (0 until vs.length()).mapNotNull { j ->
+            val v = vs.optJSONObject(j) ?: return@mapNotNull null
+            val id = v.optString("id")
+            aulas[id] = v
+            if (atualizar) links.remove(id)
+            VideoAula("fc-$id", v.optString("t"), pseudo(curso, id), v.optInt("d"), 0L, null, tocar = pseudo(curso, id))
+        }
+        log.append("Focus Concursos · ${cap.nome} · ${videos.size} vídeos\n")
+        return if (videos.isEmpty()) emptyList() else listOf(Secao(cap.chapterId, c.optString("t"), videos))
+    }
+
+    /** PDFs da matéria (anexos das aulas), na ordem: (nome da aula, endereço). */
+    fun materiais(ctx: Context, slug: String, cap: CapituloCurso): List<Pair<String, String>> = runCatching {
+        val c = caps(arvore(ctx, slug, false, rede = false)).firstOrNull { it.optString("id") == cap.chapterId } ?: return emptyList()
+        val vs = c.optJSONArray("v") ?: JSONArray()
+        (0 until vs.length()).flatMap { j ->
+            val v = vs.optJSONObject(j) ?: return@flatMap emptyList()
+            val p = v.optJSONArray("pdf") ?: JSONArray()
+            (0 until p.length()).map { v.optString("t") to p.getString(it) }
+        }.distinctBy { it.second }
+    }.getOrDefault(emptyList())
+
+    // ---------------------------------------------------------------- vídeos (Panda)
+
+    /** Aula guardada do índice (id → dados com os "providers"). */
+    private val aulas = ConcurrentHashMap<String, JSONObject>()
+    private class Link(val url: String, val quando: Long)
+    private val links = ConcurrentHashMap<String, Link>()
+
+    fun esquecer(u: String?) {
+        if (u == null) return
+        when {
+            u.startsWith("fc-") -> links.remove(u.removePrefix("fc-"))
+            ehPseudo(u) -> links.remove(u.removePrefix(MP).split('/').getOrNull(1) ?: return)
+        }
+    }
+
+    private val UUID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOption.IGNORE_CASE)
+
+    private fun aulaDoIndice(ctx: Context, curso: String, aula: String): JSONObject? {
+        aulas[aula]?.let { return it }
+        val a = runCatching { arvore(ctx, slugDe(curso), false, rede = true) }.getOrNull() ?: return null
+        caps(a).forEach { c ->
+            val vs = c.optJSONArray("v") ?: return@forEach
+            for (j in 0 until vs.length()) vs.optJSONObject(j)?.let { v -> aulas[v.optString("id")] = v }
+        }
+        return aulas[aula]
+    }
+
+    /** (servidor do player, id do vídeo) a tentar, do mais provável ao menos. */
+    private fun candidatos(ctx: Context, aula: JSONObject): List<Pair<String, String>> {
+        val p = ctx.getSharedPreferences("focus", Context.MODE_PRIVATE)
+        val prov = aula.optJSONArray("p") ?: JSONArray()
+        val r = ArrayList<Pair<String, String>>()
+        for (i in 0 until prov.length()) {
+            val o = prov.optJSONObject(i) ?: continue
+            if (!o.optString("name").contains("panda", true)) continue
+            val url = o.optString("url")
+            var host = p.getString("panda_host", null) ?: PANDA_PADRAO
+            if (url.contains("pandavideo", true)) {
+                runCatching { URL(if (url.startsWith("http")) url else "https://$url").host }.getOrNull()
+                    ?.takeIf { it.startsWith("player-") }?.let { host = it; p.edit().putString("panda_host", it).apply() }
+                Regex("[?&]v=([0-9a-f-]{36})", RegexOption.IGNORE_CASE).find(url)?.groupValues?.get(1)?.let { r += host to it }
+            }
+            listOf(url, o.optString("url_external_id"), o.optString("external_id"), o.optString("video_id")).forEach { s ->
+                UUID.findAll(s).forEach { m -> r += host to m.value }
+            }
+        }
+        return r.distinct()
+    }
+
+    /** Lê o começo de uma lista e confere se é HLS. */
+    private fun lista(ctx: Context, url: String): String? = runCatching {
+        val (code, t) = get(ctx, url, json = false)
+        t.takeIf { code in 200..299 && it.trimStart().startsWith("#EXTM3U") }
+    }.getOrNull()
+
+    /**
+     * Endereço atual da lista HLS (.m3u8) do Panda para a aula: lê a página do player
+     * (que traz o endereço da lista) e, se não achar, tenta o endereço padrão do Panda.
+     */
+    fun listaReal(ctx: Context, pseudo: String): String {
+        val partes = pseudo.removePrefix(MP).split('/')
+        val curso = partes.getOrNull(0) ?: throw IOException("Focus: endereço inválido")
+        val aula = partes.getOrNull(1) ?: throw IOException("Focus: endereço inválido")
+        links[aula]?.takeIf { System.currentTimeMillis() - it.quando < 30 * 60_000L }?.let { return it.url }
+        val dados = aulaDoIndice(ctx, curso, aula) ?: throw IOException("Focus: aula não encontrada no curso. Atualize a lista.")
+        val cand = candidatos(ctx, dados)
+        if (cand.isEmpty()) throw IOException("Esta aula do Focus só tem o player antigo (Kaltura), que o app ainda não toca.")
+        val tentados = ArrayList<String>()
+        for ((host, id) in cand) {
+            // 1) a página do player traz o endereço da lista
+            runCatching {
+                val (code, html) = get(ctx, "https://$host/embed/?v=$id", json = false)
+                tentados += "player HTTP $code"
+                Regex("https?:(?:\\\\?/){2}[^\"'\\s<>]+?\\.m3u8[^\"'\\s<>]*").findAll(html)
+                    .map { it.value.replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&") }
+                    .distinct().forEach { u -> if (lista(ctx, u) != null) { links[aula] = Link(u, System.currentTimeMillis()); return u } }
+            }.onFailure { tentados += "player: ${it.javaClass.simpleName}" }
+            // 2) endereço padrão do Panda: b-vz-… (mesma biblioteca do player)
+            val cdn = host.replaceFirst("player-", "b-")
+            listOf("https://$cdn/$id/playlist.m3u8").forEach { u ->
+                if (lista(ctx, u) != null) { links[aula] = Link(u, System.currentTimeMillis()); return u }
+                tentados += "lista padrão sem resposta"
+            }
+        }
+        Registro.info(ctx, "Focus", "aula $aula: não achei a lista do Panda (${tentados.joinToString(" / ").take(200)})")
+        throw IOException("Não consegui o vídeo desta aula no Panda (o player do Focus). Tente de novo; se continuar, rode a investigação do Focus nesta aula.")
+    }
+
+    /** Para o player: a lista do Panda com os endereços completos (o app troca o endereço). */
+    fun listaParaPlayer(ctx: Context, pseudo: String): String {
+        val real = listaReal(ctx, pseudo)
+        val corpo = lista(ctx, real) ?: run { esquecer(pseudo); throw IOException("O Panda não entregou a lista do vídeo.") }
+        val base = URL(real)
+        fun abs(u: String) = runCatching { URL(base, u.trim()).toString() }.getOrDefault(u)
+        val reescrita = corpo.lines().joinToString("\n") { l ->
+            when {
+                l.isBlank() -> l
+                !l.startsWith("#") -> abs(l)
+                "URI=\"" in l -> l.replace(Regex("URI=\"([^\"]+)\"")) { m -> "URI=\"${abs(m.groupValues[1])}\"" }
+                else -> l
+            }
+        }
+        return "data:application/vnd.apple.mpegurl;base64," +
+            android.util.Base64.encodeToString(reescrita.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+    }
+
+    fun ehHostVideo(host: String) = host.endsWith("pandavideo.com.br") || host.endsWith("pandavideo.com")
+}

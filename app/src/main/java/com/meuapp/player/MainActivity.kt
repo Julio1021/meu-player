@@ -219,6 +219,14 @@ class MainActivity : AppCompatActivity() {
                 CursoApi.salvarCabecalhos(this, emptyMap(), webView.settings.userAgentString)
             }
         }
+        // Focus Concursos: .../aluno/{aluno}/concursos/meus-cursos/{curso}/...
+        Regex("focusconcursos\\.com\\.br/aluno/[^/]+/concursos/meus-cursos/([0-9a-f]{24})").find(url ?: "")?.groupValues?.get(1)?.let { id ->
+            val slug = Focus.slugDe(id)
+            Focus.lembrarAluno(this, url ?: "")
+            CursoApi.registrarCurso(this, slug)
+            CursoApi.selecionar(this, slug)
+            CursoApi.salvarCabecalhos(this, emptyMap(), webView.settings.userAgentString)
+        }
         // Estratégia Concursos: .../app/dashboard/cursos/{id}/...
         Regex("estrategiaconcursos\\.com\\.br/app/dashboard/cursos/(\\d+)").find(url ?: "")?.groupValues?.get(1)?.let { id ->
             CursoApi.registrarCurso(this, "ec-$id")

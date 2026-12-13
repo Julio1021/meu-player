@@ -200,7 +200,7 @@ class CapituloActivity : AppCompatActivity() {
             return
         }
         montarLista(c, s, videos)
-        if (PcloudCurso.eh(slug) && c != null) montarMateriais(c)
+        if ((PcloudCurso.eh(slug) || Focus.eh(slug)) && c != null) montarMateriais(c)
 
         // conferência: vídeos achados x tempo informado pelo site
         corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
@@ -211,15 +211,21 @@ class CapituloActivity : AppCompatActivity() {
                 Ui.aviso(this@CapituloActivity, "Diagnóstico copiado")
             }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
-        if (!CursoApi.ehConcursos(slug) && !Qc.eh(slug) && !Vk.eh(slug) && !YtSite.eh(slug) && !Gran.eh(slug) && !PcloudCurso.eh(slug)) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        if (!CursoApi.ehConcursos(slug) && !Qc.eh(slug) && !Vk.eh(slug) && !YtSite.eh(slug) && !Gran.eh(slug) && !Focus.eh(slug) && !PcloudCurso.eh(slug)) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
             text = "Investigar os nomes dos vídeos"; isAllCaps = false; textSize = 13f
             setOnClickListener { investigarNomes() }
         }, LinearLayout.LayoutParams(-1, -2))
     }
 
-    /** PDFs da pasta do capítulo (pCloud): abrem no leitor de PDF do celular. */
+    /** PDFs do capítulo (pasta do pCloud ou anexos das aulas do Focus): abrem no leitor de PDF do celular. */
     private fun montarMateriais(c: CapituloCurso) {
-        val lista = PcloudCurso.materiais(this, slug, c.chapterId)
+        // (nome, tamanho, como pegar o link): pCloud pede o link na hora; Focus já tem o endereço
+        val lista: List<Triple<String, Long, () -> String>> = if (Focus.eh(slug))
+            Focus.materiais(this, slug, c).map { (aula, u) ->
+                val arq = android.net.Uri.decode(u.substringBefore('?').substringAfterLast('/')).substringBeforeLast('.')
+                Triple("$aula · $arq", 0L, { u })
+            }
+        else PcloudCurso.materiais(this, slug, c.chapterId).map { (nome, id, bytes) -> Triple(nome, bytes, { PcloudCurso.linkMaterial(this, id) }) }
         if (lista.isEmpty()) return
         corpo.addView(Ui.texto(this, "Materiais  ·  ${lista.size}", 16f, R.color.mp_texto, true).apply {
             setPadding(dp(2), dp(22), 0, dp(8))
@@ -229,7 +235,7 @@ class CapituloActivity : AppCompatActivity() {
             background = Ui.cartaoLista(this@CapituloActivity).apply { cornerRadius = dp(16).toFloat() }
             clipToOutline = true
         }
-        lista.forEachIndexed { i, (nome, id, bytes) ->
+        lista.forEachIndexed { i, (nome, bytes, link) ->
             if (i > 0) cartao.addView(Ui.divisorLista(this))
             val linha = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -248,7 +254,7 @@ class CapituloActivity : AppCompatActivity() {
             linha.setOnClickListener {
                 Ui.aviso(this, "Abrindo o PDF…")
                 Thread {
-                    val r = runCatching { PcloudCurso.linkMaterial(this, id) }
+                    val r = runCatching { link() }
                     runOnUiThread {
                         if (isDestroyed) return@runOnUiThread
                         r.onSuccess { u ->

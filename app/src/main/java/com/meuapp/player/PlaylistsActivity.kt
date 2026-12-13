@@ -914,7 +914,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 completo -> "concluído"
                 qtd > 0 && feitos > 0 -> "$feitos/$qtd"
                 qtd > 0 -> "$qtd vídeos"
-                CursoApi.ehConcursos(ind.slug) || Qc.eh(ind.slug) || Vk.eh(ind.slug) || YtSite.eh(ind.slug) || Gran.eh(ind.slug) || PcloudCurso.eh(ind.slug) -> "toque para ver os vídeos"
+                CursoApi.ehConcursos(ind.slug) || Qc.eh(ind.slug) || Vk.eh(ind.slug) || YtSite.eh(ind.slug) || Gran.eh(ind.slug) || Focus.eh(ind.slug) || PcloudCurso.eh(ind.slug) -> "toque para ver os vídeos"
                 else -> "${cap.itensComVideo.size} seções"
             },
             when {
@@ -959,12 +959,13 @@ class PlaylistsActivity : AppCompatActivity() {
     /** Nome para mostrar (cursos ainda sem nome usam o código de forma legível). */
     private fun nomeExibido(slug: String, nome: String?): String {
         val n = nome?.trim().orEmpty()
-        if (n.isNotBlank() && n != slug && !n.startsWith("ec-") && !n.startsWith("qc-") && !n.startsWith("gr-") && !n.startsWith("pc-")) return n
+        if (n.isNotBlank() && n != slug && !n.startsWith("ec-") && !n.startsWith("qc-") && !n.startsWith("gr-") && !n.startsWith("fc-") && !n.startsWith("pc-")) return n
         return when (Plataforma.de(slug)) {
             Plataforma.EC -> "Curso ${slug.removePrefix("ec-")}"
             Plataforma.VK -> "VK Vídeo"
             Plataforma.YT -> "YouTube"
             Plataforma.GR -> "Curso do Gran"
+            Plataforma.FC -> "Curso do Focus"
             Plataforma.PC -> "Pasta do pCloud"
             else -> Qc.curso(slug).replace(Regex("-\\d+$"), "").split('-').filter { it.isNotBlank() }
                 .joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }

@@ -496,6 +496,10 @@ class BaixarService : Service() {
             src = Gran.resolver(this, src); t.p.put("src", src); t.anota("Link do Gran obtido")
             runCatching { t.anota(Gran.explicar(this, origem, src)) }
         }
+        // Focus Concursos: o endereço do app vira a lista HLS atual do Panda
+        if (Focus.ehPseudo(src)) {
+            src = Focus.listaReal(this, src); t.p.put("src", src); t.anota("Lista do Panda (Focus) obtida")
+        }
         if (PcloudCurso.ehPseudo(src)) {
             src = try { PcloudCurso.resolver(this, src, paraBaixar = true) }
                 catch (e: PcloudCurso.TrocarParaArquivo) {
@@ -609,6 +613,7 @@ class BaixarService : Service() {
         when {
             Vk.ehPseudo(origem) -> { Vk.esquecer(origem); Vk.resolver(this, origem) }
             Gran.ehPseudo(origem) -> { Gran.esquecer(origem); Gran.resolver(this, origem) }
+            Focus.ehPseudo(origem) -> { Focus.esquecer(origem); Focus.listaReal(this, origem) }
             PcloudCurso.ehPseudo(origem) -> { PcloudCurso.esquecer(origem); PcloudCurso.resolver(this, PcloudCurso.semPartesUrl(origem), paraBaixar = true) }
             CursoApi.ehConcursos(t.p.optString("playlist_slug")) ->
                 CursoApi.renovarLink(this, t.p.optString("playlist_slug"), t.p.optString("playlist_capitulo"), origem)

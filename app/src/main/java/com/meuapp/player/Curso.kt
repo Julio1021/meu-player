@@ -108,6 +108,7 @@ object CursoApi {
     fun urlDoCurso(slug: String): String = when {
         Qc.eh(slug) -> "${Qc.SITE}/cursos/${Qc.curso(slug)}/central-de-preparacao"
         Gran.eh(slug) -> Gran.urlDoCurso(slug)
+        Focus.eh(slug) -> Focus.urlDoCurso(slug)
         PcloudCurso.eh(slug) -> PcloudCurso.urlDoCurso(slug)
         Vk.eh(slug) -> "${Vk.SITE}/my_albums"
         YtSite.eh(slug) -> "${YtSite.SITE}/feed/playlists"
@@ -380,6 +381,7 @@ object CursoApi {
             return Gran.cabecalhos(ctx, url, prefs(ctx).getString("ua", null), salvos)
         }
         if (Vk.ehHostVideo(host) || host.endsWith("vkvideo.ru")) return Vk.cabecalhos(ctx)
+        if (host.endsWith("focusconcursos.com.br") || Focus.ehHostVideo(host)) return Focus.cabecalhos(ctx, url)
         prefs(ctx).getString("ua", null)?.let { m["User-Agent"] = it }
         CookieManager.getInstance().getCookie(url)?.let { m["Cookie"] = it }
         return m
@@ -426,6 +428,7 @@ object CursoApi {
         val ind = when {
             Qc.eh(slug) -> Qc.indice(ctx, slug, atualizar)
             Gran.eh(slug) -> Gran.indice(ctx, slug, atualizar)
+            Focus.eh(slug) -> Focus.indice(ctx, slug, atualizar)
             PcloudCurso.eh(slug) -> PcloudCurso.indice(ctx, slug, atualizar)
             Vk.eh(slug) -> Vk.indice(ctx, slug, atualizar)
             YtSite.eh(slug) -> YtSite.indice(ctx, slug, atualizar)
@@ -1020,8 +1023,9 @@ object CursoApi {
         val log = StringBuilder()
         log.append("Capítulo: ${cap.nome} (${cap.chapterId}) · seções: ${cap.itens.size} · com vídeo pelo índice: ${cap.itensComVideo.size}\n")
         log.append("Tempo de vídeo pelo site: ${cap.estimativa / 60} min\n")
-        if (Qc.eh(slug) || Vk.eh(slug) || YtSite.eh(slug) || Gran.eh(slug) || PcloudCurso.eh(slug)) {
+        if (Qc.eh(slug) || Vk.eh(slug) || YtSite.eh(slug) || Gran.eh(slug) || Focus.eh(slug) || PcloudCurso.eh(slug)) {
             val r = when {
+                Focus.eh(slug) -> Focus.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, log = log)
                 PcloudCurso.eh(slug) -> PcloudCurso.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, log = log)
                 Gran.eh(slug) -> Gran.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, log = log)
                 Vk.eh(slug) -> Vk.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, progresso = progresso, log = log)
@@ -1106,6 +1110,8 @@ object CursoApi {
         if (Qc.eh(slug)) return runCatching { Qc.secoes(ctx, slug, cap, rede = false, atualizar = false, progresso = { _, _ -> }, log = StringBuilder()) }
             .getOrNull()?.takeIf { it.isNotEmpty() }
         if (Gran.eh(slug)) return runCatching { Gran.secoes(ctx, slug, cap, rede = false, atualizar = false, log = StringBuilder()) }
+            .getOrNull()?.takeIf { it.isNotEmpty() }
+        if (Focus.eh(slug)) return runCatching { Focus.secoes(ctx, slug, cap, rede = false, atualizar = false, log = StringBuilder()) }
             .getOrNull()?.takeIf { it.isNotEmpty() }
         if (PcloudCurso.eh(slug)) return runCatching { PcloudCurso.secoes(ctx, slug, cap, rede = false, atualizar = false, log = StringBuilder()) }
             .getOrNull()?.takeIf { it.isNotEmpty() }

@@ -1759,6 +1759,7 @@ class MainActivity : AppCompatActivity() {
     private fun investigarCurso() {
         if ((webView.url ?: "").contains("qconcursos", true)) { investigarQconcursos(); return }
         if (VkInvestigacao.eh(webView.url ?: "")) { investigarVk(); return }
+        if (FocusInvestigacao.eh(webView.url ?: "")) { investigarFocus(); return }
         val carregando = janelaCarregando("Investigando o curso…", "Lendo o índice e os dados que o site carregou")
         webView.evaluateJavascript("JSON.stringify({api:(window.__mpApi||[]).map(function(a){return [a.url,a.texto];})," +
             "todas:(window.__mpTodas||[]).map(function(a){return [a.url,a.tamanho,a.texto];}),cab:Object.keys(window.__mpCab||{})})") { bruto ->
@@ -1783,6 +1784,29 @@ class MainActivity : AppCompatActivity() {
                 }
             }.start()
         }
+    }
+
+    /** Focus Concursos: pede o JSON do curso pela página e procura a aula aberta e o vídeo. */
+    private fun investigarFocus() {
+        val carregando = janelaCarregando("Investigando o Focus Concursos…", "Lendo o curso, a aula e o player")
+        webView.evaluateJavascript(FocusInvestigacao.JS_INICIAR, null)
+        val pagina = webView.url ?: ""
+        val inicio = System.currentTimeMillis()
+        fun ler() {
+            webView.evaluateJavascript(FocusInvestigacao.JS_LER) { bruto ->
+                val pronto = runCatching { JSONObject(JSONTokener(bruto).nextValue() as String).optBoolean("pronto") }.getOrDefault(false)
+                if (!pronto && System.currentTimeMillis() - inicio < 25_000) { webView.postDelayed({ ler() }, 600); return@evaluateJavascript }
+                Thread {
+                    Investigacao.relatorio = runCatching { FocusInvestigacao.executar(pagina, bruto) }
+                        .getOrElse { e -> "INVESTIGAÇÃO — FOCUS CONCURSOS\nFalhou: ${e.javaClass.simpleName}: ${e.message}" }
+                    runOnUiThread {
+                        carregando.dismiss()
+                        startActivity(Intent(this, InvestigacaoActivity::class.java))
+                    }
+                }.start()
+            }
+        }
+        webView.postDelayed({ ler() }, 800)
     }
 
     /** VK Vídeo: lê as chamadas da API que a página fez (sem o código de acesso). */

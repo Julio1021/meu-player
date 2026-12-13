@@ -187,6 +187,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Últimas requisições da página (host + caminho), para saber qual vídeo está tocando. */
     private val recentes = ArrayDeque<String>()
+    private val pedidosPanda = ArrayDeque<String>()
 
     /** Altura (ex.: 720) da qualidade fixada pelo usuário; 0 = automática. */
     @Volatile private var alvoAltura = 0
@@ -353,6 +354,14 @@ class MainActivity : AppCompatActivity() {
                 // deixa a aula tocar um pouco para registrar tudo
                 principal.postDelayed(concluirInvestigacao, 15_000)
             }
+        }
+        // Panda Video (player do Focus): pedidos do player, para a investigação (sem os valores da query)
+        if ((request.url.host ?: "").contains("pandavideo", true) && !caminho.endsWith(".m4s") && !caminho.endsWith(".ts")) synchronized(pedidosPanda) {
+            val q = request.url.queryParameterNames.joinToString("&") { "$it=•" }
+            val h = request.requestHeaders.entries.joinToString(", ") { (k, v) ->
+                if (k.equals("Referer", true) || k.equals("Origin", true)) "$k=${v.substringBefore('?')}" else k }
+            pedidosPanda.addLast("${request.method} ${request.url.host}${request.url.path}${if (q.isNotEmpty()) "?$q" else ""} · cabeçalhos: $h")
+            while (pedidosPanda.size > 80) pedidosPanda.removeFirst()
         }
         // pedido de qualquer servidor com o id de um vídeo "documento" que o app ainda não abre
         runCatching { CursoApi.anotarPedido(this, request.url) }
@@ -1805,7 +1814,8 @@ class MainActivity : AppCompatActivity() {
                 val pronto = runCatching { JSONObject(JSONTokener(bruto).nextValue() as String).optBoolean("pronto") }.getOrDefault(false)
                 if (!pronto && System.currentTimeMillis() - inicio < 25_000) { webView.postDelayed({ ler() }, 600); return@evaluateJavascript }
                 Thread {
-                    Investigacao.relatorio = runCatching { FocusInvestigacao.executar(pagina, bruto) }
+                    val panda = synchronized(pedidosPanda) { pedidosPanda.toList() }
+                    Investigacao.relatorio = runCatching { FocusInvestigacao.executar(pagina, bruto, panda) }
                         .getOrElse { e -> "INVESTIGAÇÃO — FOCUS CONCURSOS\nFalhou: ${e.javaClass.simpleName}: ${e.message}" }
                     runOnUiThread {
                         carregando.dismiss()

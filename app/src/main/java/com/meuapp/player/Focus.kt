@@ -334,10 +334,46 @@ object Focus {
         throw IOException("Não consegui o vídeo desta aula no Panda (o player do Focus). Tente de novo; se continuar, rode a investigação do Focus nesta aula.")
     }
 
+    @Volatile private var chaveConferida = false
+
+    /**
+     * Diagnóstico (uma vez por abertura do app): como a primeira qualidade é protegida — a linha
+     * EXT-X-KEY (sem a query) e o que o servidor da chave responde (código, tipo e tamanho;
+     * nunca a chave em si).
+     */
+    private fun conferirChave(ctx: Context, master: String, corpo: String) {
+        if (chaveConferida) return
+        chaveConferida = true
+        runCatching {
+            val v = corpo.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return
+            val vu = URL(URL(master), v).toString()
+            val media = lista(ctx, vu, refPanda) ?: run { Registro.info(ctx, "Focus", "chave: a lista da qualidade não veio"); return }
+            val linha = media.lines().firstOrNull { it.startsWith("#EXT-X-KEY") || it.startsWith("#EXT-X-SESSION-KEY") }
+            val mapa = media.lines().firstOrNull { it.startsWith("#EXT-X-MAP") }
+            if (linha == null) { Registro.info(ctx, "Focus", "chave: vídeo sem EXT-X-KEY (sem proteção) · ${if (mapa != null) "fMP4" else "TS"}"); return }
+            val uri = Regex("URI=\"([^\"]+)\"").find(linha)?.groupValues?.get(1)
+            val semQuery = linha.replace(Regex("URI=\"([^\"?]*)\\?[^\"]*\""), "URI=\"$1?•••\"")
+            var resposta = "sem URI"
+            if (uri != null) {
+                val ku = URL(URL(vu), uri).toString()
+                val c = URL(ku).openConnection() as HttpURLConnection
+                try {
+                    c.connectTimeout = 10_000; c.readTimeout = 15_000
+                    cabecalhos(ctx, ku).forEach { (k, x) -> c.setRequestProperty(k, x) }
+                    val code = c.responseCode
+                    val b = runCatching { (if (code in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes() } }.getOrNull() ?: ByteArray(0)
+                    resposta = "HTTP $code · ${c.contentType ?: "?"} · ${b.size} bytes · servidor ${URL(ku).host}"
+                } finally { c.disconnect() }
+            }
+            Registro.info(ctx, "Focus", "chave: ${semQuery.take(220)} · ${if (mapa != null) "fMP4" else "TS"} · resposta: $resposta")
+        }.onFailure { Registro.info(ctx, "Focus", "chave: não consegui conferir (${it.javaClass.simpleName}: ${it.message?.take(80)})") }
+    }
+
     /** Para o player: a lista do Panda com os endereços completos (o app troca o endereço). */
     fun listaParaPlayer(ctx: Context, pseudo: String): String {
         val real = listaReal(ctx, pseudo)
         val corpo = lista(ctx, real, refPanda) ?: run { esquecer(pseudo); throw IOException("O Panda não entregou a lista do vídeo.") }
+        conferirChave(ctx, real, corpo)
         val base = URL(real)
         fun abs(u: String) = runCatching { URL(base, u.trim()).toString() }.getOrDefault(u)
         val reescrita = corpo.lines().joinToString("\n") { l ->

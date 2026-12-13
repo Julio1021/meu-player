@@ -116,7 +116,7 @@ object FocusInvestigacao {
         }
     }
 
-    fun executar(pagina: String, bruto: String?): String {
+    fun executar(pagina: String, bruto: String?, panda: List<String> = emptyList()): String {
         val sb = StringBuilder()
         fun l(s: String = "") { sb.append(s).append('\n') }
         l("INVESTIGAÇÃO — FOCUS CONCURSOS · Meu Player")
@@ -153,7 +153,13 @@ object FocusInvestigacao {
         if (aula == null) l("(nenhuma aula aberta)") else {
             val ach = mutableListOf<Pair<String, JSONObject>>(); achar(curso, aula, "", ach)
             if (ach.isEmpty()) l("❌ O id da aula não aparece no JSON do curso (o vídeo deve vir de outro pedido).")
-            ach.forEach { (cam, obj) -> l("Em $cam:"); esboco(obj, sb, "  ", 0, intArrayOf(160)); l() }
+            ach.forEach { (cam, obj) ->
+                l("Em $cam:"); esboco(obj, sb, "  ", 0, intArrayOf(160))
+                obj.optJSONArray("providers")?.let { pv -> for (k in 0 until pv.length()) pv.optJSONObject(k)?.let { o ->
+                    l("  provider[$k]: " + o.keys().asSequence().filter { it != "updated_at" && it != "created_at" }.joinToString(" · ") { "$it=${curto(limpo(o.optString(it)), 120)}" })
+                } }
+                l()
+            }
         }
         l()
 
@@ -172,6 +178,11 @@ object FocusInvestigacao {
         val vistos = LinkedHashSet<String>()
         for (i in 0 until rec.length()) vistos += limpo(rec.optString(i))
         if (vistos.isEmpty()) l("(nenhum)") else vistos.forEach { l("• ${curto(it, 200)}") }
+        l()
+
+        l("═══ 5b. PEDIDOS DO PLAYER DO PANDA (chave, listas, config) ═══")
+        if (panda.isEmpty()) l("(nenhum — dê play na aula e espere uns segundos)")
+        panda.distinct().forEach { l("• ${curto(it, 260)}") }
         l()
 
         l("═══ 6. ESTRUTURA DO CURSO ═══")

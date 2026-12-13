@@ -185,6 +185,8 @@ class DownloadsActivity : AppCompatActivity() {
         if (uris.isNotEmpty()) confirmarArquivos(uris)
     }
     private lateinit var botaoTentar: MaterialButton
+    private lateinit var avisoFalhas: LinearLayout
+    private lateinit var textoFalhas: TextView
 
     /** Downloads que dá para tentar de novo: falharam ou ficaram no meio. */
     private fun paraTentar() = Downloads.lista(this).filter {
@@ -238,18 +240,27 @@ class DownloadsActivity : AppCompatActivity() {
         resumo = Ui.texto(this, "", 13.5f, R.color.mp_texto2)
         titulos.addView(resumo)
         cab.addView(titulos, LinearLayout.LayoutParams(0, -2, 1f))
-        // falhas e interrompidos: tenta tudo de novo num toque (os diretos continuam de onde pararam)
-        botaoTentar = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            isAllCaps = false; textSize = 13f
-            setIconResource(R.drawable.ms_atualizar); iconSize = dp(18); iconPadding = dp(6)
+        // falhas e interrompidos: faixa própria embaixo do título (no cabeçalho, o botão espremia o
+        // título até virar uma coluna de letras); tenta tudo de novo num toque
+        avisoFalhas = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.fundo(cor(R.color.mp_erro_suave), dp(14).toFloat())
+            setPadding(dp(14), dp(4), dp(6), dp(4))
             visibility = View.GONE
+        }
+        textoFalhas = Ui.texto(this, "", 13.5f, R.color.mp_texto).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+        avisoFalhas.addView(textoFalhas, LinearLayout.LayoutParams(0, -2, 1f))
+        botaoTentar = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = "Tentar de novo"; isAllCaps = false; textSize = 13.5f
+            setIconResource(R.drawable.ms_atualizar); iconSize = dp(18); iconPadding = dp(6)
             setOnClickListener {
                 val n = BaixarService.tentarDeNovo(this@DownloadsActivity, paraTentar())
                 assinatura = ""
                 Ui.aviso(this@DownloadsActivity, if (n == 1) "Baixando de novo" else "$n downloads na fila de novo")
             }
         }
-        cab.addView(botaoTentar, LinearLayout.LayoutParams(-2, -2))
+        avisoFalhas.addView(botaoTentar, LinearLayout.LayoutParams(-2, -2))
         // vídeos do Google Drive (ou do celular): copiar e enviar ao VK
         cab.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = "Drive"; isAllCaps = false; textSize = 13f
@@ -258,6 +269,7 @@ class DownloadsActivity : AppCompatActivity() {
             setOnClickListener { escolherArquivos() }
         }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
         conteudo.addView(cab)
+        conteudo.addView(avisoFalhas, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(2), dp(16), dp(6)) })
 
         // ---- para onde vão as aulas: pCloud e VK, lado a lado
         val destinos = LinearLayout(this).apply {
@@ -478,8 +490,8 @@ class DownloadsActivity : AppCompatActivity() {
             else "${todos.size} ${if (todos.size == 1) "aula" else "aulas"}  ·  " +
                 (if (ocupa > 0) "${tamanho(ocupa)} no celular" else "nada ocupando o celular")
         val tentaveis = todos.count { (it.status == Downloads.FALHOU || it.interrompido()) && it.pedido != null }
-        botaoTentar.text = "Tentar de novo ($tentaveis)"
-        botaoTentar.visibility = if (tentaveis > 0) View.VISIBLE else View.GONE
+        textoFalhas.text = if (tentaveis == 1) "1 download falhou ou parou" else "$tentaveis downloads falharam ou pararam"
+        avisoFalhas.visibility = if (tentaveis > 0) View.VISIBLE else View.GONE
         // só aparecem os filtros que têm algo (Todos sempre)
         chips.forEach { (k, c) ->
             val n = if (k == "todos") todos.size else todos.count { passa(it, k) }

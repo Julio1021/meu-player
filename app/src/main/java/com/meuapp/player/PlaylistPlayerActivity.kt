@@ -544,7 +544,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 }
                 override fun onPlaybackParametersChanged(p: androidx.media3.common.PlaybackParameters) {
                     // mudou pela engrenagem do vídeo também: guarda para as próximas aulas
-                    getSharedPreferences("player", MODE_PRIVATE).edit().putFloat("velocidade", p.speed).apply()
+                    // (no curso, se ele tem velocidade própria; o 2x de segurar o dedo não conta)
+                    if (!segurando2x) Velocidade.salvar(this@PlaylistPlayerActivity, PlaylistAtual.slug, p.speed)
                     atualizarVelocidade()
                 }
                 override fun onRepeatModeChanged(modo: Int) {
@@ -599,6 +600,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             if (intent.getBooleanExtra("iniciar", false) && PlaylistAtual.itens.isNotEmpty()) {
                 intent.removeExtra("iniciar")
                 c.setMediaItems(PlaylistAtual.itens.values.toList(), intent.getIntExtra("indice", 0), intent.getLongExtra("posicao", 0))
+                aplicarVelocidadeDoCurso(c)
                 c.prepare()
                 if (!intent.getBooleanExtra("pausado", false)) c.play()
             } else if (c.mediaItemCount == 0) {
@@ -619,6 +621,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         if (intent.getBooleanExtra("iniciar", false) && PlaylistAtual.itens.isNotEmpty()) {
             intent.removeExtra("iniciar")
             c.setMediaItems(PlaylistAtual.itens.values.toList(), intent.getIntExtra("indice", 0), intent.getLongExtra("posicao", 0))
+                aplicarVelocidadeDoCurso(c)
             c.prepare()
             if (!intent.getBooleanExtra("pausado", false)) c.play()
             listaMontadaPara = -1
@@ -652,6 +655,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             val e = Progresso.de(this, ids[i])
             val pos = if (!e.concluido && (e.duracao == 0L || e.posicao < e.duracao * 95 / 100)) e.posicao else 0L
             c.setMediaItems(PlaylistAtual.itens.values.toList(), i, pos)
+            aplicarVelocidadeDoCurso(c)
             c.prepare()
             Registro.info(this, "Player", "playlist remontada depois de o Android encerrar o player (aula pausada)")
             return
@@ -684,6 +688,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (::pilula2x.isInitialized) cancelar2x()
         guardarUltima()
         vista.removeCallbacks(relogio)
         PlaylistService.telaAtiva = false
@@ -954,7 +959,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private fun passos(v: Float) = Math.round(v * 20f).coerceIn(VEL_MIN, VEL_MAX)
 
     private fun atualizarVelocidade() {
-        val v = controle?.playbackParameters?.speed ?: getSharedPreferences("player", MODE_PRIVATE).getFloat("velocidade", 1f)
+        val v = controle?.playbackParameters?.speed ?: Velocidade.para(this, PlaylistAtual.slug)
         pinte(pVelocidade, nomeVelocidade(v), R.drawable.ms_velocidade, v != 1f)
         if (::chipVelocidade.isInitialized) {
             chipVelocidade.text = nomeVelocidade(v)
@@ -962,69 +967,228 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         }
     }
 
+    /** Ao abrir uma playlist: a velocidade do curso (se ele tem a sua) ou a geral. */
+    private fun aplicarVelocidadeDoCurso(c: MediaController) {
+        val v = Velocidade.para(this, PlaylistAtual.slug)
+        if (kotlin.math.abs(c.playbackParameters.speed - v) > 0.001f) c.setPlaybackSpeed(v)
+    }
+
     private fun definirVelocidade(passo: Int) {
         val v = passo.coerceIn(VEL_MIN, VEL_MAX) / 20f
         controle?.setPlaybackSpeed(v)
-        getSharedPreferences("player", MODE_PRIVATE).edit().putFloat("velocidade", v).apply()
+        Velocidade.salvar(this, PlaylistAtual.slug, v)
         atualizarVelocidade()
     }
 
-    /** Velocidade: atalhos comuns, ajuste fino (−/+ 0,05) e barra de 0,5x a 3x; muda na hora. */
+    /**
+     * Velocidade, num painel embaixo (o vídeo continua à vista): valor atual com a hora em que a
+     * aula termina, −/+ 0,05 (segurando, repete), barra de 0,5x a 3x com marcas e vibração leve,
+     * atalhos numa linha com a ★ favorita, e "Só neste curso". Muda na hora; fecha tocando fora.
+     */
     private fun escolherVelocidade() {
         val c = controle ?: return
         var passo = passos(c.playbackParameters.speed)
-        val caixa = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
-        val valor = Ui.texto(this, "", 30f, R.color.mp_texto, true).apply { gravity = Gravity.CENTER }
+        val slug = PlaylistAtual.slug
+        val folha = BottomSheetDialog(this)
+        val caixa = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(6), dp(18), dp(14)) }
+
+        // linha 1: título · valor · quando termina
+        val topoL = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        topoL.addView(Ui.texto(this, "Velocidade", 16f, R.color.mp_texto, true))
+        val valor = Ui.texto(this, "", 24f, R.color.mp_texto, true).apply {
+            setPadding(dp(14), 0, dp(8), 0)
+            contentDescription = "Velocidade atual. Segure para guardar como favorita"
+        }
+        topoL.addView(valor)
+        val fim = Ui.texto(this, "", 13f, R.color.mp_texto2).apply { gravity = Gravity.END; maxLines = 2 }
+        topoL.addView(fim, LinearLayout.LayoutParams(0, -2, 1f))
+        caixa.addView(topoL)
+
+        // linha 2: −0,05  [barra com marcas]  +0,05
         val barra = com.google.android.material.slider.Slider(this).apply {
             valueFrom = VEL_MIN.toFloat(); valueTo = VEL_MAX.toFloat(); stepSize = 1f
+            isTickVisible = false
             setLabelFormatter { nomeVelocidade(it / 20f) }
             contentDescription = "Velocidade"
         }
+        val marcas = FrameLayout(this)
+        val valoresMarca = intArrayOf(10, 20, 30, 40, 50, 60)   // 0,5x 1x 1,5x 2x 2,5x 3x
+        val rotMarcas = valoresMarca.map { m ->
+            Ui.texto(this, nomeVelocidade(m / 20f), 11.5f, R.color.mp_texto2).apply {
+                setPadding(dp(4), dp(2), dp(4), dp(4))
+                setOnClickListener { barra.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); mudarPasso(m) { passo = it } }
+            }.also { marcas.addView(it, FrameLayout.LayoutParams(-2, -2)) }
+        }
+        // marcas alinhadas à trilha da barra (posições calculadas depois do layout)
+        fun posicionarMarcas() {
+            val w = barra.width; if (w == 0) return
+            val pad = barra.trackSidePadding
+            rotMarcas.forEachIndexed { i, t ->
+                val x = pad + (valoresMarca[i] - VEL_MIN) / (VEL_MAX - VEL_MIN).toFloat() * (w - 2 * pad)
+                t.translationX = x - t.width / 2f
+            }
+        }
+        val colBarra = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        colBarra.addView(barra, LinearLayout.LayoutParams(-1, -2))
+        colBarra.addView(marcas, LinearLayout.LayoutParams(-1, -2).apply { topMargin = -dp(10) })
+        barra.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> marcas.post { posicionarMarcas() } }
+
+        val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val menos = botaoAjuste("−0,05", "Diminuir 0,05") { mudarPasso(passo - 1) { passo = it } }
+        val mais = botaoAjuste("+0,05", "Aumentar 0,05") { mudarPasso(passo + 1) { passo = it } }
+        linha.addView(menos, LinearLayout.LayoutParams(-2, -2))
+        linha.addView(colBarra, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), dp(6), dp(4), 0) })
+        linha.addView(mais, LinearLayout.LayoutParams(-2, -2))
+        caixa.addView(linha)
+
+        // linha 3: atalhos numa linha (rola se não couber) + ★ favorita
+        val atalhosL = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val atalhos = ArrayList<TextView>()
-        fun mostrar() {
-            valor.text = nomeVelocidade(passo / 20f) + if (passo == 20) "  (normal)" else ""
+        fun chip(v: Float, fav: Boolean = false) = TextView(this).apply {
+            text = (if (fav) "★ " else "") + nomeVelocidade(v); tag = v; textSize = 14f; gravity = Gravity.CENTER
+            setTypeface(typeface, Typeface.BOLD); setPadding(dp(14), dp(8), dp(14), dp(8))
+            contentDescription = if (fav) "Favorita, ${nomeVelocidade(v)}. Segure para tirar" else "${nomeVelocidade(v)}. Segure para guardar como favorita"
+        }
+        val rolagemAtalhos = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; addView(atalhosL)
+        }
+        caixa.addView(rolagemAtalhos, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+
+        // linha 4: só neste curso
+        val nomeCurso = runCatching { CursoApi.cursos(this).firstOrNull { it.first == slug }?.second }.getOrNull()?.takeIf { it.isNotBlank() && it != slug }
+        val soCurso = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+            text = "Só neste curso" + (nomeCurso?.let { " · ${it.take(40)}" } ?: "")
+            textSize = 13.5f; setTextColor(cor(R.color.mp_texto2))
+            isChecked = Velocidade.doCurso(this@PlaylistPlayerActivity, slug) != null
+            isEnabled = slug.isNotBlank()
+        }
+        caixa.addView(soCurso, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+
+        var mostrar: () -> Unit = {}
+        fun montarAtalhos() {
+            atalhosL.removeAllViews(); atalhos.clear()
+            val fav = Velocidade.favorita(this)
+            val lista = velocidades.toMutableList()
+            fav?.let { f -> atalhosL.addView(chip(f, true).also { atalhos += it }) }
+            lista.forEach { v -> atalhosL.addView(chip(v).also { atalhos += it }) }
+            atalhos.forEach { t ->
+                (t.layoutParams as? LinearLayout.LayoutParams ?: LinearLayout.LayoutParams(-2, -2)).let { lp ->
+                    lp.setMargins(dp(3), dp(3), dp(3), dp(3)); t.layoutParams = lp
+                }
+                val v = t.tag as Float
+                val ehFav = t.text.startsWith("★")
+                t.setOnClickListener { mudarPasso(passos(v)) { passo = it } }
+                t.setOnLongClickListener {
+                    t.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    if (ehFav) { Velocidade.definirFavorita(this, null); Ui.aviso(this, "Favorita removida") }
+                    else { Velocidade.definirFavorita(this, v); Ui.aviso(this, "★ Favorita: ${nomeVelocidade(v)}") }
+                    montarAtalhos(); mostrar(); true
+                }
+            }
+        }
+        montarAtalhos()
+
+        mostrar = {
+            val v = passo / 20f
+            valor.text = nomeVelocidade(v)
             if (barra.value.toInt() != passo) barra.value = passo.toFloat()
             atalhos.forEach { t ->
                 val sel = passos(t.tag as Float) == passo
                 t.setTextColor(if (sel) Color.WHITE else cor(R.color.mp_texto))
                 t.background = Ui.fundo(if (sel) cor(R.color.mp_destaque) else cor(R.color.mp_superficie2), dp(16).toFloat())
             }
-        }
-        fun mudar(p: Int) { passo = p.coerceIn(VEL_MIN, VEL_MAX); definirVelocidade(passo); mostrar() }
-        // − valor +
-        val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        fun ajuste(txt: String, desc: String, d: Int) = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = txt; textSize = 15f; isAllCaps = false; contentDescription = desc
-            setOnClickListener { mudar(passo + d) }
-        }
-        linha.addView(ajuste("−0,05", "Diminuir 0,05", -1), LinearLayout.LayoutParams(-2, -2))
-        linha.addView(valor, LinearLayout.LayoutParams(0, -2, 1f))
-        linha.addView(ajuste("+0,05", "Aumentar 0,05", 1), LinearLayout.LayoutParams(-2, -2))
-        caixa.addView(linha)
-        barra.addOnChangeListener { _, v, doUsuario -> if (doUsuario) mudar(v.toInt()) }
-        caixa.addView(barra, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        // atalhos em duas linhas
-        velocidades.toList().chunked(5).forEach { grupo ->
-            val l = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            grupo.forEach { v ->
-                val t = TextView(this).apply {
-                    text = nomeVelocidade(v); tag = v; textSize = 14f; gravity = Gravity.CENTER
-                    setTypeface(typeface, Typeface.BOLD); setPadding(0, dp(9), 0, dp(9))
-                    setOnClickListener { mudar(passos(v)) }
+            // quando termina a aula nesta velocidade (e quanto ganha/perde em relação a 1x)
+            val cc = controle
+            val restante = cc?.let { k -> (k.duration - k.currentPosition).takeIf { k.duration > 0 && it > 0 } }
+            fim.text = if (restante == null) "" else {
+                val real = (restante / v).toLong()
+                val hora = java.text.SimpleDateFormat("HH:mm", java.util.Locale("pt", "BR")).format(java.util.Date(System.currentTimeMillis() + real))
+                val dif = ((restante - real) / 60_000L).toInt()
+                "termina às $hora" + when {
+                    dif >= 1 -> "\n−$dif min"
+                    dif <= -1 -> "\n+${-dif} min"
+                    else -> ""
                 }
-                atalhos += t
-                l.addView(t, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
             }
-            repeat(5 - grupo.size) { l.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(dp(3), 0, dp(3), 0) }) }
-            caixa.addView(l)
+        }
+        velocidadeAoMudar = { p -> passo = p; mostrar() }
+        valor.setOnLongClickListener {
+            valor.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            Velocidade.definirFavorita(this, passo / 20f); Ui.aviso(this, "★ Favorita: ${nomeVelocidade(passo / 20f)}")
+            montarAtalhos(); mostrar(); true
+        }
+        barra.addOnChangeListener { b, v, doUsuario ->
+            if (!doUsuario) return@addOnChangeListener
+            // vibração leve a cada 0,05; mais marcada nos valores redondos (1x, 1,25x, 1,5x…)
+            val p = v.toInt()
+            b.performHapticFeedback(if (p % 5 == 0) android.view.HapticFeedbackConstants.VIRTUAL_KEY else android.view.HapticFeedbackConstants.CLOCK_TICK)
+            mudarPasso(p) { passo = it }
+        }
+        soCurso.setOnCheckedChangeListener { _, ligado ->
+            val atual = passo / 20f
+            Velocidade.definirNoCurso(this, slug, ligado, atual)
+            if (!ligado) {
+                // volta à velocidade geral
+                mudarPasso(passos(Velocidade.geral(this))) { passo = it }
+                Ui.aviso(this, "Este curso volta a usar a velocidade geral")
+            } else Ui.aviso(this, "${nomeVelocidade(atual)} só neste curso")
         }
         mostrar()
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("Velocidade")
-            .setView(ScrollView(this).apply { addView(caixa) })
-            .setPositiveButton("Pronto", null)
-            .show()
+
+        folha.setContentView(caixa)
+        folha.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        folha.behavior.skipCollapsed = true
+        folha.setOnShowListener {
+            // o vídeo continua visível: escurece pouco; em tela cheia, sem as barras do sistema
+            folha.window?.setDimAmount(0.15f)
+            if (paisagem) folha.window?.let { w ->
+                WindowInsetsControllerCompat(w, w.decorView).apply {
+                    hide(WindowInsetsCompat.Type.systemBars())
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            }
+        }
+        folha.setOnDismissListener { velocidadeAoMudar = null }
+        folha.show()
     }
+
+    /** Painel de velocidade aberto: avisa a mudança (para o painel acompanhar). */
+    private var velocidadeAoMudar: ((Int) -> Unit)? = null
+
+    private fun mudarPasso(p: Int, guardar: (Int) -> Unit) {
+        val n = p.coerceIn(VEL_MIN, VEL_MAX)
+        guardar(n)
+        definirVelocidade(n)
+        velocidadeAoMudar?.invoke(n)
+    }
+
+    /** Botão de ajuste fino: um toque muda 0,05; segurando, repete (cada vez mais rápido). */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun botaoAjuste(txt: String, desc: String, passo: () -> Unit) =
+        MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = txt; textSize = 14f; isAllCaps = false; contentDescription = desc
+            minWidth = 0; minimumWidth = 0; setPadding(dp(12), 0, dp(12), 0)
+            var repetiu = 0
+            val repetir = object : Runnable {
+                override fun run() {
+                    repetiu++; passo()
+                    performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    postDelayed(this, if (repetiu < 6) 140L else 70L)
+                }
+            }
+            setOnClickListener { passo() }   // toque simples (e leitor de tela)
+            setOnTouchListener { v, ev ->
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> { repetiu = 0; v.postDelayed(repetir, 420) }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        v.removeCallbacks(repetir)
+                        // se já repetiu segurando, o "clique" do fim não soma mais um
+                        if (repetiu > 0) { v.isPressed = false; return@setOnTouchListener true }
+                    }
+                }
+                false
+            }
+        }
 
     // ---- dois toques: volta/avança 10 s (toques seguidos somam: 20 s, 30 s…)
     private lateinit var bolhaEsq: TextView
@@ -1058,8 +1222,17 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         bolhaEsq = bolha(Gravity.START); bolhaDir = bolha(Gravity.END)
         areaVideo.addView(bolhaEsq); areaVideo.addView(bolhaDir)
         val janela = android.view.ViewConfiguration.getDoubleTapTimeout().toLong()
+        pilula2x = TextView(this).apply {
+            setTextColor(Color.WHITE); textSize = 14f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
+            background = Ui.fundo(Color.parseColor("#99000000"), dp(20).toFloat())
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(28) }
+        }
+        areaVideo.addView(pilula2x)
+        val folga = android.view.ViewConfiguration.get(this).scaledTouchSlop
         vista.setOnTouchListener { _, ev ->
-            if (emPip || travado || controle == null) return@setOnTouchListener false
+            if (emPip || travado || controle == null) { cancelar2x(); return@setOnTouchListener false }
             when (ev.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
                     val agora = android.os.SystemClock.uptimeMillis()
@@ -1068,15 +1241,67 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                     consumindo = ladoToque != 0 && ((agora < pularAte && ladoToque == ladoSoma) ||
                         (agora - ultimoToque < janela && ladoToque == ultimoLado))
                     ultimoToque = agora; ultimoLado = ladoToque
+                    // tela cheia, tocando: segurar o dedo acelera para 2x enquanto segurar
+                    if (!consumindo && paisagem && controle?.isPlaying == true) {
+                        toqueX = ev.x; toqueY = ev.y
+                        vista.postDelayed(iniciar2x, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                    }
                     consumindo
                 }
-                android.view.MotionEvent.ACTION_UP -> {
-                    if (consumindo) { consumindo = false; pularPorToque(ladoToque); ultimoToque = 0L; true } else false
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    if (!segurando2x && (kotlin.math.abs(ev.x - toqueX) > folga || kotlin.math.abs(ev.y - toqueY) > folga)) vista.removeCallbacks(iniciar2x)
+                    consumindo || segurando2x
                 }
-                android.view.MotionEvent.ACTION_CANCEL -> { val c = consumindo; consumindo = false; c }
-                else -> consumindo
+                android.view.MotionEvent.ACTION_UP -> {
+                    vista.removeCallbacks(iniciar2x)
+                    when {
+                        segurando2x -> { soltar2x(); true }   // não mostra os controles ao soltar
+                        consumindo -> { consumindo = false; pularPorToque(ladoToque); ultimoToque = 0L; true }
+                        else -> false
+                    }
+                }
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    vista.removeCallbacks(iniciar2x)
+                    val c = consumindo || segurando2x
+                    if (segurando2x) soltar2x()
+                    consumindo = false; c
+                }
+                else -> consumindo || segurando2x
             }
         }
+    }
+
+    // ---- segurar o dedo no vídeo (tela cheia): 2x enquanto segurar, como no YouTube
+    private lateinit var pilula2x: TextView
+    private var segurando2x = false
+    private var velAntes2x = 1f
+    private var toqueX = 0f
+    private var toqueY = 0f
+    private val iniciar2x = Runnable {
+        val c = controle ?: return@Runnable
+        if (travado || emPip || !c.isPlaying) return@Runnable
+        velAntes2x = c.playbackParameters.speed
+        // já está em 2x ou mais: acelera um pouco além (até 3x)
+        val alvo = if (velAntes2x < 1.99f) 2f else minOf(3f, velAntes2x + 0.5f)
+        segurando2x = true
+        c.setPlaybackSpeed(alvo)
+        vista.hideController()
+        vista.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        pilula2x.text = "${nomeVelocidade(alvo)}  ▶▶"
+        pilula2x.visibility = View.VISIBLE
+    }
+
+    private fun soltar2x() {
+        if (!segurando2x) return
+        controle?.setPlaybackSpeed(velAntes2x)
+        // a mudança de volta chega pelo listener depois: só então deixa de ignorar
+        pilula2x.visibility = View.GONE
+        pilula2x.postDelayed({ segurando2x = false }, 400)
+    }
+
+    private fun cancelar2x() {
+        vista.removeCallbacks(iniciar2x)
+        soltar2x()
     }
 
     private fun pularPorToque(lado: Int) {

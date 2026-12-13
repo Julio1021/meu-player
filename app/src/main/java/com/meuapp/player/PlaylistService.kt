@@ -259,7 +259,7 @@ class PlaylistService : MediaSessionService() {
         // em segundo plano, o serviço passa para o próximo na hora
         player.pauseAtEndOfMediaItems = true
         // velocidade escolhida antes (fica salva entre as aulas)
-        getSharedPreferences("player", Context.MODE_PRIVATE).getFloat("velocidade", 1f).takeIf { it != 1f }?.let { player.setPlaybackSpeed(it) }
+        Velocidade.para(this, PlaylistAtual.slug).takeIf { it != 1f }?.let { player.setPlaybackSpeed(it) }
 
         // pCloud: pediu qualidade menor e chegou grande → o pCloud ignorou o tamanho; pede de outro jeito
         player.addListener(object : Player.Listener {
@@ -612,7 +612,7 @@ class PlaylistService : MediaSessionService() {
             ControlesNotif.Botao.VELOCIDADE -> {
                 val v = ControlesNotif.proximaVelocidade(p.playbackParameters.speed)
                 p.setPlaybackSpeed(v)
-                getSharedPreferences("player", Context.MODE_PRIVATE).edit().putFloat("velocidade", v).apply()
+                Velocidade.salvar(this, PlaylistAtual.slug, v)
             }
             ControlesNotif.Botao.CONCLUIR -> p.currentMediaItem?.mediaId?.let { id ->
                 Progresso.marcar(this, id, !Progresso.de(this, id).concluido)

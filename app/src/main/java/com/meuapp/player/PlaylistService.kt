@@ -66,10 +66,18 @@ object Qualidade {
     fun modo(ctx: Context) = prefs(ctx).getString("qualidade_playlist", AUTO) ?: AUTO
     fun definir(ctx: Context, m: String) = prefs(ctx).edit().putString("qualidade_playlist", m).apply()
 
+    /**
+     * Rede medida informada pelo aviso de troca de rede (a rede padrão nova), com o horário.
+     * Logo depois da troca o Android ainda pode responder pela rede antiga; o aviso já traz a nova.
+     */
+    @Volatile var medidaAvisada: Boolean? = null
+    @Volatile var medidaAvisadaEm = 0L
+
     /** Dados móveis (ou Wi-Fi limitado, como o roteador do celular). */
-    fun redeMedida(ctx: Context): Boolean = runCatching {
-        ctx.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
-    }.getOrDefault(false)
+    fun redeMedida(ctx: Context): Boolean {
+        medidaAvisada?.takeIf { System.currentTimeMillis() - medidaAvisadaEm < 10_000 }?.let { return it }
+        return runCatching { ctx.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered }.getOrDefault(false)
+    }
 
     /** No modo automático, o que usar nos dados móveis: [ECO] ou [MIN]. */
     fun nosDados(ctx: Context) = if (prefs(ctx).getString("qualidade_dados", ECO) == MIN) MIN else ECO
@@ -400,8 +408,15 @@ class PlaylistService : MediaSessionService() {
         // trocou de Wi-Fi para dados móveis (ou o contrário): ajusta a qualidade no modo automático
         runCatching {
             val cb = object : ConnectivityManager.NetworkCallback() {
-                override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) { handler.post { aplicarQualidade(); atualizarPrecarga() } }
-                override fun onLost(n: Network) { handler.post { aplicarQualidade(); atualizarPrecarga() } }
+                override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) {
+                    // é a rede padrão nova: vale o que ela diz, mesmo que o Android ainda não tenha trocado
+                    Qualidade.medidaAvisada = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                    Qualidade.medidaAvisadaEm = System.currentTimeMillis()
+                    handler.post { aplicarQualidade(); atualizarPrecarga() }
+                    // confere de novo depois que a troca assenta (Wi-Fi caindo devagar, dados subindo)
+                    handler.removeCallbacks(reconferirQualidade); handler.postDelayed(reconferirQualidade, 3_000)
+                }
+                override fun onLost(n: Network) { Qualidade.medidaAvisada = null; handler.post { aplicarQualidade(); atualizarPrecarga() } }
                 // a internet voltou: se o vídeo parou por falta de rede, retoma já
                 override fun onAvailable(n: Network) {
                     handler.post {
@@ -548,24 +563,35 @@ class PlaylistService : MediaSessionService() {
     private fun limitarResolucao(p: Player, modo: String) {
         val b = p.trackSelectionParameters.buildUpon()
         when (modo) {
-            Qualidade.ECO -> b.setMaxVideoSize(854, 480).setForceHighestSupportedBitrate(false)
-            Qualidade.MIN -> b.setMaxVideoSize(256, 144).setForceHighestSupportedBitrate(false)
+            Qualidade.ECO -> b.setMaxVideoSize(854, 480).setForceHighestSupportedBitrate(false).setForceLowestBitrate(false)
+            // a menor que houver: em vídeo em partes (HLS) cujo menor é 240p/360p, o limite de 144p
+            // sozinho não basta — força a qualidade de menor consumo
+            Qualidade.MIN -> b.setMaxVideoSize(256, 144).setForceHighestSupportedBitrate(false).setForceLowestBitrate(true)
             // máxima: sempre a maior qualidade, sem descer quando a internet oscila
-            else -> b.clearVideoSizeConstraints().setForceHighestSupportedBitrate(true)
+            else -> b.clearVideoSizeConstraints().setForceLowestBitrate(false).setForceHighestSupportedBitrate(true)
         }
         p.trackSelectionParameters = b.build()
     }
 
-    /** Aplica a qualidade atual (escolha salva + rede) à playlist, sem perder a posição. */
+    private val reconferirQualidade = Runnable { aplicarQualidade(); atualizarPrecarga() }
+
+    /**
+     * Aplica a qualidade atual (escolha salva + rede) à playlist, sem perder a posição.
+     * Sempre confere os endereços das aulas (não só quando o modo muda): uma playlist montada
+     * depois ainda pode estar na qualidade de antes.
+     */
     fun aplicarQualidade() {
         val p = sessao?.player ?: return
         val modo = Qualidade.efetiva(this)
-        if (modo == modoAplicado) return
+        val trocouModo = modo != modoAplicado
         modoAplicado = modo
         limitarResolucao(p, modo)
         if (p.mediaItemCount == 0) return
         val novos = (0 until p.mediaItemCount).map { i -> p.getMediaItemAt(i).let { PlaylistAtual.item(it.mediaId, modo) ?: it } }
         val mudou = novos.indices.any { novos[it].localConfiguration?.uri != p.getMediaItemAt(it).localConfiguration?.uri }
+        if (trocouModo) Registro.info(this, "Player", "qualidade: ${Qualidade.nome(modo)}" +
+            (if (Qualidade.modo(this) == Qualidade.AUTO) " (automática, ${if (Qualidade.redeMedida(this)) "dados móveis" else "Wi-Fi"})" else "") +
+            (if (mudou) " · aulas trocadas para essa qualidade" else ""))
         if (!mudou) return
         val idx = p.currentMediaItemIndex
         val pos = p.currentPosition
@@ -645,6 +671,7 @@ class PlaylistService : MediaSessionService() {
     override fun onDestroy() {
         instancia = null
         rede.shutdownNow()
+        handler.removeCallbacks(reconferirQualidade)
         redeCallback?.let { cb -> runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(cb) } }
         handler.removeCallbacksAndMessages(null)
         salvar()

@@ -328,7 +328,13 @@ object Vk {
             val alturas = qs.map { it.removePrefix("mp4_").toIntOrNull() ?: 0 }.sorted()
             val temHls = v.optString("h").startsWith("http")
             val hls = if (temHls) pseudoHls(k) else null
-            val url = if (qs.isNotEmpty()) pseudo(k, "max") else hls ?: return@mapNotNull null
+            // sem arquivo ainda (o VK está processando, ou o processamento falhou): a aula fica na
+            // playlist assim mesmo — ao tocar, o app pede os arquivos de novo ao VK
+            if (qs.isEmpty() && hls == null) {
+                log.append("• sem arquivo no VK (processando?): ${v.optString("t").take(60)}\n")
+                return@mapNotNull VideoAula("vk-$k", v.optString("t"), pseudo(k, "max"), v.optInt("d"), 0L, null, null, null, tocar = pseudoHls(k))
+            }
+            val url = if (qs.isNotEmpty()) pseudo(k, "max") else hls!!
             val topo = alturas.lastOrNull() ?: 0
             // econômica: um .mp4 até 480p menor que o máximo; senão o vídeo em partes (HLS) limitado a 480p
             val eco = if (alturas.any { it in 1..480 && it < topo }) pseudo(k, "eco") else hls?.takeIf { it != url }
@@ -374,7 +380,9 @@ object Vk {
             ?: chamar(ctx, "video.get", mapOf("videos" to chave)).optJSONObject("response")?.optJSONArray("items")
         val v = r?.optJSONObject(0) ?: throw IOException("VK: vídeo $chave não encontrado.")
         guardarArquivos(v)
-        return v.optJSONObject("files")?.let { escolher(it) } ?: throw IOException("VK: vídeo sem arquivo nesta qualidade.")
+        val f = v.optJSONObject("files")
+        if (f == null || f.length() == 0) throw IOException("O VK ainda não liberou este vídeo (está processando ou o processamento falhou no VK). Tente mais tarde.")
+        return escolher(f) ?: throw IOException("VK: vídeo sem arquivo nesta qualidade.")
     }
 
     // ---------------------------------------------------------------- teste de envio

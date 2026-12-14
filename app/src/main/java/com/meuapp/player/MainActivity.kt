@@ -374,7 +374,9 @@ class MainActivity : AppCompatActivity() {
             val h = (request.url.host ?: "").lowercase()
             if ((h.endsWith("ok.ru") || h.endsWith("mycdn.me") || h.endsWith("okcdn.ru") || h.endsWith("odnoklassniki.ru")) &&
                 !Regex("\\.(js|css|png|jpe?g|gif|svg|webp|woff2?|ts|m4s)$").containsMatchIn(caminho)) synchronized(pedidosOk) {
-                val q = request.url.queryParameterNames.joinToString("&") { "$it=•" }
+                // cmd/a/st.cmd/st.m são nomes de ação (não segredo): ficam visíveis; o resto, mascarado
+                val q = request.url.queryParameterNames.joinToString("&") { k ->
+                    if (k in setOf("cmd", "a", "st.cmd", "st.m", "st.ft")) "$k=${request.url.getQueryParameter(k)?.take(40)}" else "$k=•" }
                 val cab = request.requestHeaders.keys.filter { !it.startsWith("sec-ch", true) }.joinToString(", ")
                 pedidosOk.addLast("${request.method} $h${request.url.path}${if (q.isNotEmpty()) "?$q" else ""} · cabeçalhos: $cab")
                 while (pedidosOk.size > 150) pedidosOk.removeFirst()
@@ -1849,12 +1851,14 @@ class MainActivity : AppCompatActivity() {
 
     /** OK.ru: pedidos da página e do app, dados do player e links de vídeos/listas (sem códigos de acesso). */
     private fun investigarOk() {
-        val carregando = janelaCarregando("Investigando o OK.ru…", "Lendo a página, o player e os pedidos")
+        val carregando = janelaCarregando("Investigando o OK.ru…", "Lendo a página, os álbuns, o player e os pedidos")
         val pagina = webView.url ?: ""
-        webView.evaluateJavascript(OkInvestigacao.JS) { bruto ->
+        webView.evaluateJavascript(OkInvestigacao.JS_SONDA, null)
+        val inicio = System.currentTimeMillis()
+        fun concluir(sonda: String?) = webView.evaluateJavascript(OkInvestigacao.JS) { bruto ->
             Thread {
                 val nativos = synchronized(pedidosOk) { pedidosOk.toList() }
-                Investigacao.relatorio = runCatching { OkInvestigacao.executar(pagina, bruto, nativos) }
+                Investigacao.relatorio = runCatching { OkInvestigacao.executar(pagina, bruto, nativos, sonda) }
                     .getOrElse { e -> "INVESTIGAÇÃO — OK.RU\nFalhou: ${e.javaClass.simpleName}: ${e.message}" }
                 runOnUiThread {
                     carregando.dismiss()
@@ -1862,6 +1866,13 @@ class MainActivity : AppCompatActivity() {
                 }
             }.start()
         }
+        fun esperar() {
+            webView.evaluateJavascript(OkInvestigacao.JS_SONDA_LER) { s ->
+                val pronto = runCatching { JSONObject(JSONTokener(s).nextValue() as String).optBoolean("pronto") }.getOrDefault(false)
+                if (!pronto && System.currentTimeMillis() - inicio < 25_000) webView.postDelayed({ esperar() }, 700) else concluir(s)
+            }
+        }
+        webView.postDelayed({ esperar() }, 900)
     }
 
     /** Focus Concursos: pede o JSON do curso pela página e procura a aula aberta e o vídeo. */

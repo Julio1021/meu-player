@@ -41,6 +41,41 @@ object OkInvestigacao {
   return {ok:(window.__mpOk||[]),opts:opts,links:un.slice(0,300),total:un.length,inputs:inputs,titulo:document.title,cards:cards,pag:pag};
 })())"""
 
+    /**
+     * Sonda (assíncrona): a página pede, com o login dela, "Meus álbuns", o 1º álbum e o player
+     * (videoembed) do 1º vídeo, e resume como cada um mostra os itens. Resultado em window.__mpOkSonda.
+     */
+    const val JS_SONDA = """(function(){
+  window.__mpOkSonda={pronto:false};
+  function lim(t,n){t=String(t==null?'':t);return t.length>n?t.slice(0,n)+'…':t;}
+  function pegar(u){return fetch(u,{credentials:'include'}).then(function(r){return r.text().then(function(t){return {u:u,s:r.status,t:t};});}).catch(function(e){return {u:u,s:0,t:String(e)};});}
+  function doc(t){try{return new DOMParser().parseFromString(t,'text/html');}catch(e){return null;}}
+  function cartoes(d,rx){var r=[],vis={};if(!d)return r;Array.prototype.slice.call(d.querySelectorAll('a[href]')).forEach(function(a){
+    var h=a.getAttribute('href')||'';var m=h.match(rx);if(!m||vis[m[1]]||r.length>=40)return;vis[m[1]]=1;
+    var c=a;for(var i=0;i<6&&c.parentElement;i++){c=c.parentElement;if(String(c.innerText||c.textContent||'').trim().length>3&&/card|item|album|movie|video/i.test(c.className||''))break;}
+    r.push({id:m[1],txt:lim(String(c.textContent||'').replace(/\s+/g,' ').trim(),160),cls:lim(c.className,80),html:r.length<2?lim(c.outerHTML,1500):''});});return r;}
+  function paginas(d,t){var r=[];if(!d)return r;Array.prototype.slice.call(d.querySelectorAll('[data-module],[data-url],[data-loader-url],[data-next]')).forEach(function(e){
+    var at=Array.prototype.slice.call(e.attributes).filter(function(x){return /page|loader|next|more|anchor|fetch|url/i.test(x.name+x.value);}).map(function(x){return x.name+'='+lim(x.value,160);});
+    if(at.length&&r.length<15&&/page|loader|more|anchor|next/i.test(at.join(' ')))r.push(e.tagName.toLowerCase()+' '+lim(at.join(' | '),400));});
+    var m=t.match(/st\.page=\d+|data-paging[^\s>]*|loadMore[^\s"']*/g);if(m)r.push('trechos: '+m.slice(0,8).join(' , '));return r;}
+  var out={pronto:false};
+  pegar('/video/myAlbums').then(function(a){
+    var d=doc(a.t);out.albunsStatus=a.s;out.albuns=cartoes(d,/\/video\/(c\d+)/);out.albunsPag=paginas(d,a.t);
+    var alvo=(out.albuns.filter(function(x){return x.id!=='c0';})[0]||{}).id||((location.pathname.match(/\/video\/(c\d+)/)||[])[1]);
+    if(!alvo)return null;out.album=alvo;return pegar('/video/'+alvo);
+  }).then(function(b){
+    if(b){var d=doc(b.t);out.albumStatus=b.s;out.albumTam=b.t.length;out.videos=cartoes(d,/\/video\/(\d{8,})/);out.albumPag=paginas(d,b.t);}
+    var v=(out.videos||[])[0];if(!v)return null;out.embedId=v.id;return pegar('/videoembed/'+v.id);
+  }).then(function(c){
+    if(c){var d=doc(c.t);out.embedStatus=c.s;var el=d&&d.querySelector('[data-options]');var op=el?el.getAttribute('data-options'):'';
+      out.embedOpcoes=op.length;try{var j=JSON.parse(op);var md=j.flashvars&&j.flashvars.metadata;if(typeof md==='string')md=JSON.parse(md);
+        out.embedChaves=Object.keys(j.flashvars||{}).join(',');out.embedVideos=(md&&md.videos||[]).map(function(x){return x.name;}).join(',');
+        out.embedHls=!!(md&&md.hlsManifestUrl);out.embedTitulo=md&&md.movie&&md.movie.title;out.embedDur=md&&md.movie&&md.movie.duration;out.embedMetaUrl=!!(j.flashvars&&j.flashvars.metadataUrl);}catch(e){out.embedErro=String(e);}}
+    out.pronto=true;window.__mpOkSonda=out;
+  }).catch(function(e){out.pronto=true;out.erro=String(e);window.__mpOkSonda=out;});
+})();"""
+    const val JS_SONDA_LER = "JSON.stringify(window.__mpOkSonda||{pronto:false})"
+
     private val SEGREDO = Regex("""((?:^|[?&])(?:[a-z._]*token|tkn|gwt[a-z]*|hash|sig|signature|sid|session[a-z_]*|secret|csrf|st\._aid|fsig|auth[a-z_]*)=)[^&"'\s]*""", RegexOption.IGNORE_CASE)
     private val SEGREDO_JSON = Regex(""""([a-zA-Z_]*[tT]oken|tkn|gwtHash|hash|sig|signature|sid|sessionKey|session_key|secret|csrf|fsig|authToken)"\s*:\s*"[^"]*"""")
     /** Segunda barreira: mesmo que algo escape do espiao.js, nada de código de acesso no relatório. */
@@ -77,7 +112,7 @@ object OkInvestigacao {
     private fun caminho(u: String) = runCatching { java.net.URL(u).let { it.host + it.path } }.getOrDefault(u.substringBefore('?'))
     private fun chavesQuery(u: String) = u.substringAfter('?', "").split('&').mapNotNull { it.substringBefore('=').takeIf { k -> k.isNotBlank() } }.distinct()
 
-    fun executar(pagina: String, bruto: String?, nativos: List<String>): String {
+    fun executar(pagina: String, bruto: String?, nativos: List<String>, sonda: String? = null): String {
         val sb = StringBuilder()
         fun l(s: String = "") { sb.append(s).append('\n') }
         l("INVESTIGAÇÃO — OK.RU · Meu Player")
@@ -86,6 +121,28 @@ object OkInvestigacao {
         val o = runCatching { JSONObject(JSONTokener(bruto).nextValue() as String) }.getOrElse { JSONObject() }
         l("Título: ${o.optString("titulo").take(120)}")
         l()
+
+        runCatching { JSONObject(JSONTokener(sonda).nextValue() as String) }.getOrNull()?.takeIf { it.optBoolean("pronto") }?.let { z ->
+            l("═══ 0. SONDA: MEUS ÁLBUNS → 1º ÁLBUM → PLAYER DO 1º VÍDEO ═══")
+            z.optString("erro").takeIf { it.isNotBlank() }?.let { l("erro: ${curto(it, 200)}") }
+            fun cards(nome: String) {
+                val a = z.optJSONArray(nome) ?: JSONArray()
+                l("$nome: ${a.length()}")
+                for (i in 0 until a.length()) a.optJSONObject(i)?.let { c ->
+                    if (i < 15) l("  • ${c.optString("id")} · ${curto(limpo(c.optString("txt")), 150)}  [${c.optString("cls").take(60)}]")
+                    c.optString("html").takeIf { it.isNotBlank() }?.let { h -> l("    html: ${curto(limpo(h), 1500)}") }
+                }
+            }
+            l("Meus álbuns: HTTP ${z.optInt("albunsStatus")}"); cards("albuns")
+            (z.optJSONArray("albunsPag") ?: JSONArray()).let { a -> for (i in 0 until a.length()) l("  pág.: ${curto(limpo(a.optString(i)), 400)}") }
+            l("Álbum ${z.optString("album")}: HTTP ${z.optInt("albumStatus")} · ${z.optInt("albumTam") / 1024} KB"); cards("videos")
+            (z.optJSONArray("albumPag") ?: JSONArray()).let { a -> for (i in 0 until a.length()) l("  pág.: ${curto(limpo(a.optString(i)), 400)}") }
+            l("Player (videoembed/${z.optString("embedId")}): HTTP ${z.optInt("embedStatus")} · data-options ${z.optInt("embedOpcoes")} car.")
+            l("  qualidades: ${z.optString("embedVideos")} · HLS: ${z.optBoolean("embedHls")} · metadataUrl: ${z.optBoolean("embedMetaUrl")}")
+            l("  título: ${z.optString("embedTitulo")} · duração: ${z.optString("embedDur")}")
+            z.optString("embedErro").takeIf { it.isNotBlank() }?.let { l("  erro: $it") }
+            l()
+        }
 
         l("═══ 1. DADOS DO PLAYER NA PÁGINA (data-options) ═══")
         val opts = o.optJSONArray("opts") ?: JSONArray()
@@ -135,7 +192,12 @@ object OkInvestigacao {
         if (ok.length() == 0) l("(nenhum)")
         val porCaminho = LinkedHashMap<String, MutableList<JSONObject>>()
         for (i in 0 until ok.length()) ok.optJSONObject(i)?.let { c ->
-            porCaminho.getOrPut(c.optString("metodo") + " " + caminho(c.optString("url")).replace(Regex("\\d{6,}"), "{n}")) { mutableListOf() } += c
+            val u = c.optString("url")
+            // /dk e as páginas respondem a "cmd" e "a" diferentes: cada um é uma ação (não são segredo)
+            val extra = listOf("cmd", "a", "st.cmd").mapNotNull { k ->
+                Regex("[?&]" + Regex.escape(k) + "=([^&]+)").find(u)?.groupValues?.get(1)?.let { "$k=" + curto(it, 40) } }
+            porCaminho.getOrPut(c.optString("metodo") + " " + caminho(u).replace(Regex("\\d{6,}"), "{n}") +
+                (if (extra.isNotEmpty()) " [" + extra.joinToString(" ") + "]" else "")) { mutableListOf() } += c
         }
         porCaminho.forEach { (k, cs) ->
             val c = cs.last()

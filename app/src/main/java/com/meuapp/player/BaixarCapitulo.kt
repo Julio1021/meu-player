@@ -163,7 +163,7 @@ object BaixarCapitulo {
 
     fun enfileirarPedidos(ctx: Context, slug: String, pedidos: List<Pedido>, nivelPedido: String): Int {
         // envio ao VK ligado: sempre a melhor qualidade (vale para todos os caminhos de download)
-        val nivel = if (VkEnvio.exigeMelhor(ctx, slug)) Qualidade.MAX else nivelPedido
+        val nivel = if (VkEnvio.exigeMelhor(ctx, slug) || OkEnvio.exigeMelhor(ctx, slug)) Qualidade.MAX else nivelPedido
         val est = estados(ctx, pedidos.map { it.video })
         val cabecalhos = JSONObject()
         val base = System.currentTimeMillis()
@@ -173,6 +173,7 @@ object BaixarCapitulo {
             Focus.eh(slug) -> "${Focus.SITE}/"
             PcloudCurso.eh(slug) -> "https://my.pcloud.com/"
             Vk.eh(slug) -> "${Vk.SITE}/"
+            Ok.eh(slug) -> "${Ok.SITE}/"
             CursoApi.ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/"
             else -> "https://cj.estrategia.com/"
         }

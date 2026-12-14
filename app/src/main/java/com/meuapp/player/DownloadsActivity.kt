@@ -194,6 +194,7 @@ class DownloadsActivity : AppCompatActivity() {
     }
     private lateinit var cartaoPcloud: LinearLayout
     private lateinit var cartaoVk: LinearLayout
+    private lateinit var cartaoOk: LinearLayout
     private lateinit var vazio: View
     private lateinit var barra: BarraNavegacao
     private val chips = HashMap<String, Chip>()
@@ -280,8 +281,10 @@ class DownloadsActivity : AppCompatActivity() {
             PainelNuvem.pcloud(this, { loginPcloud.launch(Intent(this, PcloudLoginActivity::class.java)) }) { atualizarDestinos() }
         }
         cartaoVk = cartaoDestino(R.drawable.logo_vk, false, "VK") { PainelNuvem.vk(this) { atualizarDestinos() } }
-        destinos.addView(cartaoPcloud, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
-        destinos.addView(cartaoVk, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
+        cartaoOk = cartaoDestino(R.drawable.logo_ok, false, "OK.ru") { PainelNuvem.ok(this) { atualizarDestinos() } }
+        destinos.addView(cartaoPcloud, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
+        destinos.addView(cartaoVk, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        destinos.addView(cartaoOk, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
         conteudo.addView(destinos)
 
         // ---- filtros
@@ -367,6 +370,7 @@ class DownloadsActivity : AppCompatActivity() {
         super.onResume()
         // aulas esperando o Wi-Fi para ir ao VK: se já está no Wi-Fi, manda agora
         VkEnvio.retomarPendentes(this)
+        OkEnvio.retomarPendentes(this)
         assinatura = ""
         barra.aoVoltar()
         atualizarDestinos()
@@ -414,6 +418,10 @@ class DownloadsActivity : AppCompatActivity() {
         pintar(cartaoVk, vk, vk && VkEnvio.auto(this), when {
             !vk -> "Toque para conectar"; VkEnvio.auto(this) -> "Envio automático"; else -> "Envio manual"
         })
+        val okc = OkEnvio.conectado(this)
+        pintar(cartaoOk, okc, okc && OkEnvio.auto(this), when {
+            !okc -> "Toque para conectar"; OkEnvio.auto(this) -> "Envio automático"; else -> "Envio manual"
+        })
     }
 
     override fun onPause() {
@@ -438,18 +446,20 @@ class DownloadsActivity : AppCompatActivity() {
     }.getOrNull()
 
     private val rotulos = linkedMapOf("todos" to "Todos", "celular" to "No celular", "nuvem" to "No pCloud",
-        "vk" to "No VK", "andamento" to "Em andamento", "falhas" to "Com falha")
+        "vk" to "No VK", "ok" to "No OK.ru", "andamento" to "Em andamento", "falhas" to "Com falha")
 
     private fun emAndamento(it: Downloads.Item) = it.status == Downloads.BAIXANDO && !it.interrompido() ||
-        it.nuvem == "enviando" && !it.nuvemParada() || it.vk == "enviando" && !it.vkParado() || it.vk == "aguardando"
+        it.nuvem == "enviando" && !it.nuvemParada() || it.vk == "enviando" && !it.vkParado() || it.vk == "aguardando" ||
+        it.ok == "enviando" && !it.okParado() || it.ok == "aguardando"
 
     private fun comFalha(it: Downloads.Item) = it.status == Downloads.FALHOU || it.interrompido() ||
-        it.nuvem == "falhou" || it.nuvemParada() || it.vk == "falhou" || it.vkParado()
+        it.nuvem == "falhou" || it.nuvemParada() || it.vk == "falhou" || it.vkParado() || it.ok == "falhou" || it.okParado()
 
     private fun passa(it: Downloads.Item, f: String = filtro) = when (f) {
         "celular" -> it.status == Downloads.CONCLUIDO && it.uri != null
         "nuvem" -> it.nuvem == "ok"
         "vk" -> it.vk == "ok"
+        "ok" -> it.ok == "ok"
         "andamento" -> emAndamento(it)
         "falhas" -> comFalha(it)
         else -> true
@@ -478,7 +488,7 @@ class DownloadsActivity : AppCompatActivity() {
         val itens = todos.filter { passa(it) }
         val nova = filtro + abertos.toString() + itens.joinToString {
             "${it.id}${it.status}${it.progresso}${it.interrompido()}${it.nuvem}${it.nuvemProgresso}${it.nuvemParada()}" +
-                "${it.vk}${it.vkProgresso}${it.vkParado()}" +
+                "${it.vk}${it.vkProgresso}${it.vkParado()}${it.ok}${it.okProgresso}${it.okParado()}" +
                 "${it.uri}${it.observacao}${it.titulo}${it.posicao / 5000}${it.duracaoMs}"
         }
         if (nova == assinatura) return
@@ -525,8 +535,9 @@ class DownloadsActivity : AppCompatActivity() {
                     "${ordem.size} ${if (ordem.size == 1) "vídeo" else "vídeos"}",
                     noCelular.sumOf { it.tamanho }.takeIf { it > 0 }?.let { tamanho(it) },
                     onde(ordem.count { it.vk == "ok" }, "no VK"),
+                    onde(ordem.count { it.ok == "ok" }, "no OK.ru"),
                     onde(ordem.count { it.nuvem == "ok" }, "no pCloud"),
-                    ordem.count { it.vk == "enviando" || it.nuvem == "enviando" }.takeIf { it > 0 }?.let { "$it enviando" },
+                    ordem.count { it.vk == "enviando" || it.nuvem == "enviando" || it.ok == "enviando" }.takeIf { it > 0 }?.let { "$it enviando" },
                     if (baixando > 0) "$baixando baixando" else null,
                     if (falhas > 0) "$falhas falharam" else null
                 ).joinToString("  ·  ")
@@ -755,7 +766,14 @@ class DownloadsActivity : AppCompatActivity() {
                 it.vk == "aguardando" -> selo("VK: aguardando Wi-Fi", R.color.mp_texto2, R.color.mp_superficie2)
                 it.vk == "falhou" -> selo("VK: falhou", R.color.mp_erro, R.color.mp_erro_suave)
             }
-            if (it.status == Downloads.CONCLUIDO && it.uri != null && it.nuvem != "ok" && it.vk != "ok")
+            when {
+                it.ok == "ok" -> selo(if (it.uri == null && it.nuvem != "ok" && it.vk != "ok") "Só no OK.ru" else "No OK.ru", R.color.mp_ok, R.color.mp_ok_suave)
+                it.okParado() -> selo("OK.ru: envio interrompido", R.color.mp_alerta, R.color.mp_alerta_suave)
+                it.ok == "enviando" -> selo("OK.ru ${it.okProgresso}%", R.color.mp_destaque, R.color.mp_destaque_suave)
+                it.ok == "aguardando" -> selo("OK.ru: aguardando Wi-Fi", R.color.mp_texto2, R.color.mp_superficie2)
+                it.ok == "falhou" -> selo("OK.ru: falhou", R.color.mp_erro, R.color.mp_erro_suave)
+            }
+            if (it.status == Downloads.CONCLUIDO && it.uri != null && it.nuvem != "ok" && it.vk != "ok" && it.ok != "ok")
                 selo("No celular", R.color.mp_texto2, R.color.mp_superficie2)
             selos.visibility = if (selos.childCount > 0) View.VISIBLE else View.GONE
 
@@ -820,6 +838,17 @@ class DownloadsActivity : AppCompatActivity() {
                     if (VkEnvio.conectado(this)) { BaixarService.enviarVk(this, id); assinatura = "" }
                     else Ui.aviso(this, "Entre no VK Vídeo pela aba Site primeiro")
                 }
+            }
+            val enviandoOk = it.ok == "enviando" && !it.okParado()
+            if (it.uri != null && it.ok != "ok" && !enviandoOk && OkEnvio.cabe(it)) {
+                acoes += "Enviar para o OK.ru" to {
+                    if (OkEnvio.conectado(this)) { BaixarService.enviarOk(this, id); assinatura = "" }
+                    else PainelNuvem.ok(this) { atualizarDestinos() }
+                }
+            }
+            if (it.ok == "falhou") acoes += "Ver o erro do OK.ru" to {
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("Envio ao OK.ru")
+                    .setMessage(it.okErro ?: "Erro desconhecido").setPositiveButton("Fechar", null).show()
             }
             if (it.vk == "falhou") acoes += "Ver o erro do VK" to {
                 com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("Envio ao VK")
@@ -918,12 +947,18 @@ class DownloadsActivity : AppCompatActivity() {
         val noCelular = g.itens.count { it.status == Downloads.CONCLUIDO && it.uri != null }
         val paraVk = g.itens.filter { it.status == Downloads.CONCLUIDO && it.uri != null && VkEnvio.cabe(it) &&
             it.vk != "ok" && !(it.vk == "enviando" && !it.vkParado()) }
+        val paraOk = g.itens.filter { it.status == Downloads.CONCLUIDO && it.uri != null && OkEnvio.cabe(it) &&
+            it.ok != "ok" && !(it.ok == "enviando" && !it.okParado()) }
         val paraPcloud = g.itens.filter { it.status == Downloads.CONCLUIDO && it.uri != null &&
             it.nuvem != "ok" && !(it.nuvem == "enviando" && !it.nuvemParada()) }
         val acoes = mutableListOf<Pair<String, () -> Unit>>()
         if (paraVk.isNotEmpty()) acoes += "Enviar ao VK (${paraVk.size})" to {
             if (!VkEnvio.conectado(this)) PainelNuvem.vk(this) { atualizarDestinos() }
             else { paraVk.forEach { BaixarService.enviarVk(this, it.id) }; assinatura = ""; Ui.aviso(this, "Enviando ao VK") }
+        }
+        if (paraOk.isNotEmpty()) acoes += "Enviar ao OK.ru (${paraOk.size})" to {
+            if (!OkEnvio.conectado(this)) PainelNuvem.ok(this) { atualizarDestinos() }
+            else { paraOk.forEach { BaixarService.enviarOk(this, it.id) }; assinatura = ""; Ui.aviso(this, "Enviando ao OK.ru") }
         }
         if (paraPcloud.isNotEmpty()) acoes += "Enviar ao pCloud (${paraPcloud.size})" to {
             if (!Pcloud.conectado(this)) loginPcloud.launch(Intent(this, PcloudLoginActivity::class.java))
@@ -964,7 +999,7 @@ class DownloadsActivity : AppCompatActivity() {
             .setTitle("Excluir download?")
             .setMessage(when {
                 it.status != Downloads.CONCLUIDO -> it.titulo
-                it.nuvem == "ok" || it.vk == "ok" -> "O vídeo será apagado do celular e sai desta lista. A cópia ${if (it.vk == "ok") "no VK" else "no pCloud"} continua lá."
+                it.nuvem == "ok" || it.vk == "ok" || it.ok == "ok" -> "O vídeo será apagado do celular e sai desta lista. A cópia ${when { it.vk == "ok" -> "no VK"; it.ok == "ok" -> "no OK.ru"; else -> "no pCloud" }} continua lá."
                 else -> "O vídeo será apagado do celular."
             })
             .setPositiveButton("Excluir") { _, _ ->

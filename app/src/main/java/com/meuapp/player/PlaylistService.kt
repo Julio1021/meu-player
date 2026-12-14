@@ -189,6 +189,7 @@ class PlaylistService : MediaSessionService() {
         if (tentativas >= 2 || servidorVkFora(p)) p.currentMediaItem?.let { Vk.esquecer(it.mediaId); Vk.esquecer(it.localConfiguration?.uri?.toString())
             Gran.esquecer(it.mediaId); Gran.esquecer(it.localConfiguration?.uri?.toString())
             Focus.esquecer(it.mediaId)
+            Ok.esquecer(it.mediaId); Ok.esquecer(it.localConfiguration?.uri?.toString())
             PcloudCurso.esquecer(it.mediaId) }
         p.prepare()   // continua do mesmo ponto, tocando se estava tocando
     }
@@ -234,6 +235,8 @@ class PlaylistService : MediaSessionService() {
             when {
                 !u.startsWith("http") -> spec
                 // VK Vídeo: endereço fixo do app → link atual do vídeo (vence e vale só para o IP atual)
+                // OK.ru: endereço fixo do app → link atual do arquivo (vence e vale só para o IP atual)
+                Ok.ehPseudo(u) -> spec.withUri(android.net.Uri.parse(Ok.resolver(this, u))).withAdditionalHeaders(Ok.cabecalhos(this))
                 Vk.ehPseudo(u) -> spec.withUri(android.net.Uri.parse(Vk.resolver(this, u))).withAdditionalHeaders(Vk.cabecalhos(this))
                 Vk.ehHostVideo(spec.uri.host ?: "") -> spec.withAdditionalHeaders(Vk.cabecalhos(this))
                 // Gran Cursos: endereço fixo do app → link atual do .mp4 (renovado se vencer)
@@ -537,6 +540,7 @@ class PlaylistService : MediaSessionService() {
                         u.contains("/materiais/sign/") -> CursoApi.enderecoFinal(this, u)
                         u.contains("cdn.estrategiaconcursos.com.br") -> CursoApi.urlFresca(this, u)
                         Vk.ehPseudo(u) -> Vk.resolver(this, u)
+                        Ok.ehPseudo(u) -> Ok.resolver(this, u)
                         Gran.ehPseudo(u) -> Gran.resolver(this, u)
                         Focus.ehPseudo(u) -> Focus.listaReal(this, u)
                         PcloudCurso.ehPseudo(u) -> try { PcloudCurso.resolver(this, u) } catch (e: PcloudCurso.TrocarParaPartes) {

@@ -55,7 +55,7 @@ object VkEnvio {
     /** Esta aula vale enviar? (as do próprio VK e do YouTube, não) */
     fun cabe(item: Downloads.Item): Boolean {
         val slug = pedido(item)?.optString("playlist_slug").orEmpty()
-        return !Vk.eh(slug) && !YtSite.eh(slug)
+        return !Vk.eh(slug) && !Ok.eh(slug) && !YtSite.eh(slug)
     }
 
     private fun pedido(item: Downloads.Item) = item.pedido?.let { runCatching { JSONObject(it) }.getOrNull() }

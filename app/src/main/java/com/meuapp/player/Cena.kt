@@ -67,6 +67,7 @@ object Cena {
                     url.contains("/materiais/sign/") -> CursoApi.enderecoFinal(ctx, url)
                     url.contains("cdn.estrategiaconcursos.com.br") -> CursoApi.renovarLink(ctx, slug, capitulo, url)
                     Vk.ehPseudo(url) -> Vk.resolver(ctx, url)
+                    Ok.ehPseudo(url) -> Ok.resolver(ctx, url)
                     Gran.ehPseudo(url) -> Gran.resolver(ctx, url)
                     PcloudCurso.ehPseudo(url) -> PcloudCurso.resolver(ctx, url)
                     else -> url

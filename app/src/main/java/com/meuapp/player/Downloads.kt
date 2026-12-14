@@ -40,7 +40,14 @@ object Downloads {
         var vkErro: String? = null,
         /** "dono_id" do vídeo no VK. */
         var vkVideo: String? = null,
-        var vkLista: String? = null
+        var vkLista: String? = null,
+        /** OK.ru: null (não enviado), "aguardando" (Wi-Fi), "enviando", "ok" ou "falhou". */
+        var ok: String? = null,
+        var okProgresso: Int = 0,
+        var okErro: String? = null,
+        /** id do vídeo no OK.ru. */
+        var okVideo: String? = null,
+        var okAlbum: String? = null
     ) {
         /** Ficou "baixando" mas o app foi fechado no meio. */
         fun interrompido() = status == BAIXANDO && id !in BaixarService.ativos
@@ -50,6 +57,9 @@ object Downloads {
 
         /** Envio ao VK parado (app fechou no meio). */
         fun vkParado() = vk == "enviando" && "vk:$id" !in BaixarService.ativos && id !in BaixarService.ativos
+
+        /** Envio ao OK.ru parado (app fechou no meio). */
+        fun okParado() = ok == "enviando" && "ok:$id" !in BaixarService.ativos && id !in BaixarService.ativos
     }
 
     private var cache: MutableList<Item>? = null
@@ -89,7 +99,12 @@ object Downloads {
                         vkProgresso = o.optInt("vkProgresso"),
                         vkErro = o.optString("vkErro").ifEmpty { null },
                         vkVideo = o.optString("vkVideo").ifEmpty { null },
-                        vkLista = o.optString("vkLista").ifEmpty { null }
+                        vkLista = o.optString("vkLista").ifEmpty { null },
+                        ok = o.optString("ok").ifEmpty { null },
+                        okProgresso = o.optInt("okProgresso"),
+                        okErro = o.optString("okErro").ifEmpty { null },
+                        okVideo = o.optString("okVideo").ifEmpty { null },
+                        okAlbum = o.optString("okAlbum").ifEmpty { null }
                     )
                 }
             }
@@ -117,6 +132,8 @@ object Downloads {
                 put("observacao", it.observacao ?: ""); put("duracaoMs", it.duracaoMs)
                 put("vk", it.vk ?: ""); put("vkProgresso", it.vkProgresso); put("vkErro", it.vkErro ?: "")
                 put("vkVideo", it.vkVideo ?: ""); put("vkLista", it.vkLista ?: "")
+                put("ok", it.ok ?: ""); put("okProgresso", it.okProgresso); put("okErro", it.okErro ?: "")
+                put("okVideo", it.okVideo ?: ""); put("okAlbum", it.okAlbum ?: "")
             })
         }
         val f = arquivo(ctx)

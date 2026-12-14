@@ -132,6 +132,89 @@ object PainelNuvem {
         }
     }
 
+    // ------------------------------------------------------------ OK.ru
+
+    fun resumoOk(a: Activity): String = when {
+        !OkEnvio.conectado(a) -> "Não conectado"
+        OkEnvio.auto(a) -> "Envio automático" + (if (OkEnvio.soWifi(a)) " · só Wi-Fi" else "") + if (OkEnvio.apagar(a)) " · libera espaço" else ""
+        else -> "Conectado · envio manual"
+    }
+
+    fun ok(a: Activity, aoMudar: () -> Unit) {
+        val con = OkEnvio.conectado(a)
+        folha(a, R.drawable.logo_ok, false, "OK.ru",
+            if (con) "Conta ${Ok.usuario(a)}  ·  pelo login da aba Site" else "Não conectado", aoMudar) { f, c ->
+            if (!con) {
+                c.addView(Ui.texto(a, "Entre no OK.ru pela aba Site e abra a página de vídeos (Vídeo › Meus vídeos). " +
+                    "Depois, seus álbuns aparecem nas Playlists e as aulas baixadas podem ir para eles.", 13.5f, R.color.mp_texto2)
+                    .apply { setPadding(dp(a, 22), 0, dp(a, 22), dp(a, 12)) })
+                c.addView(botao(a, "Abrir a aba Site", true) { f.dismiss(); BarraNavegacao.ir(a, R.id.nav_aulas) },
+                    LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(a, 22), 0, dp(a, 22), 0) })
+                return@folha
+            }
+            lateinit var destino: android.widget.TextView
+            linha(a, c, "Enviar automaticamente", "Toda aula baixada vai para o OK.ru — sempre na melhor qualidade",
+                interruptor(a, OkEnvio.auto(a), true) { OkEnvio.definir(a, auto = it) })
+            linha(a, c, "Para qual álbum", textoDestinoOk(a)) { escolherDestinoOk(a) { destino.text = textoDestinoOk(a) } }
+            destino = ((c.getChildAt(c.childCount - 1) as LinearLayout).getChildAt(0) as LinearLayout).getChildAt(1) as android.widget.TextView
+            linha(a, c, "Só no Wi-Fi", "Nos dados móveis, espera o Wi-Fi para enviar",
+                interruptor(a, OkEnvio.soWifi(a), true) { OkEnvio.definir(a, soWifi = it) })
+            linha(a, c, "Liberar espaço depois de enviar", "Apaga do celular quando todos os destinos ligados já receberam",
+                interruptor(a, OkEnvio.apagar(a), true) { OkEnvio.definir(a, apagar = it) })
+            c.addView(Ui.texto(a, "Os vídeos entram sem publicar (só você vê, na sua conta) e com o nome da aula. " +
+                "O OK.ru não deixa o app criar álbuns: crie no site o álbum com o nome do curso ou do capítulo, " +
+                "ou escolha um álbum fixo acima.", 12.5f, R.color.mp_texto2)
+                .apply { setPadding(dp(a, 22), dp(a, 4), dp(a, 22), 0) })
+        }
+    }
+
+    private fun textoDestinoOk(a: Activity): String {
+        val fixo = OkEnvio.albumFixo(a)?.second
+        return when (OkEnvio.destino(a)) {
+            OkEnvio.FIXO -> "Sempre em \"${fixo ?: "?"}\""
+            else -> "O álbum com o nome do capítulo ou do curso" + (fixo?.let { "; senão \"$it\"" } ?: "; senão só em Meus vídeos")
+        }
+    }
+
+    private fun escolherDestinoOk(a: Activity, pronto: () -> Unit) {
+        val opcoes = arrayOf("O álbum com o nome do capítulo ou do curso (se existir)", "Sempre um álbum que eu escolher…")
+        val chaves = arrayOf(OkEnvio.POR_NOME, OkEnvio.FIXO)
+        MaterialAlertDialogBuilder(a)
+            .setTitle("Enviar para qual álbum do OK.ru")
+            .setSingleChoiceItems(opcoes, chaves.indexOf(OkEnvio.destino(a))) { d, i ->
+                d.dismiss()
+                // nos dois casos dá para escolher o álbum fixo (no primeiro, é o reserva)
+                escolherAlbumOk(a, obrigatorio = chaves[i] == OkEnvio.FIXO) { fixo ->
+                    OkEnvio.definirDestino(a, chaves[i], fixo); pronto()
+                }
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    private fun escolherAlbumOk(a: Activity, obrigatorio: Boolean, pronto: (Pair<String, String>?) -> Unit) {
+        Ui.aviso(a, "Lendo seus álbuns do OK.ru…")
+        Thread {
+            val r = runCatching { Ok.albuns(a) }
+            a.runOnUiThread {
+                if (a.isDestroyed) return@runOnUiThread
+                r.onSuccess { todos ->
+                    if (todos.isEmpty()) { Ui.aviso(a, "Nenhum álbum encontrado: crie um no site do OK.ru"); if (!obrigatorio) pronto(null); return@onSuccess }
+                    val nomes = todos.map { if (it.qtd >= 0) "${it.titulo}  ·  ${it.qtd} vídeos" else it.titulo }.toTypedArray()
+                    val d = MaterialAlertDialogBuilder(a)
+                        .setTitle(if (obrigatorio) "Escolha o álbum" else "Álbum reserva (quando não houver um com o nome)")
+                        .setItems(nomes) { _, i -> pronto(todos[i].id to todos[i].titulo) }
+                        .setNegativeButton("Cancelar", null)
+                    if (!obrigatorio) d.setNeutralButton("Nenhum (Meus vídeos)") { _, _ ->
+                        a.getSharedPreferences("ok_envio", android.content.Context.MODE_PRIVATE).edit().remove("fixo_id").remove("fixo_nome").apply()
+                        pronto(null)
+                    }
+                    d.show()
+                }.onFailure { Ui.aviso(a, "Não consegui ler os álbuns: ${it.message}") }
+            }
+        }.start()
+    }
+
     // ------------------------------------------------------------ VK
 
     fun vk(a: Activity, aoMudar: () -> Unit) {

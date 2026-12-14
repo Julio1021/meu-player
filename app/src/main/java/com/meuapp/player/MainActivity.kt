@@ -266,6 +266,25 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        // OK.ru: a conta logada (para os álbuns de vídeo nas Playlists e o envio)
+        if (Regex("^https://(m\\.)?ok\\.ru/").containsMatchIn(url ?: "")) {
+            val u = url ?: ""
+            CursoApi.salvarCabecalhos(this, emptyMap(), webView.settings.userAgentString)
+            webView.evaluateJavascript("(function(){var h=document.documentElement.innerHTML;" +
+                "var m=h.match(/data-user-id=\"(\\d{5,})\"/)||h.match(/currentUserId(?:&quot;|\")\\s*:\\s*(?:&quot;|\")(\\d{5,})/)||h.match(/\\/profile\\/(\\d{5,})\\?st\\.cmd=userPage/);" +
+                "return m?m[1]:'';})()") { bruto ->
+                val uid = runCatching { JSONTokener(bruto).nextValue() as? String }.getOrNull().orEmpty()
+                if (uid.isNotBlank()) {
+                    Ok.guardarUsuario(this, uid)
+                    val slug = Ok.slugDe(uid)
+                    val novo = CursoApi.cursos(this).none { it.first == slug }
+                    // aparece nas Playlists só quando a pessoa usa a parte de vídeos do site
+                    if (novo && !u.contains("/video")) return@evaluateJavascript
+                    CursoApi.registrarCurso(this, slug, "OK.ru")
+                    if (novo || Regex("/video/(c\\d+|myAlbums)").containsMatchIn(u)) CursoApi.selecionar(this, slug)
+                }
+            }
+        }
         // respostas do site que citam um vídeo "documento" pendente: mostram onde o site o busca
         val pendentes = CursoApi.docsPendentes(this)
         if (pendentes.isNotEmpty()) {

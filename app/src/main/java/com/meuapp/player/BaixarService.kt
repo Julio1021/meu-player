@@ -130,6 +130,14 @@ class BaixarService : Service() {
                 Intent(ctx, BaixarService::class.java).putExtra("id", id).putExtra("vk", true))
         }
 
+        /** Envia uma aula já baixada para o OK.ru. */
+        fun enviarOk(ctx: Context, id: String) {
+            Downloads.alterar(ctx, id) { it.ok = "enviando"; it.okProgresso = 0; it.okErro = null }
+            ativos += "ok:$id"
+            ContextCompat.startForegroundService(ctx,
+                Intent(ctx, BaixarService::class.java).putExtra("id", id).putExtra("ok", true))
+        }
+
         fun nomeSeguro(s: String): String =
             s.replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]"), " ")
                 .replace(Regex("\\s+"), " ").trim().take(90).ifEmpty { "videoaula" }
@@ -198,6 +206,16 @@ class BaixarService : Service() {
             if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
         )
         segurarAcordado(true)
+        if (intent?.getBooleanExtra("ok", false) == true && item != null) {
+            pendentes.incrementAndGet()
+            executor.execute {
+                try { enviarOk(item.id) } finally {
+                    ativos.remove("ok:${item.id}")
+                    if (pendentes.decrementAndGet() == 0) encerrar()
+                }
+            }
+            return START_NOT_STICKY
+        }
         if (intent?.getBooleanExtra("vk", false) == true && item != null) {
             pendentes.incrementAndGet()
             executor.execute {
@@ -335,11 +353,19 @@ class BaixarService : Service() {
                 try { enviarVk(id) } finally { ativos.remove("vk:$id") }
             } else Downloads.alterar(this, id) { it.vk = "aguardando" }
         }
+        val pedirOk = runCatching { JSONObject(item.pedido ?: "{}").optBoolean("enviar_ok") }.getOrDefault(false)
+        if ((OkEnvio.auto(this) || pedirOk) && OkEnvio.conectado(this) && OkEnvio.cabe(item)) {
+            if (OkEnvio.redeOk(this)) {
+                Downloads.alterar(this, id) { it.ok = "enviando"; it.okProgresso = 0; it.okErro = null }
+                ativos += "ok:$id"
+                try { enviarOk(id) } finally { ativos.remove("ok:$id") }
+            } else Downloads.alterar(this, id) { it.ok = "aguardando" }
+        }
         // aula que já veio do pCloud não volta para lá (ficaria duplicada)
         val doPcloud = runCatching { PcloudCurso.eh(JSONObject(item.pedido ?: "{}").optString("playlist_slug")) }.getOrDefault(false)
         if (Pcloud.conectado(this) && Pcloud.auto(this) && !doPcloud) {
             // aguardando o Wi-Fi para o VK: o pCloud não pode apagar o arquivo antes
-            val esperaVk = Downloads.obter(this, id)?.vk == "aguardando"
+            val esperaVk = Downloads.obter(this, id).let { it?.vk == "aguardando" || it?.ok == "aguardando" }
             Downloads.alterar(this, id) { it.nuvem = "enviando"; it.nuvemProgresso = 0 }
             ativos += "nuvem:$id"
             try { enviarNuvem(id, podeApagar = !esperaVk) } finally { ativos.remove("nuvem:$id") }
@@ -376,7 +402,8 @@ class BaixarService : Service() {
             val atual = Downloads.obter(this, id)
             val pcloudPendente = Pcloud.conectado(this) && Pcloud.auto(this) && atual?.nuvem != "ok"
             var apagou = false
-            if (VkEnvio.apagar(this) && !pcloudPendente) {
+            // o OK.ru ainda vai precisar do arquivo: não apaga
+            if (VkEnvio.apagar(this) && !pcloudPendente && !OkEnvio.pendente(this, atual)) {
                 apagou = runCatching {
                     if (uri.scheme == "file") File(uri.path!!).delete()
                     else contentResolver.delete(uri, null, null) > 0
@@ -399,6 +426,65 @@ class BaixarService : Service() {
                 .setSmallIcon(android.R.drawable.stat_notify_error)
                 .setContentTitle(item.titulo)
                 .setContentText("Falha ao enviar para o VK: ${e.message}")
+                .setContentIntent(abrirTela(null)).setAutoCancel(true).build())
+        }
+    }
+
+    // ---------------------------------------------------------------- OK.ru
+
+    private fun enviarOk(id: String) {
+        val item = Downloads.obter(this, id) ?: return
+        val uri = item.uri?.let { Uri.parse(it) }
+        if (uri == null) {
+            Downloads.alterar(this, id) { it.ok = "falhou"; it.okErro = "O arquivo não está mais no celular." }
+            return
+        }
+        var ultima = 0L
+        try {
+            val r = OkEnvio.enviar(this, item, uri, { pct ->
+                Downloads.alterar(this, id, gravarAgora = false) { it.okProgresso = pct }
+                val agora = System.currentTimeMillis()
+                if (agora - ultima > 1000) {
+                    ultima = agora
+                    nm.notify(ID_PROGRESSO, NotificationCompat.Builder(this, CANAL)
+                        .setSmallIcon(android.R.drawable.stat_sys_upload)
+                        .setContentTitle(item.titulo)
+                        .setContentText("Enviando para o OK.ru… $pct%")
+                        .setProgress(100, pct, false)
+                        .setOngoing(true).setOnlyAlertOnce(true)
+                        .setContentIntent(abrirTela(null))
+                        .build())
+                }
+            }, { id in cancelados })
+            Downloads.alterar(this, id) { it.ok = "ok"; it.okVideo = r.video; it.okAlbum = r.album; it.okProgresso = 100; it.okErro = null }
+            // só apaga se ninguém mais precisa do arquivo (VK e pCloud já enviados ou desligados)
+            val atual = Downloads.obter(this, id)
+            val pedirVk = runCatching { JSONObject(atual?.pedido ?: "{}").optBoolean("enviar_vk") }.getOrDefault(false)
+            val vkPendente = atual != null && atual.vk != "ok" && (VkEnvio.auto(this) || pedirVk || atual.vk != null) &&
+                VkEnvio.conectado(this) && VkEnvio.cabe(atual)
+            val doPcloud = runCatching { PcloudCurso.eh(JSONObject(atual?.pedido ?: "{}").optString("playlist_slug")) }.getOrDefault(false)
+            val pcloudPendente = Pcloud.conectado(this) && Pcloud.auto(this) && atual?.nuvem != "ok" && !doPcloud
+            var apagou = false
+            if (OkEnvio.apagar(this) && !vkPendente && !pcloudPendente) {
+                apagou = runCatching {
+                    if (uri.scheme == "file") File(uri.path!!).delete()
+                    else contentResolver.delete(uri, null, null) > 0
+                }.getOrDefault(false)
+                if (apagou) Downloads.alterar(this, id) { it.uri = null }
+            }
+            Registro.info(this, "OK.ru", "enviado: \"${item.titulo.take(60)}\" → \"${r.album}\" (vídeo ${r.video})" + if (apagou) " (apagado do celular)" else "")
+            nm.notify(("ok" + id).hashCode(), NotificationCompat.Builder(this, CANAL)
+                .setSmallIcon(android.R.drawable.stat_sys_upload_done)
+                .setContentTitle(item.titulo)
+                .setContentText("No OK.ru, em \"${r.album}\"" + if (apagou) " (removido do celular)" else "")
+                .setContentIntent(abrirTela(null)).setAutoCancel(true).build())
+        } catch (e: Exception) {
+            Downloads.alterar(this, id) { it.ok = "falhou"; it.okErro = e.message ?: e.javaClass.simpleName }
+            Registro.erro(this, "OK.ru", "envio de \"${item.titulo.take(60)}\" falhou", e)
+            nm.notify(("ok" + id).hashCode(), NotificationCompat.Builder(this, CANAL)
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle(item.titulo)
+                .setContentText("Falha ao enviar para o OK.ru: ${e.message}")
                 .setContentIntent(abrirTela(null)).setAutoCancel(true).build())
         }
     }
@@ -432,9 +518,11 @@ class BaixarService : Service() {
             }, { id in cancelados })
             var apagou = false
             // não apaga se o VK ainda vai precisar do arquivo (aguardando Wi-Fi ou enviando)
-            val vkPendente = Downloads.obter(this, id)?.vk.let { it == "aguardando" || it == "enviando" }
+            val vkPendente = Downloads.obter(this, id)?.vk.let { it == "aguardando" || it == "enviando" } ||
+                OkEnvio.pendente(this, Downloads.obter(this, id))
             // apaga se o pCloud pede, ou se o VK pedia e já recebeu (ele esperou o pCloud terminar)
-            val apagarPeloVk = VkEnvio.apagar(this) && Downloads.obter(this, id)?.vk == "ok"
+            val apagarPeloVk = VkEnvio.apagar(this) && Downloads.obter(this, id)?.vk == "ok" ||
+                OkEnvio.apagar(this) && Downloads.obter(this, id)?.ok == "ok"
             if ((Pcloud.apagar(this) || apagarPeloVk) && podeApagar && !vkPendente) {
                 apagou = runCatching {
                     if (uri.scheme == "file") File(uri.path!!).delete()
@@ -494,6 +582,9 @@ class BaixarService : Service() {
             if (novo != src) { t.anota("Link do vídeo renovado"); src = novo; t.p.put("src", novo) }
         }
         // VK Vídeo: o endereço do app vira o link atual do arquivo .mp4
+        if (Ok.ehPseudo(src)) {
+            src = Ok.resolver(this, src); t.p.put("src", src); t.anota("Link do OK.ru obtido")
+        }
         if (Vk.ehPseudo(src)) {
             src = Vk.resolver(this, src); t.p.put("src", src); t.anota("Link do VK obtido")
         }
@@ -613,6 +704,7 @@ class BaixarService : Service() {
     /** Pede de novo o link do vídeo (o anterior venceu): VK, Gran e Estratégia Concursos. */
     private fun linkNovo(t: Tarefa, origem: String): String? = runCatching {
         when {
+            Ok.ehPseudo(origem) -> { Ok.esquecer(origem); Ok.resolver(this, origem) }
             Vk.ehPseudo(origem) -> { Vk.esquecer(origem); Vk.resolver(this, origem) }
             Gran.ehPseudo(origem) -> { Gran.esquecer(origem); Gran.resolver(this, origem) }
             Focus.ehPseudo(origem) -> { Focus.esquecer(origem); Focus.listaReal(this, origem) }

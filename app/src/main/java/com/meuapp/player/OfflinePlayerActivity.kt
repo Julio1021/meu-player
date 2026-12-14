@@ -56,7 +56,9 @@ class OfflinePlayerActivity : AppCompatActivity() {
         val uri = item?.uri
         // só no VK (arquivo saiu do celular e não está no pCloud)
         val doVk = item != null && uri == null && item.nuvemId <= 0 && item.vk == "ok" && item.vkVideo != null
-        if (item == null || (uri == null && item.nuvemId <= 0 && !doVk)) {
+        // só no OK.ru (sem cópia no celular, no pCloud nem no VK)
+        val doOk = item != null && uri == null && item.nuvemId <= 0 && !doVk && item.ok == "ok" && item.okVideo != null
+        if (item == null || (uri == null && item.nuvemId <= 0 && !doVk && !doOk)) {
             Toast.makeText(this, "Vídeo não encontrado", Toast.LENGTH_SHORT).show()
             finish()
             return
@@ -74,7 +76,13 @@ class OfflinePlayerActivity : AppCompatActivity() {
         val p = ExoPlayer.Builder(this)
             .apply {
                 // o servidor de vídeo do VK quer os mesmos cabeçalhos do site
-                if (doVk) setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                if (doOk) setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                    androidx.media3.datasource.DefaultDataSource.Factory(this@OfflinePlayerActivity,
+                        androidx.media3.datasource.DefaultHttpDataSource.Factory()
+                            .setUserAgent(Ok.cabecalhos(this@OfflinePlayerActivity)["User-Agent"])
+                            .setDefaultRequestProperties(Ok.cabecalhos(this@OfflinePlayerActivity) - "User-Agent")
+                            .setAllowCrossProtocolRedirects(true))))
+                else if (doVk) setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
                     androidx.media3.datasource.DefaultDataSource.Factory(this@OfflinePlayerActivity,
                         androidx.media3.datasource.DefaultHttpDataSource.Factory()
                             .setUserAgent(Vk.cabecalhos(this@OfflinePlayerActivity)["User-Agent"])
@@ -112,10 +120,11 @@ class OfflinePlayerActivity : AppCompatActivity() {
             p.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), item.posicao)
         } else {
             // Só na nuvem (pCloud ou VK): pede um link e toca pela internet.
-            Toast.makeText(this, if (doVk) "Abrindo do VK…" else "Abrindo do pCloud…", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, when { doOk -> "Abrindo do OK.ru…"; doVk -> "Abrindo do VK…"; else -> "Abrindo do pCloud…" }, Toast.LENGTH_SHORT).show()
             Thread {
                 val link = runCatching {
-                    if (doVk) VkEnvio.linkParaTocar(applicationContext, item.vkVideo!!)
+                    if (doOk) Ok.resolver(applicationContext, "https://ok.ru/mp/${item.okVideo}/max.mp4")
+                    else if (doVk) VkEnvio.linkParaTocar(applicationContext, item.vkVideo!!)
                     else Pcloud.link(applicationContext, item.nuvemId)
                 }
                 runOnUiThread {
@@ -125,8 +134,9 @@ class OfflinePlayerActivity : AppCompatActivity() {
                         pl.prepare()
                         pl.playWhenReady = true
                     }.onFailure { e ->
-                        Registro.erro(applicationContext, if (doVk) "VK" else "pCloud", "não abriu \"${item.titulo.take(60)}\" para tocar", e)
+                        Registro.erro(applicationContext, when { doOk -> "OK.ru"; doVk -> "VK"; else -> "pCloud" }, "não abriu \"${item.titulo.take(60)}\" para tocar", e)
                         val msg = when {
+                            doOk -> e.message ?: "Não consegui abrir do OK.ru"
                             !doVk -> e.message ?: "Não consegui abrir do pCloud"
                             (e.message ?: "").contains("arquivo") -> "O VK ainda está processando este vídeo. Tente daqui a alguns minutos."
                             else -> "Não consegui abrir do VK: ${e.message}"

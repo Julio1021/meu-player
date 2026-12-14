@@ -1024,7 +1024,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 completo -> "concluído"
                 qtd > 0 && feitos > 0 -> "$feitos/$qtd"
                 qtd > 0 -> "$qtd vídeos"
-                CursoApi.ehConcursos(ind.slug) || Qc.eh(ind.slug) || Vk.eh(ind.slug) || YtSite.eh(ind.slug) || Gran.eh(ind.slug) || Focus.eh(ind.slug) || PcloudCurso.eh(ind.slug) -> "toque para ver os vídeos"
+                CursoApi.ehConcursos(ind.slug) || Qc.eh(ind.slug) || Vk.eh(ind.slug) || Ok.eh(ind.slug) || YtSite.eh(ind.slug) || Gran.eh(ind.slug) || Focus.eh(ind.slug) || PcloudCurso.eh(ind.slug) -> "toque para ver os vídeos"
                 else -> "${cap.itensComVideo.size} seções"
             },
             when {
@@ -1073,6 +1073,7 @@ class PlaylistsActivity : AppCompatActivity() {
         return when (Plataforma.de(slug)) {
             Plataforma.EC -> "Curso ${slug.removePrefix("ec-")}"
             Plataforma.VK -> "VK Vídeo"
+            Plataforma.OK -> "OK.ru"
             Plataforma.YT -> "YouTube"
             Plataforma.GR -> "Curso do Gran"
             Plataforma.FC -> "Curso do Focus"

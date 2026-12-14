@@ -111,6 +111,7 @@ object Registro {
             sb.append("Pré-carregar: ${Precarga.minutos(Precarga.wifi(ctx))} min no Wi-Fi, ${Precarga.minutos(Precarga.dados(ctx))} min nos dados\n")
             sb.append("pCloud: ${if (Pcloud.conectado(ctx)) "conectado · auto=${Pcloud.auto(ctx)} · apagar=${Pcloud.apagar(ctx)}" else "não conectado"}\n")
             sb.append("VK: ${if (VkEnvio.conectado(ctx)) "conectado · auto=${VkEnvio.auto(ctx)} · só Wi-Fi=${VkEnvio.soWifi(ctx)} · apagar=${VkEnvio.apagar(ctx)} · destino=${VkEnvio.destino(ctx)}" else "não conectado"}\n")
+            sb.append("OK.ru: ${if (OkEnvio.conectado(ctx)) "conta ${Ok.usuario(ctx)} · auto=${OkEnvio.auto(ctx)} · só Wi-Fi=${OkEnvio.soWifi(ctx)} · apagar=${OkEnvio.apagar(ctx)} · destino=${OkEnvio.destino(ctx)}" else "não conectado"}\n")
             sb.append("YouTube: 2º plano=${YtMotor.fundoLigado(ctx)} · tocando agora=${YtMotor.ativo()}\n")
         }.onFailure { sb.append("(não consegui ler: ${it.message})\n") }
 

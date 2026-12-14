@@ -308,10 +308,10 @@ class AjustesActivity : AppCompatActivity() {
         // Downloads
         val baixar = secao("Downloads")
         val nb = Qualidade.paraBaixar(this)
-        val vkForca = VkEnvio.auto(this) && VkEnvio.conectado(this)
-        linha(baixar, R.drawable.ms_baixar, "Qualidade ao baixar", if (vkForca) "Melhor qualidade  ·  sempre, enquanto o envio ao VK estiver ligado"
+        val vkForca = VkEnvio.auto(this) && VkEnvio.conectado(this) || OkEnvio.auto(this) && OkEnvio.conectado(this)
+        linha(baixar, R.drawable.ms_baixar, "Qualidade ao baixar", if (vkForca) "Melhor qualidade  ·  sempre, enquanto o envio ao VK/OK.ru estiver ligado"
             else (if (nb == Qualidade.MAX) "Melhor qualidade" else Qualidade.nome(nb))) {
-            if (vkForca) Ui.aviso(this, "Com o envio ao VK ligado, os downloads de cursos vêm sempre na melhor qualidade")
+            if (vkForca) Ui.aviso(this, "Com o envio ao VK/OK.ru ligado, os downloads de cursos vêm sempre na melhor qualidade")
             else escolherParaBaixar()
         }
         divisor(baixar)

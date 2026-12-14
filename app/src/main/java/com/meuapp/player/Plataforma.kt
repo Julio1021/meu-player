@@ -18,6 +18,7 @@ enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val log
     FC("FC", "Focus Concursos", 0xFF0A5BEA.toInt(), R.drawable.logo_fc),
     PC("PC", "pCloud", 0xFF17A9C4.toInt(), R.drawable.logo_pc),
     VK("VK", "VK Vídeo", 0xFFFF2B42.toInt(), R.drawable.logo_vk),
+    OK("OK", "OK.ru", 0xFFEE8208.toInt(), R.drawable.logo_ok),
     YT("YT", "YouTube", 0xFFFF0033.toInt(), R.drawable.logo_yt);
 
     companion object {
@@ -27,6 +28,7 @@ enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val log
             Focus.eh(slug) -> FC
             PcloudCurso.eh(slug) -> PC
             Vk.eh(slug) -> VK
+            Ok.eh(slug) -> OK
             YtSite.eh(slug) -> YT
             CursoApi.ehConcursos(slug) -> EC
             else -> CJ

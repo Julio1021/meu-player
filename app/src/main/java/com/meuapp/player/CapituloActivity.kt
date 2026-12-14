@@ -211,7 +211,7 @@ class CapituloActivity : AppCompatActivity() {
                 Ui.aviso(this@CapituloActivity, "Diagnóstico copiado")
             }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
-        if (!CursoApi.ehConcursos(slug) && !Qc.eh(slug) && !Vk.eh(slug) && !YtSite.eh(slug) && !Gran.eh(slug) && !Focus.eh(slug) && !PcloudCurso.eh(slug)) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        if (!CursoApi.ehConcursos(slug) && !Qc.eh(slug) && !Vk.eh(slug) && !Ok.eh(slug) && !YtSite.eh(slug) && !Gran.eh(slug) && !Focus.eh(slug) && !PcloudCurso.eh(slug)) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
             text = "Investigar os nomes dos vídeos"; isAllCaps = false; textSize = 13f
             setOnClickListener { investigarNomes() }
         }, LinearLayout.LayoutParams(-1, -2))
@@ -596,12 +596,12 @@ class CapituloActivity : AppCompatActivity() {
             isEnabled = minPossivel > 0
         }
         grupo.addView(rMax); grupo.addView(rEco); grupo.addView(rMin)
-        val vkExige = VkEnvio.exigeMelhor(this, slug)
+        val vkExige = VkEnvio.exigeMelhor(this, slug) || OkEnvio.exigeMelhor(this, slug)
         if (vkExige) { rEco.isEnabled = false; rMin.isEnabled = false }
         // baixar o capítulo (a matéria) vem sempre marcado na melhor qualidade; dá para trocar aqui
         grupo.check(rMax.id)
         v.addView(grupo)
-        if (vkExige) v.addView(Ui.texto(this, "Envio ao VK ligado: baixa sempre na melhor qualidade, para a cópia no VK não sair ruim.",
+        if (vkExige) v.addView(Ui.texto(this, "Envio à nuvem de vídeo ligado (VK/OK.ru): baixa sempre na melhor qualidade, para a cópia lá não sair ruim.",
             12.5f, R.color.mp_destaque).apply { setPadding(0, dp(2), 0, dp(2)) })
         val nota = Ui.texto(this, "", 12.5f, R.color.mp_texto2).apply { setPadding(0, dp(2), 0, 0) }
         v.addView(nota)
@@ -636,6 +636,9 @@ class CapituloActivity : AppCompatActivity() {
             "Envio automático para o pCloud ligado: cada vídeo vai para a nuvem ao terminar.", 12.5f, R.color.mp_texto2).apply { setPadding(0, dp(6), 0, 0) })
         if (VkEnvio.auto(this) && VkEnvio.conectado(this) && !Vk.eh(slug)) v.addView(Ui.texto(this,
             "Envio ao VK ligado: cada vídeo vai, privado, para uma lista sua" + (if (VkEnvio.soWifi(this)) " (no Wi-Fi)." else "."),
+            12.5f, R.color.mp_texto2).apply { setPadding(0, dp(6), 0, 0) })
+        if (OkEnvio.auto(this) && OkEnvio.conectado(this) && !Ok.eh(slug)) v.addView(Ui.texto(this,
+            "Envio ao OK.ru ligado: cada vídeo vai, sem publicar, para um álbum seu" + (if (OkEnvio.soWifi(this)) " (no Wi-Fi)." else "."),
             12.5f, R.color.mp_texto2).apply { setPadding(0, dp(6), 0, 0) })
 
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)

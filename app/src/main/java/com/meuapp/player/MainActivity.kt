@@ -188,6 +188,7 @@ class MainActivity : AppCompatActivity() {
     /** Últimas requisições da página (host + caminho), para saber qual vídeo está tocando. */
     private val recentes = ArrayDeque<String>()
     private val pedidosPanda = ArrayDeque<String>()
+    private val pedidosOk = ArrayDeque<String>()
 
     /** Altura (ex.: 720) da qualidade fixada pelo usuário; 0 = automática. */
     @Volatile private var alvoAltura = 0
@@ -353,6 +354,17 @@ class MainActivity : AppCompatActivity() {
                 conclusaoAgendada = true
                 // deixa a aula tocar um pouco para registrar tudo
                 principal.postDelayed(concluirInvestigacao, 15_000)
+            }
+        }
+        // OK.ru: pedidos ao OK e aos servidores de vídeo/envio dele (sem os valores da query), para a investigação
+        run {
+            val h = (request.url.host ?: "").lowercase()
+            if ((h.endsWith("ok.ru") || h.endsWith("mycdn.me") || h.endsWith("okcdn.ru") || h.endsWith("odnoklassniki.ru")) &&
+                !Regex("\\.(js|css|png|jpe?g|gif|svg|webp|woff2?|ts|m4s)$").containsMatchIn(caminho)) synchronized(pedidosOk) {
+                val q = request.url.queryParameterNames.joinToString("&") { "$it=•" }
+                val cab = request.requestHeaders.keys.filter { !it.startsWith("sec-ch", true) }.joinToString(", ")
+                pedidosOk.addLast("${request.method} $h${request.url.path}${if (q.isNotEmpty()) "?$q" else ""} · cabeçalhos: $cab")
+                while (pedidosOk.size > 150) pedidosOk.removeFirst()
             }
         }
         // Panda Video (player do Focus): pedidos do player, para a investigação (sem os valores da query)
@@ -1777,6 +1789,7 @@ class MainActivity : AppCompatActivity() {
         if ((webView.url ?: "").contains("qconcursos", true)) { investigarQconcursos(); return }
         if (VkInvestigacao.eh(webView.url ?: "")) { investigarVk(); return }
         if (FocusInvestigacao.eh(webView.url ?: "")) { investigarFocus(); return }
+        if (OkInvestigacao.eh(webView.url ?: "")) { investigarOk(); return }
         val carregando = janelaCarregando("Investigando o curso…", "Lendo o índice e os dados que o site carregou")
         webView.evaluateJavascript("JSON.stringify({api:(window.__mpApi||[]).map(function(a){return [a.url,a.texto];})," +
             "todas:(window.__mpTodas||[]).map(function(a){return [a.url,a.tamanho,a.texto];}),cab:Object.keys(window.__mpCab||{})})") { bruto ->
@@ -1795,6 +1808,23 @@ class MainActivity : AppCompatActivity() {
             Thread {
                 runCatching { Investigacao.executarCurso(api, caminhos, pagina, todas, cab) }
                     .onFailure { e -> Investigacao.relatorio = "Falha na investigação do curso: ${e.message}" }
+                runOnUiThread {
+                    carregando.dismiss()
+                    startActivity(Intent(this, InvestigacaoActivity::class.java))
+                }
+            }.start()
+        }
+    }
+
+    /** OK.ru: pedidos da página e do app, dados do player e links de vídeos/listas (sem códigos de acesso). */
+    private fun investigarOk() {
+        val carregando = janelaCarregando("Investigando o OK.ru…", "Lendo a página, o player e os pedidos")
+        val pagina = webView.url ?: ""
+        webView.evaluateJavascript(OkInvestigacao.JS) { bruto ->
+            Thread {
+                val nativos = synchronized(pedidosOk) { pedidosOk.toList() }
+                Investigacao.relatorio = runCatching { OkInvestigacao.executar(pagina, bruto, nativos) }
+                    .getOrElse { e -> "INVESTIGAÇÃO — OK.RU\nFalhou: ${e.javaClass.simpleName}: ${e.message}" }
                 runOnUiThread {
                     carregando.dismiss()
                     startActivity(Intent(this, InvestigacaoActivity::class.java))

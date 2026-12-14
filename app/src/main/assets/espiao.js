@@ -149,6 +149,29 @@
       if (/authorization|token|^x-|session|client|tenant|vertical|personificado/.test(n) && n !== 'x-requested-with') alvo[nome] = String(valor);
     } catch (e) {}
   }
+  // OK.ru (Odnoklassniki): pedidos da página (listas, vídeos, envio) para a investigação,
+  // sempre SEM códigos de acesso (tkn, gwt, hash, assinaturas…)
+  var OK = window.__mpOk = [];
+  var OK_SEGREDO = /((?:^|[?&])(?:[a-z._]*token|tkn|gwt[a-z]*|hash|sig|signature|sid|session[a-z_]*|secret|csrf|st\._aid|fsig|auth[a-z_]*)=)[^&]*/gi;
+  function semSegredoOk(t) {
+    t = String(t == null ? '' : t);
+    return t.replace(OK_SEGREDO, '$1•••')
+      .replace(/("(?:[a-zA-Z_]*[tT]oken|tkn|gwtHash|hash|sig|signature|sid|sessionKey|session_key|secret|csrf|fsig|authToken)"\s*:\s*")[^"]*"/g, '$1•••"')
+      .replace(/(\b(?:tkn|gwtHash|token|sig)\s*[=:]\s*['"])[^'"]{6,}(['"])/gi, '$1•••$2');
+  }
+  function guardarOk(metodo, url, corpo, status, txt) {
+    try {
+      var u = String(url || '');
+      try { u = new URL(u, location.href).href; } catch (e) {}
+      if (!/(^|\.)(ok\.ru|odnoklassniki\.ru|mycdn\.me|okcdn\.ru)(\/|:|$)/i.test(u.split('/')[2] + '/')) return;
+      if (/\.(js|css|png|jpe?g|gif|svg|webp|woff2?|ts|m4s)(\?|$)/i.test(u.split('?')[0])) return;
+      txt = String(txt || '');
+      OK.push({ quando: Date.now(), metodo: metodo, url: semSegredoOk(u).slice(0, 600), corpo: semSegredoOk(limpar(corpo, 2000)),
+        status: status, tamanho: txt.length, texto: semSegredoOk(txt.slice(0, 5000)) });
+      if (OK.length > 120) OK.shift();
+    } catch (e) {}
+  }
+
   var vistos = {};
   var RX = /https?:\/\/[^\s"'<>\\]+/g;
   var INTERESSE = /\.(mp4|m4v|mov|webm|mkv|m3u8|mpd)(\?|$)|download|video|stream|media/i;
@@ -201,11 +224,12 @@
           try {
             var ct = (r.headers && r.headers.get('content-type')) || '';
             var escrita = metodo !== 'GET' && metodo !== 'HEAD' && metodo !== 'OPTIONS';
-            if (/json|text|javascript|xml|mpegurl/i.test(ct) || escrita || /vkvideo|vk\.com/i.test(r.url || u0)) {
+            if (/json|text|javascript|xml|mpegurl/i.test(ct) || escrita || /vkvideo|vk\.com|ok\.ru/i.test(r.url || u0)) {
               r.clone().text().then(function (t) {
                 analisar(r.url, t);
                 anotarProgresso(r.url, t);
                 guardarVk(metodo, r.url || u0, corpoTexto(corpo), r.status, t);
+                guardarOk(metodo, r.url || u0, corpoTexto(corpo), r.status, t);
                 if (escrita) anotarEscrita(metodo, r.url, corpoTexto(corpo), cab, r.status, t);
               }).catch(function () { if (escrita) anotarEscrita(metodo, r.url, corpoTexto(corpo), cab, r.status, ''); });
             }
@@ -231,6 +255,7 @@
             if (t) { analisar(x.__mpUrl, t); anotarProgresso(x.__mpUrl, t); }
             var m = x.__mpMetodo || 'GET';
             guardarVk(m, x.responseURL || x.__mpUrl, corpoTexto(corpo), x.status, t);
+            guardarOk(m, x.responseURL || x.__mpUrl, corpoTexto(corpo), x.status, t);
             if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS') anotarEscrita(m, x.__mpUrl, corpoTexto(corpo), x.__mpCab || [], x.status, t);
           } catch (e) {}
         });

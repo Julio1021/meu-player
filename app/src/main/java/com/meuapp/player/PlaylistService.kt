@@ -494,6 +494,7 @@ class PlaylistService : MediaSessionService() {
             timerFimDaAula = true
         } else if (minutos > 0) {
             timerFim = android.os.SystemClock.elapsedRealtime() + minutos * 60_000L
+            timerDuracao = minutos * 60_000L
             handler.post(tique)
         }
     }
@@ -502,6 +503,19 @@ class PlaylistService : MediaSessionService() {
         handler.removeCallbacks(tique)
         timerFim = 0L
         timerFimDaAula = false
+        sessao?.player?.volume = 1f
+    }
+
+    /** Duração total do timer por tempo (para o anel do ícone mostrar quanto falta). */
+    var timerDuracao = 0L
+        private set
+
+    /** Mais [minutos] no timer por tempo (ou liga com esse tempo, se estiver desligado). */
+    fun estenderTimer(minutos: Int) {
+        val r = timerRestante()
+        if (r == null || timerFimDaAula) { definirTimer(minutos); return }
+        timerFim += minutos * 60_000L
+        timerDuracao = r + minutos * 60_000L
         sessao?.player?.volume = 1f
     }
 

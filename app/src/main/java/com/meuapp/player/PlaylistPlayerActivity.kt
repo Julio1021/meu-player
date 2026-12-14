@@ -168,10 +168,13 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private lateinit var pTimer: Acao
     private lateinit var pBaixar: Acao
     private var tiques = 0
-    private lateinit var chipTimer: TextView
+    private lateinit var chipTimer: LinearLayout
+    private lateinit var luaTimer: IconeLua
+    private lateinit var textoTimer: TextView
+    private lateinit var cadeadoTopo: IconeCadeado
     private lateinit var chipVelocidade: TextView
     private var barra: BarraNavegacao? = null
-    private lateinit var botaoTravar: ImageButton
+    private lateinit var botaoTravar: FrameLayout
     private val relogio = object : Runnable {
         override fun run() { atualizarTimer(); vista.postDelayed(this, 1000) }
     }
@@ -329,14 +332,45 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         }
         topo.addView(chipVelocidade, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
         topo.addView(chipQualidade, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
-        chipTimer = TextView(this).apply {
-            textSize = 12.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(16).toFloat())
+        // timer de suspensão: lua desenhada (anel do tempo e estrelas que cintilam) + tempo restante.
+        // Tocar: escolher; segurar: +15 min (ou liga 15 min)
+        chipTimer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(5), dp(3), dp(5), dp(3))
+            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(18).toFloat())
+            contentDescription = "Timer de suspensão. Toque para escolher; segure para mais 15 minutos"
             setOnClickListener { escolherTimer() }
+            setOnLongClickListener {
+                val sv = PlaylistService.instancia ?: run { Ui.aviso(this@PlaylistPlayerActivity, "Comece a tocar uma aula primeiro"); return@setOnLongClickListener true }
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                val tinha = sv.timerRestante() != null && !sv.timerFimDaAula
+                sv.estenderTimer(15)
+                Ui.aviso(this@PlaylistPlayerActivity, if (tinha) "Mais 15 minutos no timer" else "A aula pausa em 15 minutos")
+                atualizarTimer(); true
+            }
         }
+        luaTimer = IconeLua(this)
+        chipTimer.addView(luaTimer, LinearLayout.LayoutParams(dp(30), dp(30)))
+        textoTimer = TextView(this).apply {
+            textSize = 12.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
+            setPadding(dp(2), 0, dp(6), 0); visibility = View.GONE
+            fontFeatureSettings = "tnum"   // números de largura igual: o chip não "dança" a cada segundo
+        }
+        chipTimer.addView(textoTimer, LinearLayout.LayoutParams(-2, -2))
         topo.addView(chipTimer, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
-        botaoTravar = botao(R.drawable.ms_cadeado, "Travar a tela (ignora toques)") { travar() }
+        // travar: cadeado de metal; ao tocar, a alça desce e fecha, e então trava
+        cadeadoTopo = IconeCadeado(this).apply { abertura = 0.35f }
+        botaoTravar = FrameLayout(this).apply {
+            background = fundoToque(true)
+            contentDescription = "Travar a tela (ignora toques)"
+            isClickable = true; isFocusable = true
+            addView(cadeadoTopo, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
+            setOnClickListener {
+                if (travado) return@setOnClickListener
+                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                cadeadoTopo.fechar { travar(); cadeadoTopo.abertura = 0.35f }
+            }
+        }
         topo.addView(botaoTravar, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(2) })
         topo.addView(concluida)
         botaoListaTopo = botao(R.drawable.ms_playlist, "Lista de vídeos") { mostrarLista() }
@@ -1326,7 +1360,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     // ---- trava de toque (tela cheia): ignora toques; o cadeado aparece ao tocar e destrava
     private var travado = false
     private lateinit var trava: FrameLayout
-    private lateinit var cadeado: TextView
+    private lateinit var cadeado: LinearLayout
+    private lateinit var cadeadoMeio: IconeCadeado
     private val esconderCadeado = Runnable { cadeado.animate().alpha(0f).setDuration(200).withEndAction { cadeado.visibility = View.GONE }.start() }
 
     private fun montarTrava() {
@@ -1336,15 +1371,17 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             setOnClickListener { mostrarCadeado() }
             contentDescription = "Tela travada. Toque para mostrar o cadeado"
         }
-        cadeado = TextView(this).apply {
-            text = "Toque para destravar"; textSize = 14f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER_VERTICAL
-            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ms_cadeado, 0, 0, 0)
-            compoundDrawableTintList = ColorStateList.valueOf(Color.WHITE)
-            compoundDrawablePadding = dp(8)
-            background = Ui.fundo(Color.parseColor("#B3000000"), dp(24).toFloat())
-            setPadding(dp(16), dp(12), dp(18), dp(12))
+        cadeadoMeio = IconeCadeado(this)
+        cadeado = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = Ui.fundo(Color.parseColor("#B3000000"), dp(26).toFloat())
+            setPadding(dp(12), dp(8), dp(18), dp(8))
             visibility = View.GONE; alpha = 0f
+            contentDescription = "Destravar a tela"
+            addView(cadeadoMeio, LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(8) })
+            addView(TextView(this@PlaylistPlayerActivity).apply {
+                text = "Toque para destravar"; textSize = 14f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
+            })
             setOnClickListener { destravar() }
         }
         trava.addView(cadeado, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(36) })
@@ -1362,6 +1399,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         sobreBloqueio(true)
         Ui.aviso(this, "Tela travada: toques ignorados · o botão do fone acende a tela")
         mostrarCadeado()
+        // o cadeado do meio chega aberto e fecha com o clique
+        cadeadoMeio.abertura = 1f
+        cadeadoMeio.postDelayed({ if (travado) { cadeadoMeio.fechar(); cadeadoMeio.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) } }, 120)
     }
 
     private fun mostrarCadeado() {
@@ -1374,7 +1414,15 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     /** Com a trava ligada, o botão do fone (com a tela apagada) só acende a tela de bloqueio. */
     private fun sobreBloqueio(sim: Boolean) { Despertar.ativo = sim }
 
-    private fun destravar() = destravarDeVez()
+    /** A alça sobe (abre) e então destrava; tocar de novo durante a animação não repete. */
+    private var abrindo = false
+    private fun destravar() {
+        if (!travado || abrindo) return
+        abrindo = true
+        cadeado.removeCallbacks(esconderCadeado)
+        cadeadoMeio.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+        cadeadoMeio.abrir { abrindo = false; destravarDeVez() }
+    }
 
     private fun destravarDeVez() {
         if (!travado) return
@@ -1433,7 +1481,18 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         pinte(pTimer, txt ?: "Timer", R.drawable.ms_timer, txt != null)
         // a cada 2 s, a situação do download deste vídeo
         if (++tiques % 2 == 0) atualizarBaixar()
-        chipTimer.text = if (txt == null) "☾" else "☾ $txt"
+        // lua: anel com o que falta (por tempo: do total; fim da aula: do vídeo atual)
+        val fim = s?.timerFimDaAula == true
+        luaTimer.ativo = txt != null
+        luaTimer.fracao = when {
+            falta != null && (s?.timerDuracao ?: 0L) > 0L -> falta.toFloat() / (s?.timerDuracao ?: 1L)
+            fim -> controle?.let { k -> if (k.duration > 0) 1f - k.currentPosition.toFloat() / k.duration else 1f } ?: 1f
+            else -> 1f
+        }
+        luaTimer.ultimoMinuto = (falta != null && falta < 60_000L) ||
+            (fim && controle?.let { k -> k.duration > 0 && k.duration - k.currentPosition < 60_000L } == true)
+        textoTimer.text = txt.orEmpty()
+        textoTimer.visibility = if (txt == null) View.GONE else View.VISIBLE
     }
 
     /** Timer de suspensão: pausa depois de um tempo ou no fim da aula atual. */

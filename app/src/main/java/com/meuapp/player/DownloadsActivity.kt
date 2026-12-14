@@ -269,6 +269,18 @@ class DownloadsActivity : AppCompatActivity() {
             contentDescription = "Adicionar vídeos do Google Drive ou do celular"
             setOnClickListener { escolherArquivos() }
         }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
+        // ⋮ da tela: limpar todos os downloads de uma vez
+        cab.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ms_mais_opcoes)
+            imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_texto2))
+            background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
+            contentDescription = "Mais opções"
+            setOnClickListener {
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(this@DownloadsActivity)
+                    .setItems(arrayOf("Limpar todos os downloads")) { _, _ -> limparTudo() }
+                    .show()
+            }
+        }, LinearLayout.LayoutParams(dp(40), dp(44)).apply { marginStart = dp(2) })
         conteudo.addView(cab)
         conteudo.addView(avisoFalhas, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(2), dp(16), dp(6)) })
 
@@ -992,6 +1004,47 @@ class DownloadsActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancelar", null)
             .show()
+    }
+
+    /** Tira todos os downloads da lista e apaga os arquivos do celular (cópias na nuvem ficam). */
+    private fun limparTudo() {
+        val todos = Downloads.lista(this)
+        if (todos.isEmpty()) { Ui.aviso(this, "Não há downloads para limpar"); return }
+        val noCelular = todos.filter { it.status == Downloads.CONCLUIDO && it.uri != null }
+        val bytes = noCelular.sumOf { it.tamanho.coerceAtLeast(0) }
+        val baixando = todos.count { it.status == Downloads.BAIXANDO && !it.interrompido() }
+        // arquivo que ainda ia para a nuvem: some antes de chegar lá
+        val semEnviar = todos.count { it.uri != null && (it.vk == "enviando" || it.vk == "aguardando" || it.nuvem == "enviando" ||
+            it.ok == "enviando" || it.ok == "aguardando") }
+        val msg = buildString {
+            append("${todos.size} ${if (todos.size == 1) "download sai" else "downloads saem"} desta lista")
+            if (noCelular.isNotEmpty()) append(" e ${noCelular.size} ${if (noCelular.size == 1) "arquivo é apagado" else "arquivos são apagados"} do celular" +
+                (if (bytes > 0) " (libera ${tamanho(bytes)})" else ""))
+            append(".")
+            if (baixando > 0) append("\n\n$baixando ${if (baixando == 1) "download em andamento é cancelado" else "downloads em andamento são cancelados"}.")
+            if (semEnviar > 0) append("\n\nAtenção: $semEnviar ${if (semEnviar == 1) "vídeo ainda não terminou de ir" else "vídeos ainda não terminaram de ir"} para a nuvem (VK, OK.ru ou pCloud) e não ${if (semEnviar == 1) "vai" else "vão"} mais.")
+            append("\n\nO que já está no pCloud, no VK ou no OK.ru continua lá. Não dá para desfazer.")
+        }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Limpar todos os downloads?")
+            .setMessage(msg)
+            .setPositiveButton("Limpar tudo") { _, _ ->
+                var apagados = 0
+                todos.forEach { d ->
+                    BaixarService.cancelar(d.id)   // para download e envio que estiverem rodando
+                    d.uri?.let { u -> apagarArquivo(u); apagados++ }
+                    Miniaturas.apagar(this, d.id)
+                    Downloads.remover(this, d.id)
+                }
+                Registro.info(this, "Download", "limpar tudo: ${todos.size} downloads removidos ($apagados arquivos apagados)")
+                abertos.clear()
+                assinatura = ""
+                montar()
+                Ui.aviso(this, "Downloads limpos")
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+            .getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.setTextColor(cor(R.color.mp_erro))
     }
 
     private fun confirmarExcluir(it: Downloads.Item) {

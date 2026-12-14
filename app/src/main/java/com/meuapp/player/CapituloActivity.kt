@@ -535,7 +535,7 @@ class CapituloActivity : AppCompatActivity() {
                 fila > 0 -> opcoesFila(videos)
                 tudo -> BarraNavegacao.ir(this, R.id.nav_downloads)
                 falhas > 0 && baixados + falhas == total -> {
-                    val n = BaixarCapitulo.enfileirar(this, slug, c, s, Qualidade.paraBaixar(this))
+                    val n = BaixarCapitulo.enfileirar(this, slug, c, s, Qualidade.MAX)
                     Ui.aviso(this, "$n ${if (n == 1) "vídeo voltou" else "vídeos voltaram"} para a fila")
                     montar()
                 }
@@ -598,11 +598,8 @@ class CapituloActivity : AppCompatActivity() {
         grupo.addView(rMax); grupo.addView(rEco); grupo.addView(rMin)
         val vkExige = VkEnvio.exigeMelhor(this, slug)
         if (vkExige) { rEco.isEnabled = false; rMin.isEnabled = false }
-        grupo.check(when (if (vkExige) Qualidade.MAX else Qualidade.paraBaixar(this)) {
-            Qualidade.MIN -> if (minPossivel > 0) rMin.id else rMax.id
-            Qualidade.ECO -> if (ecoPossivel > 0) rEco.id else rMax.id
-            else -> rMax.id
-        })
+        // baixar o capítulo (a matéria) vem sempre marcado na melhor qualidade; dá para trocar aqui
+        grupo.check(rMax.id)
         v.addView(grupo)
         if (vkExige) v.addView(Ui.texto(this, "Envio ao VK ligado: baixa sempre na melhor qualidade, para a cópia no VK não sair ruim.",
             12.5f, R.color.mp_destaque).apply { setPadding(0, dp(2), 0, dp(2)) })

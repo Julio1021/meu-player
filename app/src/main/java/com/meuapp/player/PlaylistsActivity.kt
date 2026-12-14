@@ -358,7 +358,16 @@ class PlaylistsActivity : AppCompatActivity() {
                     tx.addView(Ui.texto(this@PlaylistsActivity, "${doGrupo.size} capítulos" +
                         (if (nVideos > 0) "  ·  $feitos de $nVideos vídeos" else ""), 12.5f, R.color.mp_texto2))
                     addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
+                    // ⋮ da matéria: baixar todos os capítulos dela, numerados em sequência
+                    addView(ImageView(this@PlaylistsActivity).apply {
+                        setImageResource(R.drawable.ms_mais_opcoes); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+                        setPadding(dp(8), dp(8), dp(8), dp(8))
+                        background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
+                        contentDescription = "Opções da matéria $g"
+                        setOnClickListener { opcoesMateria(ind, g, doGrupo) }
+                    }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(2) })
                     addView(seta, LinearLayout.LayoutParams(dp(24), dp(24)))
+                    setOnLongClickListener { opcoesMateria(ind, g, doGrupo); true }
                     setOnClickListener {
                         val abrir = conteudo.visibility != View.VISIBLE
                         gruposAbertos[g] = abrir
@@ -858,6 +867,107 @@ class PlaylistsActivity : AppCompatActivity() {
     }
 
     /** Capítulo: anel de progresso, nome, quanto falta e se já está baixado; concluídos ficam discretos. */
+    // ---- baixar a matéria inteira (vários capítulos), numerada do primeiro ao último vídeo
+
+    private fun opcoesMateria(ind: IndiceCurso, nome: String, caps: List<CapituloCurso>) {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(nome)
+            .setItems(arrayOf("Baixar a matéria inteira (${caps.size} capítulos)")) { _, _ -> prepararMateria(ind, nome, caps) }
+            .show()
+    }
+
+    @Volatile private var preparandoMateria = false
+
+    /** Lê a lista de vídeos de cada capítulo (do aparelho ou do site), com progresso e Cancelar. */
+    private fun prepararMateria(ind: IndiceCurso, nome: String, caps: List<CapituloCurso>) {
+        if (preparandoMateria) return
+        preparandoMateria = true
+        var cancelado = false
+        val janela = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Preparando \"${nome.take(60)}\"")
+            .setMessage("Lendo os vídeos dos capítulos…")
+            .setCancelable(false)
+            .setNegativeButton("Cancelar") { _, _ -> cancelado = true }
+            .show()
+        Thread {
+            val lidos = ArrayList<Pair<CapituloCurso, List<Secao>>>()
+            val falharam = ArrayList<String>()
+            caps.forEachIndexed { i, cap ->
+                if (cancelado) return@forEachIndexed
+                runOnUiThread { if (janela.isShowing) janela.setMessage("Lendo os vídeos · capítulo ${i + 1} de ${caps.size}\n${cap.nome.take(70)}") }
+                runCatching { CursoApi.secoes(this, ind.slug, cap, false) { _, _ -> } }
+                    .onSuccess { ss -> if (ss.any { it.videos.isNotEmpty() }) lidos += cap to ss else falharam += cap.nome }
+                    .onFailure { e -> falharam += cap.nome; Registro.erro(this, "Download", "matéria: não leu o capítulo \"${cap.nome.take(50)}\"", e) }
+            }
+            runOnUiThread {
+                preparandoMateria = false
+                if (janela.isShowing) janela.dismiss()
+                if (cancelado || isDestroyed) return@runOnUiThread
+                if (lidos.isEmpty()) {
+                    com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                        .setTitle("Não deu para baixar a matéria")
+                        .setMessage("Não consegui ler os vídeos de nenhum capítulo. Confira a internet (ou o login do site, pela aba Site) e tente de novo.")
+                        .setPositiveButton("Ok", null).show()
+                    return@runOnUiThread
+                }
+                confirmarMateria(ind, nome, lidos, falharam)
+            }
+        }.start()
+    }
+
+    private fun confirmarMateria(ind: IndiceCurso, nome: String, lidos: List<Pair<CapituloCurso, List<Secao>>>, falharam: List<String>) {
+        val pedidos = BaixarCapitulo.pedidosMateria(lidos)
+        val est = BaixarCapitulo.estados(this, pedidos.map { it.video })
+        val faltam = pedidos.filter { p ->
+            est[p.video.id]?.situacao.let { it != BaixarCapitulo.Situacao.BAIXADO && it != BaixarCapitulo.Situacao.NA_FILA && it != BaixarCapitulo.Situacao.BAIXANDO }
+        }
+        val prontos = pedidos.size - faltam.size
+        if (faltam.isEmpty()) {
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle(nome)
+                .setMessage("Os ${pedidos.size} vídeos da matéria já estão no celular ou na fila de downloads.")
+                .setPositiveButton("Ver Downloads") { _, _ -> BarraNavegacao.ir(this, R.id.nav_downloads) }
+                .setNegativeButton("Fechar", null).show()
+            return
+        }
+        val tam = faltam.sumOf { BaixarCapitulo.tamanho(it.video, Qualidade.MAX) }
+        val livre = BaixarCapitulo.espacoLivre()
+        fun gb(b: Long) = if (b >= 1L shl 30) "%.1f GB".format(java.util.Locale("pt", "BR"), b / (1024.0 * 1024 * 1024)) else "${b / (1024 * 1024)} MB"
+        val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(6), dp(24), 0) }
+        v.addView(Ui.texto(this, "${lidos.size} capítulos · ${pedidos.size} vídeos" + (if (tam > 0) " · ~${gb(tam)} na qualidade máxima" else ""),
+            14f, R.color.mp_texto, true))
+        if (livre >= 0) v.addView(Ui.texto(this, "Espaço livre: ${gb(livre)}" + (if (tam > livre) " — pode não caber tudo" else ""),
+            13f, if (tam > livre) R.color.mp_erro else R.color.mp_texto2).apply { setPadding(0, dp(4), 0, 0) })
+        if (prontos > 0) v.addView(Ui.texto(this, "Já no celular ou na fila: $prontos (ficam como estão)", 13f, R.color.mp_texto2).apply { setPadding(0, dp(2), 0, 0) })
+        if (falharam.isNotEmpty()) v.addView(Ui.texto(this,
+            "Não consegui ler ${falharam.size} capítulo(s), que ficam de fora: ${falharam.take(3).joinToString(", ") { it.take(40) }}" +
+                (if (falharam.size > 3) "…" else ""), 13f, R.color.mp_erro).apply { setPadding(0, dp(4), 0, 0) })
+        v.addView(Ui.texto(this, "Nomes em sequência:", 13f, R.color.mp_texto2).apply { setPadding(0, dp(10), 0, dp(2)) })
+        val exemplos = (faltam.take(3).map { it.titulo } + (if (faltam.size > 4) listOf("…") else emptyList()) +
+            (if (faltam.size > 3) listOf(faltam.last().titulo) else emptyList()))
+        v.addView(Ui.texto(this, exemplos.joinToString("\n"), 13f, R.color.mp_texto).apply {
+            typeface = android.graphics.Typeface.MONOSPACE; textSize = 12f
+            background = Ui.fundo(cor(R.color.mp_superficie2), dp(10).toFloat()); setPadding(dp(10), dp(8), dp(10), dp(8))
+        })
+        val vkNota = when {
+            VkEnvio.conectado(this) && VkEnvio.auto(this) && !Vk.eh(ind.slug) ->
+                "Envio ao VK ligado: cada vídeo vai para a sua lista" + (if (VkEnvio.soWifi(this)) " (no Wi-Fi)." else ".")
+            else -> null
+        }
+        v.addView(Ui.texto(this, "Sempre na qualidade máxima. Baixa um por vez, também com o app fechado." + (vkNota?.let { "\n$it" } ?: ""),
+            12.5f, R.color.mp_texto2).apply { setPadding(0, dp(10), 0, 0) })
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Baixar \"${nome.take(60)}\"")
+            .setView(androidx.core.widget.NestedScrollView(this).apply { addView(v) })
+            .setPositiveButton("Baixar ${faltam.size}") { _, _ ->
+                val n = BaixarCapitulo.enfileirarPedidos(this, ind.slug, faltam, Qualidade.MAX)
+                Registro.info(this, "Download", "matéria \"${nome.take(60)}\": $n vídeos na fila (${lidos.size} capítulos)")
+                Ui.aviso(this, "$n ${if (n == 1) "vídeo entrou" else "vídeos entraram"} na fila de downloads")
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
     private fun cartaoCapitulo(ind: IndiceCurso, cap: CapituloCurso, n: Int, d: Triple<Triple<Int, Int, List<String>>?, Int, Int>?, fixada: Boolean = false): View {
         val resumo = d?.first
         val qtd = resumo?.first ?: 0

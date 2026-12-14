@@ -105,8 +105,9 @@ object Ok {
         for (b in blocos) {
             val id = Regex("href=\"/video/(c\\d+)").find(b)?.groupValues?.get(1) ?: continue
             if (id == "c0" || saida.containsKey(id)) continue
-            val titulo = Regex("<a[^>]*href=\"/video/$id[^\"]*\"[^>]*>([^<]{1,200})</a>").find(b)?.groupValues?.get(1)?.let { desescapar(it).trim() }
-                ?.takeIf { it.isNotBlank() } ?: continue
+            // o nome está no link de texto do álbum (o outro link é a capa, sem texto)
+            val titulo = Regex("<a[^>]*href=\"/video/$id[^\"]*\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).findAll(b.take(20000))
+                .map { semTags(it.groupValues[1]) }.firstOrNull { it.isNotBlank() && it.length <= 200 } ?: continue
             val qtd = qtdRx.find(semTags(b.take(6000)))?.groupValues?.get(1)?.filter { it.isDigit() }?.toIntOrNull() ?: -1
             saida[id] = Album(id, titulo, qtd)
         }

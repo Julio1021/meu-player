@@ -72,7 +72,7 @@ object OkWeb {
                     android.view.View.MeasureSpec.makeMeasureSpec(2340, android.view.View.MeasureSpec.EXACTLY))
                 w.layout(0, 0, 1080, 2340)
                 if (androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT))
-                    runCatching { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(w, GANCHO, setOf("https://ok.ru")) }
+                    runCatching { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(w, GANCHO, setOf("https://ok.ru", "https://m.ok.ru")) }
                 var rodou = false
                 fun ler() {
                     w.evaluateJavascript("window.__mpRes||null") { r ->

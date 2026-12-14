@@ -184,13 +184,29 @@ class PlaylistService : MediaSessionService() {
         if (p.playerError == null) return@Runnable
         // 1ª tentativa: o mesmo link (queda de conexão). Da 2ª em diante: link novo do VK
         // (trocar de rede já pede outro sozinho, pois o link vale só para o IP de quem pediu)
-        if (tentativas >= 2) p.currentMediaItem?.let { Vk.esquecer(it.mediaId); Vk.esquecer(it.localConfiguration?.uri?.toString())
+        // Exceção, só no VK: o celular tem internet, mas aquele servidor de vídeo não atende
+        // (ConnectException) — insistir no mesmo link é esperar à toa; pede link novo (outro servidor) já.
+        if (tentativas >= 2 || servidorVkFora(p)) p.currentMediaItem?.let { Vk.esquecer(it.mediaId); Vk.esquecer(it.localConfiguration?.uri?.toString())
             Gran.esquecer(it.mediaId); Gran.esquecer(it.localConfiguration?.uri?.toString())
             Focus.esquecer(it.mediaId)
             PcloudCurso.esquecer(it.mediaId) }
         p.prepare()   // continua do mesmo ponto, tocando se estava tocando
     }
     private val zerarTentativas = Runnable { tentativas = 0 }
+
+    /** O servidor de vídeo do VK não aceitou a conexão, com a internet do celular funcionando. */
+    private fun servidorVkFora(p: Player): Boolean {
+        val e = p.playerError ?: return false
+        if (p.currentMediaItem?.mediaId?.startsWith("vk-") != true) return false
+        if (e.errorCode != androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED) return false
+        val conexaoRecusada = generateSequence<Throwable>(e) { it.cause }.take(8).any { it is java.net.ConnectException }
+        if (!conexaoRecusada) return false
+        // sem internet de verdade (sem sinal, troca de rede): aí o link novo também falharia
+        return runCatching {
+            val cm = getSystemService(ConnectivityManager::class.java)
+            cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        }.getOrDefault(false)
+    }
 
     /** Falhas de rede, servidor ou arquivo truncado: vale tentar de novo. Defeito do vídeo/aparelho: não. */
     private fun recuperavel(e: androidx.media3.common.PlaybackException) =

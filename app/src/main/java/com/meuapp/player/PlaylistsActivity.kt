@@ -254,14 +254,18 @@ class PlaylistsActivity : AppCompatActivity() {
         val caps = OrdemCaps.ordenar(todos, cfg, recencia).filter { it.chapterId !in idsFixadas && it.chapterId !in cfg.ocultas }
         var ocultasConteudo: LinearLayout? = null
         var ocultasSeta: ImageView? = null
+        // Estratégia Carreiras Jurídicas: o curso é a matéria — um grupo só, com o ⋮ "Baixar a matéria inteira" (como no Gran)
+        val cj = Plataforma.de(ind.slug) == Plataforma.CJ
+        val materiaCj = nomeExibido(ind.slug, ind.nome).ifBlank { "Matéria" }
         fun grupoDe(c: CapituloCurso): String {
+            if (cj) return materiaCj
             val d = c.descricao.substringBefore(" · ", "")
             return if (c.descricao.contains(" · ") && d.isNotBlank() && !d.first().isDigit()) d else ""
         }
         val cartoes = ArrayList<Pair<View, String>>()                 // (cartão, texto para a busca)
         val grupos = LinkedHashMap<String, Triple<View, LinearLayout, ImageView>>() // nome → (cabeçalho, conteúdo, seta)
         val membros = HashMap<String, MutableList<View>>()
-        fun abertoPadrao(g: String, temAtual: Boolean) = gruposAbertos[g] ?: temAtual
+        fun abertoPadrao(g: String, temAtual: Boolean) = gruposAbertos[g] ?: (temAtual || cj)
 
         // busca (cursos com muitos capítulos)
         if (todos.size > 10) {

@@ -28,9 +28,17 @@ object OkInvestigacao {
   var links=Array.prototype.slice.call(document.querySelectorAll('a[href]')).map(function(a){return a.getAttribute('href');})
     .filter(function(h){return /\/video\/|\/videoembed\/|\/live\/|\/movie|\/album|\/c\d+/i.test(h||'');});
   var vistos={},un=[];links.forEach(function(h){if(!vistos[h]){vistos[h]=1;un.push(h);}});
+  var cards=[],vc={};Array.prototype.slice.call(document.querySelectorAll('a[href*="/video/"]')).forEach(function(a){
+    var h=a.getAttribute('href')||'';var m=h.match(/\/video\/(\d{6,})/);if(!m||vc[m[1]]||cards.length>=25)return;vc[m[1]]=1;
+    var c=a.closest('[data-id],[data-movie-id],[class*="card"],[class*="item"],li')||a;
+    var at=Array.prototype.slice.call(c.attributes||[]).filter(function(x){return /^data-|^class$/.test(x.name);}).map(function(x){return x.name+'='+lim(x.value,90);}).join(' | ');
+    cards.push({id:m[1],txt:lim(String(c.innerText||a.innerText||'').replace(/\s+/g,' ').trim(),140),attrs:lim(at,500),tag:c.tagName.toLowerCase(),
+      dentroLista:!!a.closest('[data-module*="Album"],[class*="album"],[id*="album"],[data-l*="album"]')});});
+  var pag=Array.prototype.slice.call(document.querySelectorAll('[data-module*="Pag"],[data-module*="Loader"],[data-module*="Scroll"],[class*="loader"],[data-loader-url],[data-next-url],[data-url]')).slice(0,12).map(function(e){
+    return e.tagName.toLowerCase()+' mod='+(e.getAttribute('data-module')||'')+' '+Array.prototype.slice.call(e.attributes).filter(function(x){return /^data-/.test(x.name);}).map(function(x){return x.name+'='+lim(x.value,140);}).join(' | ');});
   var inputs=Array.prototype.slice.call(document.querySelectorAll('input[type=file],form[action]')).slice(0,10).map(function(e){
     return e.tagName.toLowerCase()+' '+(e.getAttribute('action')||'')+' '+(e.getAttribute('accept')||'')+' name='+(e.getAttribute('name')||'');});
-  return {ok:(window.__mpOk||[]),opts:opts,links:un.slice(0,300),total:un.length,inputs:inputs,titulo:document.title};
+  return {ok:(window.__mpOk||[]),opts:opts,links:un.slice(0,300),total:un.length,inputs:inputs,titulo:document.title,cards:cards,pag:pag};
 })())"""
 
     private val SEGREDO = Regex("""((?:^|[?&])(?:[a-z._]*token|tkn|gwt[a-z]*|hash|sig|signature|sid|session[a-z_]*|secret|csrf|st\._aid|fsig|auth[a-z_]*)=)[^&"'\s]*""", RegexOption.IGNORE_CASE)
@@ -108,6 +116,20 @@ object OkInvestigacao {
         }
         l()
 
+        l("═══ 2b. CARTÕES DE VÍDEO (como a lista mostra cada vídeo) ═══")
+        val cards = o.optJSONArray("cards") ?: JSONArray()
+        if (cards.length() == 0) l("(nenhum)")
+        for (i in 0 until cards.length()) cards.optJSONObject(i)?.let { c ->
+            l("• ${c.optString("id")} <${c.optString("tag")}>${if (c.optBoolean("dentroLista")) " [na lista]" else ""} · ${curto(limpo(c.optString("txt")), 140)}")
+            if (i < 6) l("    ${curto(limpo(c.optString("attrs")), 500)}")
+        }
+        l()
+        l("═══ 2c. CARREGAR MAIS / PÁGINAS ═══")
+        val pag = o.optJSONArray("pag") ?: JSONArray()
+        if (pag.length() == 0) l("(nenhum)")
+        for (i in 0 until pag.length()) l("• ${curto(limpo(pag.optString(i)), 300)}")
+        l()
+
         l("═══ 3. PEDIDOS DA PÁGINA AO OK.RU (fetch/XHR) ═══")
         val ok = o.optJSONArray("ok") ?: JSONArray()
         if (ok.length() == 0) l("(nenhum)")
@@ -119,6 +141,7 @@ object OkInvestigacao {
             val c = cs.last()
             l("── ${cs.size}× $k → HTTP ${c.optInt("status")} · ${c.optInt("tamanho") / 1024} KB")
             chavesQuery(c.optString("url")).takeIf { it.isNotEmpty() }?.let { l("   query: ${it.joinToString(", ").take(300)}") }
+            c.optString("cab").takeIf { it.isNotBlank() }?.let { l("   cabeçalhos: ${curto(it, 300)}") }
             c.optString("corpo").takeIf { it.isNotBlank() }?.let { l("   corpo: ${curto(limpo(it), 400)}") }
             val t = c.optString("texto").trim()
             val raiz = runCatching { JSONTokener(t).nextValue() }.getOrNull()

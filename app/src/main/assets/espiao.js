@@ -96,6 +96,8 @@
       if (b == null) return '';
       if (typeof b === 'string') return b;
       if (b instanceof URLSearchParams) return b.toString();
+      if (typeof Blob !== 'undefined' && b instanceof Blob) return '[arquivo ' + b.size + ' bytes, ' + (b.type || '?') + ']';
+      if (b instanceof ArrayBuffer) return '[dados ' + b.byteLength + ' bytes]';
       if (typeof FormData !== 'undefined' && b instanceof FormData) { var o = []; b.forEach(function (v, k) { o.push(k + '=' + v); }); return 'FormData: ' + o.join('&'); }
       return '[' + Object.prototype.toString.call(b) + ']';
     } catch (e) { return '?'; }
@@ -159,7 +161,7 @@
       .replace(/("(?:[a-zA-Z_]*[tT]oken|tkn|gwtHash|hash|sig|signature|sid|sessionKey|session_key|secret|csrf|fsig|authToken)"\s*:\s*")[^"]*"/g, '$1•••"')
       .replace(/(\b(?:tkn|gwtHash|token|sig)\s*[=:]\s*['"])[^'"]{6,}(['"])/gi, '$1•••$2');
   }
-  function guardarOk(metodo, url, corpo, status, txt) {
+  function guardarOk(metodo, url, corpo, status, txt, cab) {
     try {
       var u = String(url || '');
       try { u = new URL(u, location.href).href; } catch (e) {}
@@ -167,7 +169,7 @@
       if (/\.(js|css|png|jpe?g|gif|svg|webp|woff2?|ts|m4s)(\?|$)/i.test(u.split('?')[0])) return;
       txt = String(txt || '');
       OK.push({ quando: Date.now(), metodo: metodo, url: semSegredoOk(u).slice(0, 600), corpo: semSegredoOk(limpar(corpo, 2000)),
-        status: status, tamanho: txt.length, texto: semSegredoOk(txt.slice(0, 5000)) });
+        status: status, tamanho: txt.length, texto: semSegredoOk(txt.slice(0, 5000)), cab: (cab || []).join(', ') });
       if (OK.length > 120) OK.shift();
     } catch (e) {}
   }
@@ -255,7 +257,7 @@
             if (t) { analisar(x.__mpUrl, t); anotarProgresso(x.__mpUrl, t); }
             var m = x.__mpMetodo || 'GET';
             guardarVk(m, x.responseURL || x.__mpUrl, corpoTexto(corpo), x.status, t);
-            guardarOk(m, x.responseURL || x.__mpUrl, corpoTexto(corpo), x.status, t);
+            guardarOk(m, x.responseURL || x.__mpUrl, corpoTexto(corpo), x.status, t, x.__mpCab);
             if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS') anotarEscrita(m, x.__mpUrl, corpoTexto(corpo), x.__mpCab || [], x.status, t);
           } catch (e) {}
         });

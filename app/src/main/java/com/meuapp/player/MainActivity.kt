@@ -46,6 +46,19 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : AppCompatActivity() {
+    /** Resposta pendente do campo "escolher arquivo" da página. */
+    private var escolhaArquivo: ValueCallback<Array<Uri>>? = null
+    private val seletorArquivo = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { r ->
+        val cb = escolhaArquivo; escolhaArquivo = null
+        val d = r.data
+        val uris: Array<Uri>? = if (r.resultCode != RESULT_OK || d == null) null else {
+            d.clipData?.let { c -> Array(c.itemCount) { c.getItemAt(it).uri } } ?: d.data?.let { arrayOf(it) }
+        }
+        cb?.onReceiveValue(uris)
+    }
+
 
     companion object {
         private const val URL_INICIAL = "https://cj.estrategia.com"
@@ -1638,6 +1651,24 @@ class MainActivity : AppCompatActivity() {
                 webView.visibility = View.GONE
                 atualizarBarra()
                 entrarTelaCheia()
+            }
+
+            // campo "escolher arquivo" dos sites (enviar vídeo ao OK.ru, anexos…): abre o seletor do Android
+            override fun onShowFileChooser(view: WebView?, callback: ValueCallback<Array<Uri>>?, params: FileChooserParams?): Boolean {
+                escolhaArquivo?.onReceiveValue(null)   // um pedido antigo sem resposta: encerra
+                escolhaArquivo = callback ?: return false
+                val intent = runCatching { params?.createIntent() }.getOrNull() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
+                }
+                intent.addCategory(Intent.CATEGORY_OPENABLE)
+                // aceita mais de um tipo (ex.: "video/*,.mp4,.mkv"): o seletor mostra todos os compatíveis
+                val tipos = params?.acceptTypes?.flatMap { it.split(',') }?.map { it.trim() }?.filter { it.contains('/') }?.distinct().orEmpty()
+                if (tipos.size > 1) { intent.type = "*/*"; intent.putExtra(Intent.EXTRA_MIME_TYPES, tipos.toTypedArray()) }
+                else if (tipos.size == 1) intent.type = tipos[0]
+                else if (intent.type.isNullOrBlank()) intent.type = "*/*"
+                if (params?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                return try { seletorArquivo.launch(Intent.createChooser(intent, "Escolher arquivo")); true }
+                catch (e: Exception) { escolhaArquivo = null; Ui.aviso(this@MainActivity, "Não há app para escolher arquivos neste celular"); false }
             }
 
             override fun onHideCustomView() {

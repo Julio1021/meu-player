@@ -168,7 +168,7 @@
       if (!/(^|\.)(ok\.ru|odnoklassniki\.ru|mycdn\.me|okcdn\.ru)(\/|:|$)/i.test(u.split('/')[2] + '/')) return;
       if (/\.(js|css|png|jpe?g|gif|svg|webp|woff2?|ts|m4s)(\?|$)/i.test(u.split('?')[0])) return;
       txt = String(txt || '');
-      OK.push({ quando: Date.now(), metodo: metodo, url: semSegredoOk(u).slice(0, 600), corpo: semSegredoOk(limpar(corpo, 2000)),
+      OK.push({ quando: Date.now(), metodo: metodo, url: semSegredoOk(u).slice(0, 600), corpo: semSegredoOk(limpar(corpo, 6000)),
         status: status, tamanho: txt.length, texto: semSegredoOk(txt.slice(0, 5000)), cab: (cab || []).join(', ') });
       if (OK.length > 120) OK.shift();
     } catch (e) {}

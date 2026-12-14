@@ -204,7 +204,20 @@ object OkInvestigacao {
             l("── ${cs.size}× $k → HTTP ${c.optInt("status")} · ${c.optInt("tamanho") / 1024} KB")
             chavesQuery(c.optString("url")).takeIf { it.isNotEmpty() }?.let { l("   query: ${it.joinToString(", ").take(300)}") }
             c.optString("cab").takeIf { it.isNotBlank() }?.let { l("   cabeçalhos: ${curto(it, 300)}") }
-            c.optString("corpo").takeIf { it.isNotBlank() }?.let { l("   corpo: ${curto(limpo(it), 400)}") }
+            c.optString("corpo").takeIf { it.isNotBlank() }?.removePrefix("FormData: ")?.let { corpo ->
+                // formulário (a=b&c=d): um campo por linha, inteiro — é onde o site diz o que mudar (álbum, ordem…)
+                val formulario = !corpo.trimStart().startsWith("{") && !corpo.trimStart().startsWith("[") &&
+                    corpo.contains('=') && Regex("^[^=&\\s]+=").containsMatchIn(corpo)
+                if (formulario) {
+                    l("   corpo (campos):")
+                    corpo.split('&').take(80).forEach { par ->
+                        val k = runCatching { java.net.URLDecoder.decode(par.substringBefore('='), "UTF-8") }.getOrDefault(par.substringBefore('='))
+                        val v = runCatching { java.net.URLDecoder.decode(par.substringAfter('=', ""), "UTF-8") }.getOrDefault(par.substringAfter('=', ""))
+                        val secreto = Regex("gwt|tkn|token|sig|hash|session", RegexOption.IGNORE_CASE).containsMatchIn(k)
+                        l("     $k = ${if (secreto && v.isNotEmpty()) "•••" else curto(limpo(v), 200)}")
+                    }
+                } else l("   corpo: ${curto(limpo(corpo), 400)}")
+            }
             val t = c.optString("texto").trim()
             val raiz = runCatching { JSONTokener(t).nextValue() }.getOrNull()
             if (raiz is JSONObject || raiz is JSONArray) esboco(raiz, sb, "   ", 0, intArrayOf(40))

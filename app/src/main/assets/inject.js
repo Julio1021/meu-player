@@ -624,6 +624,8 @@
 
     var v = video;
     video = null;
+    try { v.__mpFechado = true; } catch (e) {}
+    fechadoEm = Date.now();
     desligar(v);
     try { v.pause(); } catch (e) {}
     v.controls = controlsOrig;
@@ -684,11 +686,38 @@
     } catch (e) {}
   })();
 
-  // Abre o player sempre que um vídeo da página começar a tocar.
+  // Abre o player quando a AULA começa a tocar — não em prévias automáticas (feed do OK.ru,
+  // vitrines, banners em vídeo), que tocavam sozinhas e prendiam a navegação em tela cheia.
   // (Eventos de mídia não borbulham, mas passam pela fase de captura.)
+  var ultimoToque = 0, fechadoEm = 0, toqueIni = null;
+  document.addEventListener('touchstart', function (e) {
+    var t = e.touches && e.touches[0]; if (t) toqueIni = { x: t.clientX, y: t.clientY, t: Date.now() };
+  }, true);
+  document.addEventListener('touchend', function (e) {
+    var t = e.changedTouches && e.changedTouches[0];
+    // só conta como toque de verdade (não rolagem): dedo quase parado e rápido
+    if (toqueIni && t && Math.abs(t.clientX - toqueIni.x) < 12 && Math.abs(t.clientY - toqueIni.y) < 12 && Date.now() - toqueIni.t < 600) ultimoToque = Date.now();
+    toqueIni = null;
+  }, true);
+  document.addEventListener('click', function () { ultimoToque = Date.now(); }, true);
+  function grandeNaTela(v) {
+    try {
+      var r = v.getBoundingClientRect();
+      return r.width >= Math.min(window.innerWidth, window.innerHeight) * 0.6 && r.bottom > 0 && r.top < window.innerHeight;
+    } catch (e) { return true; }
+  }
   document.addEventListener('play', function (e) {
     var v = e.target;
     if (aberto || !v || v.tagName !== 'VIDEO') return;
+    var agora = Date.now();
+    var tocou = agora - ultimoToque < 4000;
+    // fechou o player e o site voltou a tocar sozinho: só reabre se a pessoa tocar de novo
+    if (v.__mpFechado && !(tocou && ultimoToque > fechadoEm + 300)) return;
+    if (agora - fechadoEm < 1500 && !tocou) return;
+    // vídeo pequeno ou fora da tela (miniatura, prévia do feed): deixa o site tocar
+    if (!grandeNaTela(v)) return;
+    // tocando sozinho, sem som: prévia automática
+    if (!tocou && (v.muted || v.volume === 0)) return;
     abrir(v);
   }, true);
 

@@ -1450,7 +1450,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         when (e?.situacao) {
             BaixarCapitulo.Situacao.BAIXADO -> pinte(pBaixar, "Baixado", R.drawable.ms_check_circulo, true, R.color.mp_ok)
             BaixarCapitulo.Situacao.BAIXANDO -> pinte(pBaixar, "${e.progresso}%", R.drawable.ms_baixar, true)
-            BaixarCapitulo.Situacao.NA_FILA -> pinte(pBaixar, "Na fila", R.drawable.ms_baixar, true)
+            BaixarCapitulo.Situacao.NA_FILA -> pinte(pBaixar, if (e?.item?.status == Downloads.AGUARDANDO_WIFI) "No Wi-Fi" else "Na fila", R.drawable.ms_baixar, true)
             BaixarCapitulo.Situacao.FALHOU -> pinte(pBaixar, "Falhou", R.drawable.ms_baixar, true, R.color.mp_erro)
             else -> pinte(pBaixar, "Baixar", R.drawable.ms_baixar, false)
         }
@@ -1458,14 +1458,39 @@ class PlaylistPlayerActivity : AppCompatActivity() {
 
     private fun baixarEste() {
         val id = controle?.currentMediaItem?.mediaId ?: return
-        when (estadoDownload()?.situacao) {
+        val e = estadoDownload()
+        when (e?.situacao) {
             BaixarCapitulo.Situacao.BAIXADO -> { Ui.aviso(this, "Este vídeo já está no celular"); return }
-            BaixarCapitulo.Situacao.NA_FILA, BaixarCapitulo.Situacao.BAIXANDO -> { Ui.aviso(this, "Este vídeo já está baixando"); return }
+            BaixarCapitulo.Situacao.NA_FILA, BaixarCapitulo.Situacao.BAIXANDO -> {
+                // esperando o Wi-Fi: oferece baixar já pelos dados
+                if (e?.item?.status == Downloads.AGUARDANDO_WIFI) com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    .setTitle("Esperando o Wi-Fi")
+                    .setMessage("Este vídeo baixa quando você conectar no Wi-Fi.")
+                    .setPositiveButton("Agora pelos dados") { _, _ -> SoWifi.liberarAgora(this, listOfNotNull(e?.item)); atualizarBaixar() }
+                    .setNegativeButton("Esperar o Wi-Fi", null).show()
+                else Ui.aviso(this, "Este vídeo já está baixando")
+                return
+            }
             else -> {}
         }
+        // nos dados móveis com "só no Wi-Fi": pergunta antes
+        BaixarCapitulo.avisoDados(this)?.let {
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("Baixar este vídeo")
+                .setMessage("Você está nos dados móveis. O vídeo pode esperar o Wi-Fi (baixa sozinho quando conectar) ou baixar agora pelos dados.")
+                .setPositiveButton("No Wi-Fi") { _, _ -> baixarEsteAgora(id, false) }
+                .setNeutralButton("Agora pelos dados") { _, _ -> baixarEsteAgora(id, true) }
+                .setNegativeButton("Cancelar", null).show()
+            return
+        }
+        baixarEsteAgora(id, false)
+    }
+
+    private fun baixarEsteAgora(id: String, pelosDados: Boolean) {
         val cap = CapituloCurso(PlaylistAtual.chapterId, PlaylistAtual.nomeCapitulo, 0, emptyList(), emptySet(), emptyMap(), 0)
         val nivel = if (VkEnvio.exigeMelhor(this, PlaylistAtual.slug) || OkEnvio.exigeMelhor(this, PlaylistAtual.slug)) Qualidade.MAX else Qualidade.paraBaixar(this)
-        val n = BaixarCapitulo.enfileirar(this, PlaylistAtual.slug, cap, PlaylistAtual.secoes, nivel, apenas = setOf(id))
+        val n = BaixarCapitulo.enfileirar(this, PlaylistAtual.slug, cap, PlaylistAtual.secoes, nivel, apenas = setOf(id), pelosDados = pelosDados)
+        if (n > 0 && SoWifi.perguntar(this) && !pelosDados) { Ui.aviso(this, "Na fila: baixa quando conectar no Wi-Fi"); atualizarBaixar(); return }
         Ui.aviso(this, if (n > 0) "Baixando este vídeo (${if (nivel == Qualidade.MAX) "melhor qualidade" else Qualidade.nome(nivel).lowercase()})" else "Não consegui baixar este vídeo")
         atualizarBaixar()
     }

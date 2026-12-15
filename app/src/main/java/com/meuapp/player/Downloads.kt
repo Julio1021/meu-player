@@ -11,6 +11,8 @@ object Downloads {
     const val BAIXANDO = "baixando"
     const val CONCLUIDO = "concluido"
     const val FALHOU = "falhou"
+    /** Na fila, esperando o Wi-Fi ("Baixar só no Wi-Fi"); começa sozinho quando o Wi-Fi volta. */
+    const val AGUARDANDO_WIFI = "wifi"
 
     data class Item(
         val id: String,

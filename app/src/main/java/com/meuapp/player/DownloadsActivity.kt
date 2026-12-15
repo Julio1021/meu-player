@@ -105,7 +105,8 @@ class DownloadsActivity : AppCompatActivity() {
             append("\n\nO app copia ${if (doDrive) "do Google Drive" else "o arquivo"} para o celular e, se você quiser, envia ao VK")
             append(if (VkEnvio.apagar(this@DownloadsActivity)) " — depois de enviado, a cópia sai do celular." else ".")
             if (Qualidade.redeMedida(this@DownloadsActivity)) {
-                if (doDrive && total > 0) append("\n\nVocê está nos dados móveis: copiar do Drive usa ${tamanhoTexto(total)} de internet.")
+                if (doDrive && SoWifi.ligado(this@DownloadsActivity)) append("\n\nVocê está nos dados móveis: a cópia do Drive espera o Wi-Fi (\"Baixar só no Wi-Fi\" ligado). Para copiar já, toque na aula na lista.")
+                else if (doDrive && total > 0) append("\n\nVocê está nos dados móveis: copiar do Drive usa ${tamanhoTexto(total)} de internet.")
                 if (VkEnvio.soWifi(this@DownloadsActivity)) append("\nO envio ao VK começa quando você conectar no Wi-Fi.")
             }
             if (!vkOk) append("\n\nO VK não está conectado: conecte para enviar.")
@@ -185,6 +186,9 @@ class DownloadsActivity : AppCompatActivity() {
         if (uris.isNotEmpty()) confirmarArquivos(uris)
     }
     private lateinit var botaoTentar: MaterialButton
+    private lateinit var avisoWifi: LinearLayout
+    private lateinit var textoWifi: TextView
+    private lateinit var botaoWifi: MaterialButton
     private lateinit var avisoFalhas: LinearLayout
     private lateinit var textoFalhas: TextView
 
@@ -283,6 +287,31 @@ class DownloadsActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(dp(40), dp(44)).apply { marginStart = dp(2) })
         conteudo.addView(cab)
         conteudo.addView(avisoFalhas, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(2), dp(16), dp(6)) })
+        // esperando o Wi-Fi ("Baixar só no Wi-Fi"): faixa própria, com "agora pelos dados"
+        avisoWifi = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.fundo(cor(R.color.mp_superficie2), dp(14).toFloat())
+            setPadding(dp(14), dp(4), dp(6), dp(4))
+            visibility = View.GONE
+        }
+        avisoWifi.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ms_baixar)
+            imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_texto2))
+        }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(10) })
+        textoWifi = Ui.texto(this, "", 13.5f, R.color.mp_texto).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+        avisoWifi.addView(textoWifi, LinearLayout.LayoutParams(0, -2, 1f))
+        botaoWifi = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            isAllCaps = false; textSize = 13.5f
+            setOnClickListener {
+                val lista = SoWifi.aguardando(this@DownloadsActivity)
+                if (SoWifi.naWifi(this@DownloadsActivity)) SoWifi.retomar(this@DownloadsActivity, deFundo = false)
+                else confirmarPelosDados(lista)
+                assinatura = ""
+            }
+        }
+        avisoWifi.addView(botaoWifi, LinearLayout.LayoutParams(-2, -2))
+        conteudo.addView(avisoWifi, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(2), dp(16), dp(6)) })
 
         // ---- para onde vão as aulas: pCloud e VK, lado a lado
         val destinos = LinearLayout(this).apply {
@@ -461,6 +490,7 @@ class DownloadsActivity : AppCompatActivity() {
         "vk" to "No VK", "ok" to "No OK.ru", "andamento" to "Em andamento", "falhas" to "Com falha")
 
     private fun emAndamento(it: Downloads.Item) = it.status == Downloads.BAIXANDO && !it.interrompido() ||
+        it.status == Downloads.AGUARDANDO_WIFI ||
         it.nuvem == "enviando" && !it.nuvemParada() || it.vk == "enviando" && !it.vkParado() || it.vk == "aguardando" ||
         it.ok == "enviando" && !it.okParado() || it.ok == "aguardando"
 
@@ -514,6 +544,12 @@ class DownloadsActivity : AppCompatActivity() {
         val tentaveis = todos.count { (it.status == Downloads.FALHOU || it.interrompido()) && it.pedido != null }
         textoFalhas.text = if (tentaveis == 1) "1 download falhou ou parou" else "$tentaveis downloads falharam ou pararam"
         avisoFalhas.visibility = if (tentaveis > 0) View.VISIBLE else View.GONE
+        val esperando = todos.filter { it.status == Downloads.AGUARDANDO_WIFI }
+        val wifiAgora = SoWifi.naWifi(this)
+        textoWifi.text = (if (esperando.size == 1) "1 aula esperando o Wi-Fi" else "${esperando.size} aulas esperando o Wi-Fi") +
+            (if (wifiAgora) "" else "\nBaixam sozinhas quando conectar")
+        botaoWifi.text = if (wifiAgora) "Baixar agora" else "Agora pelos dados"
+        avisoWifi.visibility = if (esperando.isNotEmpty()) View.VISIBLE else View.GONE
         // só aparecem os filtros que têm algo (Todos sempre)
         chips.forEach { (k, c) ->
             val n = if (k == "todos") todos.size else todos.count { passa(it, k) }
@@ -537,6 +573,7 @@ class DownloadsActivity : AppCompatActivity() {
                 val ordem = lista.sortedByDescending { it.criado }   // do primeiro ao último vídeo
                 val baixando = ordem.count { it.status == Downloads.BAIXANDO && !it.interrompido() }
                 val falhas = ordem.count { it.status == Downloads.FALHOU || it.interrompido() }
+                val esperandoWifi = ordem.count { it.status == Downloads.AGUARDANDO_WIFI }
                 val noCelular = ordem.filter { it.status == Downloads.CONCLUIDO && it.uri != null }
                 fun onde(n: Int, lugar: String) = when {
                     n == 0 -> null
@@ -551,10 +588,11 @@ class DownloadsActivity : AppCompatActivity() {
                     onde(ordem.count { it.nuvem == "ok" }, "no pCloud"),
                     ordem.count { it.vk == "enviando" || it.nuvem == "enviando" || it.ok == "enviando" }.takeIf { it > 0 }?.let { "$it enviando" },
                     if (baixando > 0) "$baixando baixando" else null,
+                    if (esperandoWifi > 0) "$esperandoWifi esperando Wi-Fi" else null,
                     if (falhas > 0) "$falhas falharam" else null
                 ).joinToString("  ·  ")
                 // fechado por padrão quando já terminou (lista mais limpa); aberto enquanto baixa
-                val aberto = abertos[chave] ?: (baixando > 0 || falhas > 0)
+                val aberto = abertos[chave] ?: (baixando > 0 || falhas > 0 || esperandoWifi > 0)
                 linhas += Linha.Grupo(chave, nome, sub, aberto, ordem)
                 if (aberto) ordem.forEach { linhas += Linha.Aula(it) }
             }
@@ -758,6 +796,7 @@ class DownloadsActivity : AppCompatActivity() {
                 ).joinToString("  ·  ")
                 it.status == Downloads.FALHOU -> { meta.setTextColor(cor(R.color.mp_erro)); "Falhou — toque para ver o motivo" }
                 it.interrompido() -> { meta.setTextColor(cor(R.color.mp_alerta)); "Interrompido — toque para tentar de novo" }
+                it.status == Downloads.AGUARDANDO_WIFI -> "Aguardando Wi-Fi" + (if (it.progresso > 0) "  ·  ${it.progresso}% já baixado" else "")
                 it.progresso > 0 -> "Baixando · ${it.progresso}%"
                 else -> "Preparando…"
             }
@@ -800,6 +839,17 @@ class DownloadsActivity : AppCompatActivity() {
             it.status == Downloads.CONCLUIDO ->
                 startActivity(Intent(this, OfflinePlayerActivity::class.java).putExtra("id", id))
             it.status == Downloads.FALHOU || it.interrompido() -> mostrarFalha(it)
+            it.status == Downloads.AGUARDANDO_WIFI -> com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("Esperando o Wi-Fi")
+                .setMessage("${it.titulo}\n\nBaixa sozinho quando você conectar no Wi-Fi, também com o app fechado." +
+                    if (it.progresso > 0) " Continua dos ${it.progresso}% já baixados." else "")
+                .setPositiveButton(if (SoWifi.naWifi(this)) "Baixar agora" else "Agora pelos dados") { _, _ ->
+                    if (SoWifi.naWifi(this)) SoWifi.retomar(this, deFundo = false) else SoWifi.liberarAgora(this, listOf(it))
+                    assinatura = ""
+                }
+                .setNeutralButton("Cancelar download") { _, _ -> Miniaturas.apagar(this, id); Downloads.remover(this, id); assinatura = ""; montar() }
+                .setNegativeButton("Esperar", null)
+                .show()
             else -> com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle("Download em andamento")
                 .setMessage("${it.titulo}\n\n${it.progresso}% concluído.")
@@ -964,6 +1014,11 @@ class DownloadsActivity : AppCompatActivity() {
         val paraPcloud = g.itens.filter { it.status == Downloads.CONCLUIDO && it.uri != null &&
             it.nuvem != "ok" && !(it.nuvem == "enviando" && !it.nuvemParada()) }
         val acoes = mutableListOf<Pair<String, () -> Unit>>()
+        val esperandoWifi = g.itens.filter { it.status == Downloads.AGUARDANDO_WIFI }
+        if (esperandoWifi.isNotEmpty()) acoes += (if (SoWifi.naWifi(this)) "Baixar agora (${esperandoWifi.size})" else "Baixar agora pelos dados (${esperandoWifi.size})") to {
+            if (SoWifi.naWifi(this)) SoWifi.retomar(this, deFundo = false) else confirmarPelosDados(esperandoWifi)
+            assinatura = ""
+        }
         if (paraVk.isNotEmpty()) acoes += "Enviar ao VK (${paraVk.size})" to {
             if (!VkEnvio.conectado(this)) PainelNuvem.vk(this) { atualizarDestinos() }
             else { paraVk.forEach { BaixarService.enviarVk(this, it.id) }; assinatura = ""; Ui.aviso(this, "Enviando ao VK") }
@@ -1003,6 +1058,23 @@ class DownloadsActivity : AppCompatActivity() {
                 Ui.aviso(this, "Capítulo apagado do celular")
             }
             .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    /** Baixar já, pelos dados, as aulas que esperavam o Wi-Fi (mostra o quanto vai usar). */
+    private fun confirmarPelosDados(lista: List<Downloads.Item>) {
+        if (lista.isEmpty()) return
+        val estimado = lista.sumOf { d -> runCatching { JSONObject(d.pedido ?: "{}").optLong("tamanho") }.getOrDefault(0L).coerceAtLeast(0) }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(if (lista.size == 1) "Baixar agora pelos dados?" else "Baixar ${lista.size} aulas pelos dados?")
+            .setMessage("Usa a internet do seu pacote" + (if (estimado > 0) " (cerca de ${tamanho(estimado)})" else "") +
+                ". Só estas aulas; a opção \"Baixar só no Wi-Fi\" continua ligada.")
+            .setPositiveButton("Baixar agora") { _, _ ->
+                val n = SoWifi.liberarAgora(this, lista)
+                assinatura = ""
+                Ui.aviso(this, if (n == 1) "Baixando pelos dados" else "$n aulas baixando pelos dados")
+            }
+            .setNegativeButton("Esperar o Wi-Fi", null)
             .show()
     }
 

@@ -58,21 +58,30 @@ class BaixarService : Service() {
 
         @Volatile private var vigiaInstalada = false
 
-        fun iniciar(ctx: Context, pedido: JSONObject, idExistente: String? = null): String {
+        fun iniciar(ctx: Context, pedido: JSONObject, idExistente: String? = null, deFundo: Boolean = false): String {
             val id = idExistente ?: UUID.randomUUID().toString()
-            ativos += id
+            // "Baixar só no Wi-Fi": nos dados móveis a aula fica na fila, esperando o Wi-Fi
+            val esperar = SoWifi.deveEsperar(ctx, pedido)
+            if (!esperar) ativos += id
             Downloads.salvar(ctx, Downloads.Item(
                 id = id,
                 titulo = pedido.optString("titulo", "videoaula"),
+                status = if (esperar) Downloads.AGUARDANDO_WIFI else Downloads.BAIXANDO,
                 pedido = pedido.toString(),
                 criado = Downloads.obter(ctx, id)?.criado ?: System.currentTimeMillis()
             ))
+            if (esperar) { SoWifi.agendar(ctx); return id }
             val i = Intent(ctx, BaixarService::class.java).putExtra("id", id)
             try {
                 ContextCompat.startForegroundService(ctx, i)
             } catch (e: Exception) {
-                // o Android não deixou começar agora (app fora da tela): não fica "na fila" para sempre
                 ativos -= id
+                if (deFundo) {
+                    // com o app fechado o Android pode não deixar começar: continua esperando (um toque no aviso começa)
+                    Downloads.alterar(ctx, id) { it.status = Downloads.AGUARDANDO_WIFI }
+                    return id
+                }
+                // o Android não deixou começar agora (app fora da tela): não fica "na fila" para sempre
                 Downloads.alterar(ctx, id) {
                     it.status = Downloads.FALHOU
                     it.erro = "O Android não deixou começar o download com o app fechado. Toque em \"Tentar de novo\"."
@@ -100,7 +109,7 @@ class BaixarService : Service() {
         }
 
         /** Tenta de novo (na ordem em que foram pedidos); os diretos continuam de onde pararam. */
-        fun tentarDeNovo(ctx: Context, itens: List<Downloads.Item>): Int {
+        fun tentarDeNovo(ctx: Context, itens: List<Downloads.Item>, deFundo: Boolean = false): Int {
             var n = 0
             // capítulos: do primeiro ao último vídeo (como na tela); avulsos: na ordem em que foram pedidos
             val (dePlaylist, avulsos) = itens.partition { d ->
@@ -108,7 +117,7 @@ class BaixarService : Service() {
             }
             (dePlaylist.sortedByDescending { it.criado } + avulsos.sortedBy { it.criado }).forEach { d ->
                 val p = d.pedido?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return@forEach
-                runCatching { iniciar(ctx, p, d.id); n++ }
+                runCatching { iniciar(ctx, p, d.id, deFundo); n++ }
                     .onFailure { Registro.erro(ctx, "Download", "não consegui recomeçar \"${d.titulo.take(60)}\"", it) }
             }
             return n
@@ -143,7 +152,10 @@ class BaixarService : Service() {
                 .replace(Regex("\\s+"), " ").trim().take(90).ifEmpty { "videoaula" }
     }
 
-    private class Cancelado : IOException("cancelado")
+    private open class Cancelado(m: String = "cancelado") : IOException(m)
+
+    /** Saiu do Wi-Fi com "Baixar só no Wi-Fi" ligado: para e espera (o que já baixou fica guardado). */
+    private class EsperaWifi : Cancelado("esperando o Wi-Fi")
 
     private class Tarefa(val id: String, val titulo: String, val p: JSONObject, val log: StringBuilder) {
         val ua: String = p.optString("ua")
@@ -165,7 +177,8 @@ class BaixarService : Service() {
         if (!vigiaInstalada) instalarVigia()
         // Limpa restos de downloads, menos o pedaço já baixado dos que falharam ou foram
         // interrompidos (até 3 dias): "Tentar de novo" continua de onde parou.
-        val guardar = Downloads.lista(this).filter { it.status == Downloads.FALHOU || it.status == Downloads.BAIXANDO }.map { it.id }.toSet()
+        val guardar = Downloads.lista(this).filter { it.status == Downloads.FALHOU || it.status == Downloads.BAIXANDO ||
+            it.status == Downloads.AGUARDANDO_WIFI }.map { it.id }.toSet()
         cacheDir.listFiles()?.filter { it.name.startsWith("dl_") }?.forEach { d ->
             val id = d.name.removePrefix("dl_")
             val velho = System.currentTimeMillis() - d.lastModified() > 3 * 24 * 3600_000L
@@ -176,6 +189,49 @@ class BaixarService : Service() {
                 NotificationChannel(CANAL, "Downloads", NotificationManager.IMPORTANCE_LOW)
             )
         }
+        // "Baixar só no Wi-Fi": percebe na hora quando a rede vira dados móveis
+        emDados = !SoWifi.naWifi(this)
+        runCatching {
+            getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(vigiaRede)
+        }
+    }
+
+    @Volatile private var emDados = false
+    private val vigiaRede = object : android.net.ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(n: android.net.Network, caps: android.net.NetworkCapabilities) {
+            emDados = !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        }
+        override fun onLost(n: android.net.Network) { emDados = !SoWifi.naWifi(this@BaixarService) }
+    }
+
+    /** Cancelou? Saiu do Wi-Fi (com a opção ligada)? Chamado ao longo do download. */
+    private fun checar(t: Tarefa) {
+        if (t.id in cancelados) throw Cancelado()
+        if (emDados && SoWifi.ligado(this) && !SoWifi.liberado(t.p) && SoWifi.usaInternet(t.p)) esperarWifi(t)
+    }
+
+    /**
+     * Saiu do Wi-Fi no meio: espera alguns minutos (Wi-Fi que piscou, troca de cômodo);
+     * se não voltar, para e deixa a aula "Aguardando Wi-Fi" — o agendamento continua sozinho.
+     */
+    private fun esperarWifi(t: Tarefa) {
+        if (SoWifi.naWifi(this)) { emDados = false; return }
+        t.anota("Saiu do Wi-Fi: esperando o Wi-Fi voltar (Baixar só no Wi-Fi)")
+        nm.notify(ID_PROGRESSO, NotificationCompat.Builder(this, CANAL)
+            .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(t.titulo)
+            .setContentText("Nos dados móveis — continua quando o Wi-Fi voltar")
+            .setProgress(0, 0, true).setOngoing(true).setOnlyAlertOnce(true)
+            .setContentIntent(abrirTela(null)).build())
+        val limite = System.currentTimeMillis() + 5 * 60_000L
+        while (System.currentTimeMillis() < limite) {
+            if (t.id in cancelados) throw Cancelado()
+            // desligou a opção ou liberou pelos dados enquanto esperava
+            if (!SoWifi.ligado(this)) return
+            if (SoWifi.liberado(Downloads.obter(this, t.id)?.pedido?.let { runCatching { JSONObject(it) }.getOrNull() })) { t.p.put("dados", true); return }
+            if (SoWifi.naWifi(this)) { emDados = false; t.anota("Wi-Fi voltou"); return }
+            Thread.sleep(2000)
+        }
+        throw EsperaWifi()
     }
 
     private fun instalarVigia() {
@@ -251,6 +307,8 @@ class BaixarService : Service() {
     private fun executar(t: Tarefa) {
         try {
             t.anota("Meu Player ${versaoApp(this)} · Android ${Build.VERSION.RELEASE} · ${Build.MODEL}")
+            // estava na fila e a rede virou dados móveis: nem começa (espera o Wi-Fi)
+            if (SoWifi.deveEsperar(this, t.p)) throw EsperaWifi()
             val (uri, tamanho) = baixar(t)
             Downloads.alterar(this, t.id) {
                 it.status = Downloads.CONCLUIDO; it.progresso = 100
@@ -267,6 +325,13 @@ class BaixarService : Service() {
             Registro.info(this, "Download", "concluído: ${t.titulo.take(70)}")
             // um problema nos envios não pode marcar como falho um download que deu certo
             runCatching { depoisDeBaixar(t.id) }.onFailure { e -> Registro.erro(this, "Envio", "depois do download de \"${t.titulo.take(60)}\"", e) }
+        } catch (e: EsperaWifi) {
+            Downloads.alterar(this, t.id) {
+                it.status = Downloads.AGUARDANDO_WIFI; it.erro = null
+                it.detalhes = t.log.toString()
+            }
+            Registro.info(this, "Download", "esperando o Wi-Fi: ${t.titulo.take(70)}")
+            SoWifi.agendar(this)
         } catch (e: Cancelado) {
             Downloads.remover(this, t.id)
         } catch (e: Throwable) {
@@ -299,6 +364,7 @@ class BaixarService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(vigiaRede) }
         executor.shutdownNow()
         segurarAcordado(false)
         super.onDestroy()
@@ -628,6 +694,7 @@ class BaixarService : Service() {
                 variante.isNotEmpty() -> hls(t, h, variante, t.p.optString("audio").ifEmpty { null }, tmp)
                 modoDireto -> try {
                     direto(t, h, src, tmp) { linkNovo(t, origem) }
+                } catch (e: EsperaWifi) { guardarPedaco = true; throw e
                 } catch (e: Cancelado) { throw e } catch (e: Throwable) { guardarPedaco = true; throw e }
                 h.lista("m3u8").isNotEmpty() || semQuery.endsWith(".m3u8") -> {
                     val vs = h.analisar()   // da melhor para a pior
@@ -679,7 +746,7 @@ class BaixarService : Service() {
                 FileOutputStream(dest).use { out ->
                     val buf = ByteArray(256 * 1024)
                     while (true) {
-                        if (t.id in cancelados) throw Cancelado()
+                        checar(t)
                         val n = inp.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
@@ -725,6 +792,8 @@ class BaixarService : Service() {
 
     /** Sem internet: espera ela voltar (até 30 min), com aviso na notificação, e segue de onde parou. */
     private fun esperarRede(t: Tarefa) {
+        // caiu porque saiu do Wi-Fi: com "Baixar só no Wi-Fi", não continua pelos dados
+        if (SoWifi.ligado(this) && !SoWifi.liberado(t.p) && SoWifi.usaInternet(t.p) && SoWifi.nosDados(this)) { emDados = true; esperarWifi(t) }
         if (temInternet()) return
         t.anota("Sem internet: aguardando a conexão voltar")
         nm.notify(ID_PROGRESSO, NotificationCompat.Builder(this, CANAL)
@@ -746,7 +815,7 @@ class BaixarService : Service() {
         var erro: IOException? = null
         val esperas = longArrayOf(1, 2, 4, 8, 15, 30)
         repeat(esperas.size + 1) { n ->
-            if (t.id in cancelados) throw Cancelado()
+            checar(t)
             try {
                 return h.get(url, anotar = false)
             } catch (e: Aviso) {
@@ -822,7 +891,7 @@ class BaixarService : Service() {
         var ultima = 0L
         var avisouEspaco = false
         while (true) {
-            if (t.id in cancelados) throw Cancelado()
+            checar(t)
             val ja = if (dest.exists()) dest.length() else 0L
             val totalAnotado = runCatching { anotado.readText().trim().toLong() }.getOrDefault(-1L)
             if (ja > 0 && ja == totalAnotado) { t.anota("Arquivo já estava completo (${ja / 1048576} MB)"); return }
@@ -867,7 +936,7 @@ class BaixarService : Service() {
                     FileOutputStream(dest, parcial).use { out ->
                         val buf = ByteArray(256 * 1024)
                         while (true) {
-                            if (t.id in cancelados) throw Cancelado()
+                            checar(t)
                             val n = inp.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n)
@@ -998,7 +1067,7 @@ class BaixarService : Service() {
                     observacoes += "⚠️ \"$curto\" é ${f.res} no site — ampliado para ${fp.res}"
                     t.anota("Parte ${i + 1} convertida de ${f.res} para ${fp.res} (taxa ${taxa / 1000} kbps)")
                 } catch (e: Exception) {
-                    if (t.id in cancelados) throw Cancelado()
+                    checar(t)
                     t.anota("Conversão da parte ${i + 1} falhou: ${e.message}")
                     colar(i, " (a ampliação falhou)")
                 }
@@ -1137,7 +1206,7 @@ class BaixarService : Service() {
         FileOutputStream(destino).use { out ->
             mapa?.let { out.write(h.get(it)) }
             segs.forEachIndexed { i, s ->
-                if (t.id in cancelados) throw Cancelado()
+                checar(t)
                 var b = getComRetentativa(h, s.url, t)
                 val k = s.chave
                 if (k != null) b = decifrar(b, k, s.iv ?: ivDaSequencia(s.seq))
@@ -1167,7 +1236,7 @@ class BaixarService : Service() {
         var ultima = 0L
         FileOutputStream(destino).use { out ->
             ps.forEachIndexed { i, (u, ini, compr) ->
-                if (t.id in cancelados) throw Cancelado()
+                checar(t)
                 out.write(pedacoFocus(t, u, ini, compr))
                 val agora = System.currentTimeMillis()
                 if (agora - ultima > 1000 || i == ps.size - 1) {

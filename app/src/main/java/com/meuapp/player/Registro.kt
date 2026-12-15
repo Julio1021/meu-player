@@ -120,7 +120,8 @@ object Registro {
             val l = Downloads.lista(ctx)
             fun n(f: (Downloads.Item) -> Boolean) = l.count(f)
             sb.append("${l.size} no total · ${n { it.status == Downloads.CONCLUIDO }} concluídos · ${n { it.status == Downloads.BAIXANDO }} baixando · " +
-                "${n { it.status == Downloads.FALHOU || it.interrompido() }} com falha/interrompidos\n")
+                "${n { it.status == Downloads.FALHOU || it.interrompido() }} com falha/interrompidos · ${n { it.status == Downloads.AGUARDANDO_WIFI }} esperando Wi-Fi" +
+                " (só Wi-Fi: ${if (SoWifi.ligado(ctx)) "ligado" else "desligado"}, rede agora: ${if (SoWifi.naWifi(ctx)) "Wi-Fi" else "dados/sem rede"})\n")
             sb.append("pCloud: ${n { it.nuvem == "ok" }} ok · ${n { it.nuvem == "falhou" || it.nuvemParada() }} com falha · " +
                 "VK: ${n { it.vk == "ok" }} ok · ${n { it.vk == "aguardando" }} aguardando · ${n { it.vk == "falhou" || it.vkParado() }} com falha\n")
             l.filter { it.status == Downloads.FALHOU || it.interrompido() || it.nuvem == "falhou" || it.vk == "falhou" || it.nuvemParada() || it.vkParado() }

@@ -315,6 +315,9 @@ class AjustesActivity : AppCompatActivity() {
             else escolherParaBaixar()
         }
         divisor(baixar)
+        linha(baixar, null, "Baixar só no Wi-Fi", "Nos dados móveis, as aulas esperam o Wi-Fi e baixam sozinhas quando conectar (também com o app fechado)",
+            interruptor(SoWifi.ligado(this), true) { SoWifi.definir(this, it) })
+        divisor(baixar)
         linha(baixar, null, "Nome do arquivo: só número e título", "Ex.: \"01 - Princípios e Fontes\"  ·  vale para os próximos downloads",
             interruptor(BaixarCapitulo.nomeCurto(this), true) { BaixarCapitulo.definirNomeCurto(this, it) })
         divisor(baixar)

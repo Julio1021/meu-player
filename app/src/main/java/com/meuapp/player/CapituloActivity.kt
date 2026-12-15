@@ -510,7 +510,9 @@ class CapituloActivity : AppCompatActivity() {
             imageTintList = ColorStateList.valueOf(cor(if (tudo) R.color.mp_ok else if (falhas > 0 && fila == 0) R.color.mp_alerta else R.color.mp_destaque))
         }, LinearLayout.LayoutParams(dp(24), dp(24)))
         val textos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
+        val esperandoWifi = est.count { it.item?.status == Downloads.AGUARDANDO_WIFI }
         val (titulo, detalhe) = when {
+            fila > 0 && esperandoWifi == fila -> "Esperando o Wi-Fi" to "$baixados de $total no celular  ·  $fila baixam quando conectar no Wi-Fi"
             fila > 0 -> "Baixando o capítulo" to "$baixados de $total no celular  ·  $fila na fila" + (if (falhas > 0) "  ·  $falhas falharam" else "")
             tudo -> "Capítulo baixado" to "Os $total vídeos tocam do celular, sem internet"
             falhas > 0 -> "Baixar de novo $falhas que falharam" to "$baixados de $total já estão no celular"
@@ -641,17 +643,22 @@ class CapituloActivity : AppCompatActivity() {
             "Envio ao OK.ru ligado: cada vídeo vai, sem publicar, para um álbum seu" + (if (OkEnvio.soWifi(this)) " (no Wi-Fi)." else "."),
             12.5f, R.color.mp_texto2).apply { setPadding(0, dp(6), 0, 0) })
 
+        val dados = BaixarCapitulo.avisoDados(this)
+        dados?.let { v.addView(Ui.texto(this, it, 12.5f, R.color.mp_alerta).apply { setPadding(0, dp(8), 0, 0) }) }
+        fun baixar(pelosDados: Boolean) {
+            val nivel = when (grupo.checkedRadioButtonId) { rEco.id -> Qualidade.ECO; rMin.id -> Qualidade.MIN; else -> Qualidade.MAX }
+            // com o VK forçando a melhor, não troca a escolha salva de quem desligar o envio depois
+            if (!vkExige) Qualidade.definirParaBaixar(this, nivel)
+            val n = BaixarCapitulo.enfileirar(this, slug, c, s, nivel, pelosDados = pelosDados)
+            Ui.aviso(this, "$n ${if (n == 1) "vídeo entrou" else "vídeos entraram"} na fila" +
+                if (dados != null && !pelosDados) " — baixa no Wi-Fi" else " de downloads")
+            montar()
+        }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Baixar o capítulo")
             .setView(v)
-            .setPositiveButton("Baixar ${faltam.size}") { _, _ ->
-                val nivel = when (grupo.checkedRadioButtonId) { rEco.id -> Qualidade.ECO; rMin.id -> Qualidade.MIN; else -> Qualidade.MAX }
-                // com o VK forçando a melhor, não troca a escolha salva de quem desligar o envio depois
-                if (!vkExige) Qualidade.definirParaBaixar(this, nivel)
-                val n = BaixarCapitulo.enfileirar(this, slug, c, s, nivel)
-                Ui.aviso(this, "$n ${if (n == 1) "vídeo entrou" else "vídeos entraram"} na fila de downloads")
-                montar()
-            }
+            .setPositiveButton(if (dados != null) "No Wi-Fi" else "Baixar ${faltam.size}") { _, _ -> baixar(false) }
+            .apply { if (dados != null) setNeutralButton("Agora pelos dados") { _, _ -> baixar(true) } }
             .setNegativeButton("Cancelar", null)
             .show()
     }
@@ -727,7 +734,7 @@ class CapituloActivity : AppCompatActivity() {
         when (d?.situacao) {
             BaixarCapitulo.Situacao.BAIXADO -> partes += "baixado"
             BaixarCapitulo.Situacao.BAIXANDO -> partes += "baixando ${d.progresso}%"
-            BaixarCapitulo.Situacao.NA_FILA -> partes += "na fila"
+            BaixarCapitulo.Situacao.NA_FILA -> partes += if (d?.item?.status == Downloads.AGUARDANDO_WIFI) "aguardando Wi-Fi" else "na fila"
             BaixarCapitulo.Situacao.FALHOU -> partes += "download falhou"
             else -> {}
         }

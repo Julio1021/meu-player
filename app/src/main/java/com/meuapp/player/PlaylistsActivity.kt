@@ -960,14 +960,19 @@ class PlaylistsActivity : AppCompatActivity() {
         }
         v.addView(Ui.texto(this, "Sempre na qualidade máxima. Baixa um por vez, também com o app fechado." + (vkNota?.let { "\n$it" } ?: ""),
             12.5f, R.color.mp_texto2).apply { setPadding(0, dp(10), 0, 0) })
+        val dados = BaixarCapitulo.avisoDados(this)
+        dados?.let { v.addView(Ui.texto(this, it, 12.5f, R.color.mp_alerta).apply { setPadding(0, dp(8), 0, 0) }) }
+        fun baixar(pelosDados: Boolean) {
+            val n = BaixarCapitulo.enfileirarPedidos(this, ind.slug, faltam, Qualidade.MAX, pelosDados)
+            Registro.info(this, "Download", "matéria \"${nome.take(60)}\": $n vídeos na fila (${lidos.size} capítulos)" + if (pelosDados) " · pelos dados" else "")
+            Ui.aviso(this, "$n ${if (n == 1) "vídeo entrou" else "vídeos entraram"} na fila" +
+                if (dados != null && !pelosDados) " — baixa no Wi-Fi" else " de downloads")
+        }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Baixar \"${nome.take(60)}\"")
             .setView(androidx.core.widget.NestedScrollView(this).apply { addView(v) })
-            .setPositiveButton("Baixar ${faltam.size}") { _, _ ->
-                val n = BaixarCapitulo.enfileirarPedidos(this, ind.slug, faltam, Qualidade.MAX)
-                Registro.info(this, "Download", "matéria \"${nome.take(60)}\": $n vídeos na fila (${lidos.size} capítulos)")
-                Ui.aviso(this, "$n ${if (n == 1) "vídeo entrou" else "vídeos entraram"} na fila de downloads")
-            }
+            .setPositiveButton(if (dados != null) "No Wi-Fi" else "Baixar ${faltam.size}") { _, _ -> baixar(false) }
+            .apply { if (dados != null) setNeutralButton("Agora pelos dados") { _, _ -> baixar(true) } }
             .setNegativeButton("Cancelar", null)
             .show()
     }

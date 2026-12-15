@@ -10,6 +10,9 @@ import java.util.WeakHashMap
 
 /** Aplica o tema escolhido em Ajustes (sistema, Lavanda, escuro ou Vidro) em todas as telas. */
 class App : Application() {
+    @Volatile private var emPrimeiroPlano = false
+    private val TOKEN_WIFI = Any()
+
     override fun onCreate() {
         super.onCreate()
         estrearCoruja(this)
@@ -26,6 +29,17 @@ class App : Application() {
             padrao?.uncaughtException(t, e)
         }
         IconeApp.curar(this)
+        // com o app aberto: o Wi-Fi voltou, a fila que esperava começa na hora (sem esperar o agendamento)
+        runCatching {
+            val principal = android.os.Handler(mainLooper)
+            getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(n: android.net.Network, caps: android.net.NetworkCapabilities) {
+                    if (!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED) || !emPrimeiroPlano) return
+                    principal.removeCallbacksAndMessages(TOKEN_WIFI)
+                    principal.postAtTime({ runCatching { SoWifi.retomar(this@App, deFundo = false) } }, TOKEN_WIFI, android.os.SystemClock.uptimeMillis() + 2500)
+                }
+            })
+        }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private val temaDe = WeakHashMap<Activity, Int>()
             private var visiveis = 0
@@ -48,14 +62,17 @@ class App : Application() {
                 YtMotor.retomou(a)
                 // downloads que o Android interrompeu (app fechado no meio): continuam
                 runCatching { BaixarService.retomarInterrompidos(a.applicationContext) }
+                // aulas esperando o Wi-Fi: abriu o app já no Wi-Fi, começam
+                runCatching { SoWifi.retomar(a.applicationContext, deFundo = false) }
                 // o tema mudou enquanto esta tela estava aberta por trás: refaz com o tema novo
                 if (temaDe[a] != null && temaDe[a] != temaAtual) a.recreate()
             }
             override fun onActivityDestroyed(a: Activity) { temaDe.remove(a); YtMotor.hospedeSaindo(a) }
-            override fun onActivityStarted(a: Activity) { visiveis++ }
+            override fun onActivityStarted(a: Activity) { visiveis++; emPrimeiroPlano = true }
             override fun onActivityPaused(a: Activity) {}
             override fun onActivityStopped(a: Activity) {
                 visiveis = (visiveis - 1).coerceAtLeast(0)
+                emPrimeiroPlano = visiveis > 0
                 // a tela que mostrava o vídeo do YouTube parou (bloqueio, Início): ele continua
                 YtMotor.aoPararTela(a)
                 // troca de ícone só com o app fora da tela (girar a tela não conta)

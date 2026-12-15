@@ -42,6 +42,7 @@ object BaixarCapitulo {
                 d.status == Downloads.CONCLUIDO && d.uri != null -> Estado(Situacao.BAIXADO, 100, d)
                 d.status == Downloads.CONCLUIDO -> Estado(Situacao.NAO_BAIXADO, 0, d)   // foi só para a nuvem / apagado
                 d.status == Downloads.FALHOU || d.interrompido() -> Estado(Situacao.FALHOU, 0, d)
+                d.status == Downloads.AGUARDANDO_WIFI -> Estado(Situacao.NA_FILA, d.progresso, d)
                 d.progresso > 0 -> Estado(Situacao.BAIXANDO, d.progresso, d)
                 else -> Estado(Situacao.NA_FILA, 0, d)
             }
@@ -128,14 +129,15 @@ object BaixarCapitulo {
      * Coloca na fila os vídeos que ainda não estão no celular nem na fila
      * (e de novo os que falharam). Devolve quantos entraram.
      */
-    fun enfileirar(ctx: Context, slug: String, cap: CapituloCurso, secoes: List<Secao>, nivelPedido: String, apenas: Set<String>? = null): Int {
+    fun enfileirar(ctx: Context, slug: String, cap: CapituloCurso, secoes: List<Secao>, nivelPedido: String, apenas: Set<String>? = null,
+                   pelosDados: Boolean = false): Int {
         val todas = entradas(secoes)
         val variasSecoes = secoes.size > 1
         val curto = nomeCurto(ctx)
         val pedidos = todas.filter { apenas == null || it.video.id in apenas }.map { e ->
             Pedido(cap, e.video, e.ordem, todas.size, tituloArquivo(cap.nome, e.ordem, todas.size, e.secao.titulo, e.video.nome, variasSecoes, curto))
         }
-        return enfileirarPedidos(ctx, slug, pedidos, nivelPedido)
+        return enfileirarPedidos(ctx, slug, pedidos, nivelPedido, pelosDados)
     }
 
     /**
@@ -161,7 +163,8 @@ object BaixarCapitulo {
         }
     }
 
-    fun enfileirarPedidos(ctx: Context, slug: String, pedidos: List<Pedido>, nivelPedido: String): Int {
+    /** [pelosDados]: baixar agora mesmo nos dados móveis ("Baixar só no Wi-Fi" ligado). */
+    fun enfileirarPedidos(ctx: Context, slug: String, pedidos: List<Pedido>, nivelPedido: String, pelosDados: Boolean = false): Int {
         // envio ao VK ligado: sempre a melhor qualidade (vale para todos os caminhos de download)
         val nivel = if (VkEnvio.exigeMelhor(ctx, slug) || OkEnvio.exigeMelhor(ctx, slug)) Qualidade.MAX else nivelPedido
         val est = estados(ctx, pedidos.map { it.video })
@@ -180,6 +183,8 @@ object BaixarCapitulo {
         var n = 0
         pedidos.forEach { e ->
             val s = est[e.video.id]
+            // já esperando o Wi-Fi e agora pediu pelos dados: libera esse mesmo
+            if (pelosDados && s?.item?.status == Downloads.AGUARDANDO_WIFI) { n += SoWifi.liberarAgora(ctx, listOfNotNull(s.item)); return@forEach }
             if (s?.situacao == Situacao.BAIXADO || s?.situacao == Situacao.NA_FILA || s?.situacao == Situacao.BAIXANDO) return@forEach
             val src = link(e.video, nivel)
             val host = runCatching { java.net.URL(src).host }.getOrNull()
@@ -196,6 +201,7 @@ object BaixarCapitulo {
                 .put("qualidade", when (nivel) { Qualidade.ECO -> "economica"; Qualidade.MIN -> "minima"; else -> "maxima" })
                 .put("nivel", nivel)
             CursoApi.cabecalhosPara(ctx, src)["User-Agent"]?.let { pedido.put("ua", it) }
+            if (pelosDados) pedido.put("dados", true)
             // tenta de novo no mesmo item quando tinha falhado
             val id = BaixarService.iniciar(ctx, pedido, s?.item?.takeIf { s.situacao == Situacao.FALHOU }?.id)
             // ordem certa na tela de Downloads (do primeiro ao último)
@@ -204,6 +210,11 @@ object BaixarCapitulo {
         }
         return n
     }
+
+    /** Texto para as telas de baixar quando estiver nos dados móveis com "Baixar só no Wi-Fi" ligado. */
+    fun avisoDados(ctx: Context): String? = if (SoWifi.perguntar(ctx))
+        "Você está nos dados móveis: os vídeos entram na fila e baixam quando conectar no Wi-Fi " +
+            "(também com o app fechado). Para baixar já, toque em \"Agora pelos dados\"." else null
 
     /** Cancela os downloads deste capítulo que ainda não terminaram. */
     fun cancelar(ctx: Context, videos: List<VideoAula>): Int {

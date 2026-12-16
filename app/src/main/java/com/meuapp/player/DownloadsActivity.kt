@@ -199,6 +199,10 @@ class DownloadsActivity : AppCompatActivity() {
     private lateinit var cartaoPcloud: LinearLayout
     private lateinit var cartaoVk: LinearLayout
     private lateinit var cartaoOk: LinearLayout
+    private lateinit var chaveEnvio: com.google.android.material.materialswitch.MaterialSwitch
+    private lateinit var resumoEnvio: TextView
+    private lateinit var rolagemFiltros: HorizontalScrollView
+    private var pintandoChave = false
     private lateinit var vazio: View
     private lateinit var barra: BarraNavegacao
     private val chips = HashMap<String, Chip>()
@@ -313,20 +317,35 @@ class DownloadsActivity : AppCompatActivity() {
         avisoWifi.addView(botaoWifi, LinearLayout.LayoutParams(-2, -2))
         conteudo.addView(avisoWifi, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(2), dp(16), dp(6)) })
 
-        // ---- para onde vão as aulas: pCloud e VK, lado a lado
-        val destinos = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(16), dp(6), dp(16), dp(10))
+        // ---- para onde vão as aulas: um cartão só — chave geral do envio automático + os três destinos
+        val nuvem = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cartao(this@DownloadsActivity, 18f)
+            setPadding(dp(16), dp(12), dp(10), dp(8))
         }
+        val topo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val textos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        textos.addView(Ui.texto(this, "Envio automático", 15.5f, R.color.mp_texto, true))
+        resumoEnvio = Ui.texto(this, "", 12.5f, R.color.mp_texto2).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
+        textos.addView(resumoEnvio)
+        topo.addView(textos, LinearLayout.LayoutParams(0, -2, 1f))
+        chaveEnvio = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+            contentDescription = "Envio automático para todos os destinos"
+            setOnCheckedChangeListener { _, marcado -> if (!pintandoChave) EnvioAuto.alternar(this@DownloadsActivity, marcado) { atualizarDestinos() } }
+        }
+        topo.addView(chaveEnvio, LinearLayout.LayoutParams(-2, -2))
+        nuvem.addView(topo)
+        nuvem.addView(View(this).apply { setBackgroundColor(cor(R.color.mp_linha)) },
+            LinearLayout.LayoutParams(-1, dp(1)).apply { setMargins(0, dp(10), dp(6), dp(6)) })
+        val destinos = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         cartaoPcloud = cartaoDestino(R.drawable.ms_nuvem, true, "pCloud") {
             PainelNuvem.pcloud(this, { loginPcloud.launch(Intent(this, PcloudLoginActivity::class.java)) }) { atualizarDestinos() }
         }
         cartaoVk = cartaoDestino(R.drawable.logo_vk, false, "VK") { PainelNuvem.vk(this) { atualizarDestinos() } }
         cartaoOk = cartaoDestino(R.drawable.logo_ok, false, "OK.ru") { PainelNuvem.ok(this) { atualizarDestinos() } }
-        destinos.addView(cartaoPcloud, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
-        destinos.addView(cartaoVk, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
-        destinos.addView(cartaoOk, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
-        conteudo.addView(destinos)
+        listOf(cartaoPcloud, cartaoVk, cartaoOk).forEach { destinos.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
+        nuvem.addView(destinos)
+        conteudo.addView(nuvem, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(6), dp(16), dp(12)) })
 
         // ---- filtros
         val grupo = ChipGroup(this).apply {
@@ -357,10 +376,11 @@ class DownloadsActivity : AppCompatActivity() {
             chips[k] = c
             grupo.addView(c)
         }
-        conteudo.addView(HorizontalScrollView(this).apply {
+        rolagemFiltros = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(grupo)
-        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+        }
+        conteudo.addView(rolagemFiltros, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
 
         // ---- lista
         lista = RecyclerView(this).apply {
@@ -418,51 +438,63 @@ class DownloadsActivity : AppCompatActivity() {
         handler.post(atualizar)
     }
 
-    /** Cartão compacto de um destino (pCloud/VK): ícone, nome e o estado do envio. */
+    /** Destino (pCloud/VK/OK.ru): logo com a bolinha de estado, nome e o modo de envio, um embaixo do outro. */
     private fun cartaoDestino(icone: Int, tingir: Boolean, nome: String, aoTocar: () -> Unit) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        background = Ui.cartao(this@DownloadsActivity, 16f)
-        setPadding(dp(12), dp(10), dp(10), dp(10))
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(dp(4), dp(8), dp(4), dp(8))
         isClickable = true
-        foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+        background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
         setOnClickListener { aoTocar() }
-        addView(ImageView(this@DownloadsActivity).apply {
-            setImageResource(icone)
-            tag = tingir
-        }, LinearLayout.LayoutParams(dp(26), dp(26)))
-        val t = LinearLayout(this@DownloadsActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0) }
-        t.addView(Ui.texto(this@DownloadsActivity, nome, 14.5f, R.color.mp_texto, true))
-        t.addView(Ui.texto(this@DownloadsActivity, "", 11.5f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-        addView(t, LinearLayout.LayoutParams(0, -2, 1f))
-        addView(View(this@DownloadsActivity), LinearLayout.LayoutParams(dp(9), dp(9)))   // bolinha de estado
+        val logo = FrameLayout(this@DownloadsActivity)
+        logo.addView(ImageView(this@DownloadsActivity).apply { setImageResource(icone); tag = tingir },
+            FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
+        // bolinha de estado no canto do logo (verde = automático)
+        logo.addView(View(this@DownloadsActivity), FrameLayout.LayoutParams(dp(11), dp(11), Gravity.END or Gravity.TOP))
+        addView(logo, LinearLayout.LayoutParams(dp(38), dp(36)))
+        addView(Ui.texto(this@DownloadsActivity, nome, 14f, R.color.mp_texto, true).apply {
+            maxLines = 1; gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0)
+        }, LinearLayout.LayoutParams(-1, -2))
+        addView(Ui.texto(this@DownloadsActivity, "", 11.5f, R.color.mp_texto2).apply {
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun atualizarDestinos() {
-        fun pintar(c: LinearLayout, conectado: Boolean, automatico: Boolean, sub: String) {
-            val ic = c.getChildAt(0) as ImageView
+        fun pintar(c: LinearLayout, conectado: Boolean, automatico: Boolean) {
+            val logo = c.getChildAt(0) as FrameLayout
+            val ic = logo.getChildAt(0) as ImageView
             if (ic.tag == true) ic.imageTintList = android.content.res.ColorStateList.valueOf(cor(if (conectado) R.color.mp_ok else R.color.mp_texto2))
-            ic.alpha = if (conectado) 1f else 0.55f
-            ((c.getChildAt(1) as LinearLayout).getChildAt(1) as TextView).text = sub
-            c.getChildAt(2).background = Ui.fundo(cor(when {
-                automatico -> R.color.mp_ok
-                conectado -> R.color.mp_texto2
-                else -> R.color.mp_linha
-            }), dp(5).toFloat())
-            c.contentDescription = "${(c.getChildAt(1) as LinearLayout).getChildAt(0).let { (it as TextView).text }}: $sub"
+            ic.alpha = if (conectado) 1f else 0.45f
+            val bolinha = logo.getChildAt(1)
+            bolinha.visibility = if (conectado) View.VISIBLE else View.GONE
+            bolinha.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(cor(if (automatico) R.color.mp_ok else R.color.mp_texto2))
+                setStroke(dp(2), cor(R.color.mp_superficie))
+            }
+            val sub = when { !conectado -> "Conectar"; automatico -> "Automático"; else -> "Manual" }
+            (c.getChildAt(2) as TextView).apply {
+                text = sub
+                setTextColor(cor(when { !conectado -> R.color.mp_destaque; automatico -> R.color.mp_ok; else -> R.color.mp_texto2 }))
+            }
+            c.contentDescription = "${(c.getChildAt(1) as TextView).text}: $sub"
         }
-        val pc = Pcloud.conectado(this)
-        pintar(cartaoPcloud, pc, pc && Pcloud.auto(this), when {
-            !pc -> "Toque para conectar"; Pcloud.auto(this) -> "Envio automático"; else -> "Envio manual"
-        })
-        val vk = VkEnvio.conectado(this)
-        pintar(cartaoVk, vk, vk && VkEnvio.auto(this), when {
-            !vk -> "Toque para conectar"; VkEnvio.auto(this) -> "Envio automático"; else -> "Envio manual"
-        })
-        val okc = OkEnvio.conectado(this)
-        pintar(cartaoOk, okc, okc && OkEnvio.auto(this), when {
-            !okc -> "Toque para conectar"; OkEnvio.auto(this) -> "Envio automático"; else -> "Envio manual"
-        })
+        val pc = Pcloud.conectado(this); val vk = VkEnvio.conectado(this); val okc = OkEnvio.conectado(this)
+        pintar(cartaoPcloud, pc, pc && Pcloud.auto(this))
+        pintar(cartaoVk, vk, vk && VkEnvio.auto(this))
+        pintar(cartaoOk, okc, okc && OkEnvio.auto(this))
+        // chave geral
+        val ligados = EnvioAuto.ligados(this)
+        pintandoChave = true
+        chaveEnvio.isChecked = ligados.isNotEmpty()
+        chaveEnvio.isEnabled = pc || vk || okc
+        pintandoChave = false
+        resumoEnvio.text = when {
+            !(pc || vk || okc) -> "Conecte um destino abaixo para enviar as aulas baixadas"
+            ligados.isEmpty() -> "Desligado — as aulas ficam só no celular (dá para enviar à mão)"
+            else -> "Cada aula baixada vai para " + ligados.joinToString(", ").replace(Regex(", ([^,]+)$"), " e $1")
+        }
     }
 
     override fun onPause() {
@@ -550,6 +582,8 @@ class DownloadsActivity : AppCompatActivity() {
             (if (wifiAgora) "" else "\nBaixam sozinhas quando conectar")
         botaoWifi.text = if (wifiAgora) "Baixar agora" else "Agora pelos dados"
         avisoWifi.visibility = if (esperando.isNotEmpty()) View.VISIBLE else View.GONE
+        // lista vazia: sem a fileira de filtros (só "Todos" ficava solto)
+        rolagemFiltros.visibility = if (todos.isEmpty()) View.GONE else View.VISIBLE
         // só aparecem os filtros que têm algo (Todos sempre)
         chips.forEach { (k, c) ->
             val n = if (k == "todos") todos.size else todos.count { passa(it, k) }

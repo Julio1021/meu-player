@@ -104,42 +104,119 @@ object OkWeb {
         resultado
     }
 
-    /** Rola a página do álbum até aparecerem [esperado] vídeos (ou parar de aparecer novos). */
-    fun cartoesRolando(ctx: Context, album: String, esperado: Int): List<Ok.Cartao> {
+    class Albuns(val cartoes: List<Ok.Cartao>, val diag: String)
+
+    /**
+     * Lê o álbum inteiro pela própria página: o site carrega os próximos vídeos pelo bloco
+     * "Loader" (VideoAlbumBlock, parâmetro st.lastelem) — o app faz o mesmo pedido, página
+     * por página, com o código TKN da página. Se isso não andar, rola a página como reserva.
+     */
+    fun cartoesRolando(ctx: Context, album: String, esperado: Int): Albuns {
         val js = """(function(){
-  window.__mpRes = null; var ant = -1, parado = 0, voltas = 0;
-  function cartoes(){
-    var r = [], vis = {};
+  window.__mpRes = null; var t0 = Date.now(), diag = [], vis = {}, todos = [];
+  function lim(t, n){ t = String(t == null ? '' : t); return t.length > n ? t.slice(0, n) + '…' : t; }
+  function add(id, t, d, al){ if (!id || vis[id]) return false; vis[id] = 1; todos.push({ id: id, t: t || '', d: d || '', al: !!al }); return true; }
+  function doDom(){
+    var n = 0;
     Array.prototype.slice.call(document.querySelectorAll('.vid-card_cnt_w')).forEach(function(c){
       var m = (c.id || '').match(/movie_\d+_(\d{6,})C/);
       var a = c.querySelector('a[href*="/video/"]');
       if (!m && a) m = (a.getAttribute('href') || '').match(/\/video\/(\d{6,})/);
-      if (!m || vis[m[1]]) return; vis[m[1]] = 1;
+      if (!m) return;
       var h = a ? (a.getAttribute('href') || '') : '';
       var img = c.querySelector('img[alt]'), d = c.querySelector('.vid-card_duration');
-      r.push({ id: m[1], t: img ? img.getAttribute('alt') : '', d: d ? d.textContent.trim() : '', al: h.indexOf('$album') >= 0 });
+      if (add(m[1], img ? img.getAttribute('alt') : '', d ? d.textContent.trim() : '', h.indexOf('$album') >= 0)) n++;
     });
-    return r;
+    return n;
   }
-  function passo(){
-    var r = cartoes();
-    if (r.length === ant) parado++; else { parado = 0; ant = r.length; }
-    if (r.length >= $esperado || parado >= 6 || voltas++ > 120) { window.__mpRes = JSON.stringify(r); return; }
-    window.scrollTo(0, document.body.scrollHeight);
-    var mais = document.querySelector('.js-show-more, .show-more, [data-l*="showMore"], .link-show-more');
-    if (mais && parado >= 2) try { mais.click(); } catch(e) {}
-    setTimeout(passo, 1200);
+  function doHtml(html){
+    var n = 0, partes = String(html).split('class="vid-card_cnt_w"');
+    for (var i = 1; i < partes.length; i++) {
+      var p = partes[i].slice(0, 8000);
+      var m = p.match(/movie_\d+_(\d{6,})C/) || p.match(/\/video\/(\d{6,})[?"]/);
+      if (!m) continue;
+      var alt = p.match(/alt="([^"]*)"/), d = p.match(/vid-card_duration">\s*([\d:]+)\s*</);
+      var t = alt ? alt[1].replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>') : '';
+      if (add(m[1], t, d ? d[1] : '', p.indexOf('$album') >= 0)) n++;
+    }
+    return n;
   }
-  passo();
+  // valor do "último elemento" (cursor da próxima página), onde quer que o site o ponha
+  function ultimo(raiz, html, nome){
+    var rx = /data-last-?elem(?:ent)?="([^"]+)"/i, m;
+    if (html) {
+      m = String(html).match(rx); if (m) return { v: m[1], de: 'resposta: atributo' };
+      m = String(html).match(new RegExp(nome.replace('.', '\\.') + '=([^&"\\s]+)')); if (m) return { v: decodeURIComponent(m[1]), de: 'resposta: ' + nome };
+    }
+    if (raiz) {
+      var els = [raiz].concat(Array.prototype.slice.call(raiz.querySelectorAll('*')));
+      for (var i = els.length - 1; i >= 0; i--) {
+        var at = els[i].attributes || [];
+        for (var k = 0; k < at.length; k++) if (/last-?elem/i.test(at[k].name) && at[k].value) return { v: at[k].value, de: 'página: ' + at[k].name };
+      }
+      var inp = raiz.querySelector('input[name="' + nome + '"]'); if (inp && inp.value) return { v: inp.value, de: 'página: campo' };
+    }
+    return null;
+  }
+  function rolar(){
+    var ant = -1, parado = 0, voltas = 0;
+    (function passo(){
+      doDom();
+      if (todos.length === ant) parado++; else { parado = 0; ant = todos.length; }
+      if (todos.length >= $esperado || parado >= 6 || voltas++ > 80) { diag.push('rolagem: ' + todos.length); fim(); return; }
+      window.scrollTo(0, document.body.scrollHeight);
+      setTimeout(passo, 1200);
+    })();
+  }
+  function fim(){ window.__mpRes = JSON.stringify({ c: todos, diag: diag.join(' | ') }); }
+  function ir(){
+    if (!window.__mpTkn && Date.now() - t0 < 9000) { setTimeout(ir, 400); return; }
+    doDom();
+    var ld = document.querySelector('[data-module="Loader"][data-block="VideoAlbumBlock"]') || document.querySelector('[data-module="Loader"][data-url*="$album"]');
+    if (!ld) { diag.push('sem Loader na página'); rolar(); return; }
+    var url = ld.getAttribute('data-url'), nome = ld.getAttribute('data-dynamic') || 'st.lastelem';
+    var pagina = parseInt(ld.getAttribute('data-page') || '1', 10) || 1;
+    var u = ultimo(ld.parentElement || ld, null, nome) || ultimo(document.body, null, nome);
+    diag.push('Loader: ' + lim(url, 120) + ' · ' + nome + ' · pág ' + pagina + ' · cursor ' + (u ? u.de : 'não achei (uso o último vídeo)') +
+      ' · TKN ' + (window.__mpTkn ? 'sim' : 'não') + ' · gwt ' + (window.__mpGwt ? 'sim' : 'não'));
+    var cursor = u ? u.v : (todos.length ? todos[todos.length - 1].id : '');
+    var voltas = 0, semNovos = 0;
+    (function proxima(){
+      if (todos.length >= $esperado || voltas++ >= 60 || !cursor) { fim(); return; }
+      pagina++;
+      var corpo = 'fetch=false&st.page=' + pagina + '&' + nome + '=' + encodeURIComponent(cursor) +
+        (window.__mpGwt ? '&gwt.requested=' + encodeURIComponent(window.__mpGwt) : '');
+      var h = { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'XMLHttpRequest' };
+      if (window.__mpTkn) h.TKN = window.__mpTkn;
+      var alvo = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'st.page=' + pagina + '&' + nome + '=' + encodeURIComponent(cursor);
+      fetch(alvo, { method: 'POST', credentials: 'include', headers: h, body: corpo }).then(function(r){
+        var hdr = null; try { hdr = r.headers.get(nome) || r.headers.get('lastelem'); } catch(e){}
+        return r.text().then(function(t){
+          var n = doHtml(t);
+          if (voltas <= 2) diag.push('pág ' + pagina + ': HTTP ' + r.status + ' · ' + t.length + ' car. · +' + n);
+          var nu = hdr ? { v: hdr, de: 'cabeçalho' } : ultimo(null, t, nome);
+          var novoCursor = nu ? nu.v : (n > 0 ? todos[todos.length - 1].id : '');
+          if (n === 0) semNovos++; else semNovos = 0;
+          if (semNovos >= 2 || !novoCursor || novoCursor === cursor && n === 0) {
+            if (todos.length < $esperado && voltas <= 2) { diag.push('páginas não vieram: rolando'); rolar(); return; }
+            fim(); return;
+          }
+          cursor = novoCursor; setTimeout(proxima, 250);
+        });
+      }).catch(function(e){ diag.push('erro: ' + String(e)); rolar(); });
+    })();
+  }
+  ir();
 })();"""
-        val txt = rodar(ctx, "${Ok.SITE}/video/$album", js, 150_000) ?: throw IOException("a página do álbum não respondeu")
-        val a = org.json.JSONArray(txt)
+        val txt = rodar(ctx, "${Ok.SITE}/video/$album", js, 180_000) ?: throw IOException("a página do álbum não respondeu")
+        val o = JSONObject(txt)
+        val a = o.optJSONArray("c") ?: org.json.JSONArray()
         val todos = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
-        val doAlbum = todos.filter { it.optBoolean("al") }.ifEmpty { todos }
-        return doAlbum.map { o ->
-            val d = o.optString("d").split(':').mapNotNull { it.trim().toIntOrNull() }.fold(0) { s, n -> s * 60 + n }
-            Ok.Cartao(o.optString("id"), o.optString("t").trim().ifBlank { "Vídeo ${o.optString("id")}" }, d)
-        }
+        val doAlbum = todos.filter { it.optBoolean("al") }.let { if (it.size * 2 >= todos.size) it else todos }
+        return Albuns(doAlbum.map { c ->
+            val d = c.optString("d").split(':').mapNotNull { it.trim().toIntOrNull() }.fold(0) { s, n -> s * 60 + n }
+            Ok.Cartao(c.optString("id"), c.optString("t").trim().ifBlank { "Vídeo ${c.optString("id")}" }, d)
+        }, o.optString("diag"))
     }
 
     class Envio(val movieId: String, val url: String)

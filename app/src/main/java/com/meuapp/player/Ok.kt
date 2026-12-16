@@ -185,13 +185,13 @@ object Ok {
         val nativos = cartoesDaPagina(pagina(ctx, "/video/$album"), album)
         log.append("OK.ru · álbum $album · página: ${nativos.size} vídeos" + (if (esperado >= 0) " (o álbum diz $esperado)" else "") + "\n")
         if (esperado < 0 || nativos.size >= esperado) return nativos
-        // álbum grande: a página mostra só o começo e carrega o resto ao rolar — abre num navegador invisível e rola
-        val rolados = runCatching { OkWeb.cartoesRolando(ctx, album, esperado) }
-            .onFailure { log.append("OK.ru · rolagem: ${it.javaClass.simpleName}: ${it.message}\n") }.getOrNull().orEmpty()
-        log.append("OK.ru · rolando a página: ${rolados.size} vídeos\n")
+        // álbum grande: a página traz só o começo; o resto vem página por página (como o site faz ao rolar)
+        val r = runCatching { OkWeb.cartoesRolando(ctx, album, esperado) }
+            .onFailure { log.append("OK.ru · páginas seguintes: ${it.javaClass.simpleName}: ${it.message}\n") }.getOrNull()
+        r?.let { log.append("OK.ru · páginas seguintes: ${it.cartoes.size} vídeos · ${it.diag}\n") }
         val junto = LinkedHashMap<String, Cartao>()
-        (nativos + rolados).forEach { if (!junto.containsKey(it.id)) junto[it.id] = it }
-        if (junto.size < esperado) Registro.info(ctx, "OK.ru", "álbum $album: li ${junto.size} de $esperado vídeos")
+        (nativos + r?.cartoes.orEmpty()).forEach { if (!junto.containsKey(it.id)) junto[it.id] = it }
+        Registro.info(ctx, "OK.ru", "álbum $album: ${junto.size} de $esperado vídeos" + (r?.diag?.let { " · $it" } ?: ""))
         return junto.values.toList()
     }
 
@@ -202,7 +202,10 @@ object Ok {
         appCtx = ctx.applicationContext
         val f = File(pasta(ctx, slug), "lista_${cap.chapterId}.json")
         var o = if (atualizar) null else lerJson(f)
-        val velho = o == null || System.currentTimeMillis() - f.lastModified() > 3 * 3600_000L
+        val esperadoCap = Regex("^(\\d+) ").find(cap.descricao)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+        val idade = System.currentTimeMillis() - f.lastModified()
+        val incompleta = (o?.optJSONArray("v")?.length() ?: 0) < esperadoCap
+        val velho = o == null || idade > 3 * 3600_000L || incompleta && idade > 10 * 60_000L
         if (rede && (o == null || velho)) {
             o = try {
                 val esperado = Regex("^(\\d+) ").find(cap.descricao)?.groupValues?.get(1)?.toIntOrNull() ?: -1
@@ -221,7 +224,9 @@ object Ok {
             VideoAula("ok-$k", v.optString("t"), pseudo(k, "max"), v.optInt("d"), 0L, null, pseudo(k, "eco"), pseudo(k, "min"))
         }.sortedWith(compareBy(PcloudCurso.ordemNatural) { it.nome })   // o site mostra o mais novo em cima; aqui, pelo nome
         log.append("OK.ru · álbum ${cap.chapterId} · ${videos.size} vídeos\n")
-        return if (videos.isEmpty()) emptyList() else listOf(Secao(cap.chapterId, "Vídeos", videos))
+        // faltou vídeo: o título da lista avisa (em vez de parecer o álbum todo)
+        val titulo = if (esperadoCap > videos.size) "Vídeos (${videos.size} de $esperadoCap — toque em Atualizar)" else "Vídeos"
+        return if (videos.isEmpty()) emptyList() else listOf(Secao(cap.chapterId, titulo, videos))
     }
 
     // ---------------------------------------------------------------- arquivos de um vídeo

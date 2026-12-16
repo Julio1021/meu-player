@@ -37,6 +37,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.*
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
@@ -66,6 +67,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
+    private lateinit var barraSite: BarraSite
     private lateinit var chromeClient: WebChromeClient
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -83,6 +85,7 @@ class MainActivity : AppCompatActivity() {
         fun playerAberto(aberto: Boolean) = runOnUiThread {
             playerAberto = aberto
             atualizarBarra()
+            if (::barraSite.isInitialized) barraSite.visivel(!aberto)
             if (aberto) entrarTelaCheia() else sairTelaCheia()
         }
 
@@ -1439,6 +1442,10 @@ class MainActivity : AppCompatActivity() {
 
         configurarBarras()
         configurarWebView()
+        // barra de navegador no topo (endereço, recarregar, menu); a área do status acompanha a cor dela
+        findViewById<FrameLayout>(R.id.root).setBackgroundColor(Ui.cor(this, R.color.mp_superficie))
+        barraSite = BarraSite(this, webView, findViewById(R.id.topoSite), findViewById(R.id.areaWeb)) { menuSite() }
+        configurarToqueLongo()
         configurarVoltar()
         vigiarRede()
         barra = BarraNavegacao(this, findViewById(R.id.root), R.id.nav_aulas, considerarBarrasDoSistema = false, fixa = false)
@@ -1503,7 +1510,8 @@ class MainActivity : AppCompatActivity() {
             setSupportZoom(false)
             builtInZoomControls = false
             displayZoomControls = false
-            textZoom = 100
+            // tamanho do texto escolhido no menu do site (sem zoom de página)
+            textZoom = MenuSite.zoomTexto(this@MainActivity)
         }
         webView.setInitialScale(0)
 
@@ -1535,8 +1543,10 @@ class MainActivity : AppCompatActivity() {
                     Midia.estado = null
                     PlayerService.atualizar(this@MainActivity)
                 }
+                if (::barraSite.isInitialized) barraSite.aoComecar(url)
                 if (playerAberto) {
                     playerAberto = false
+                    if (::barraSite.isInitialized) barraSite.visivel(true)
                     sairTelaCheia()
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
@@ -1571,6 +1581,7 @@ class MainActivity : AppCompatActivity() {
             // Chamado também na navegação interna do site (sem recarregar a página).
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
+                if (::barraSite.isInitialized) barraSite.aoMudarEndereco(url)
                 if (url != null && (url.startsWith("https://") || url.startsWith("http://"))) {
                     getSharedPreferences("ui", MODE_PRIVATE).edit().putString("ultimaPagina", url).apply()
                     guardarAcesso(url)
@@ -1579,6 +1590,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                if (::barraSite.isInitialized) barraSite.aoTerminar(url)
                 principal.postDelayed({ guardarAcesso(webView.url) }, 4000)
                 principal.postDelayed({ MenuSite.registrar(this@MainActivity, webView.url, webView.title) }, 1500)
                 view?.evaluateJavascript(injectJs, null)
@@ -1650,8 +1662,11 @@ class MainActivity : AppCompatActivity() {
 
         chromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                progress.progress = newProgress
-                progress.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
+                if (::barraSite.isInitialized) barraSite.aoProgresso(newProgress)
+            }
+
+            override fun onReceivedIcon(view: WebView?, icon: android.graphics.Bitmap?) {
+                if (::barraSite.isInitialized) barraSite.aoIcone(icon)
             }
 
             override fun onShowCustomView(view: View, callback: CustomViewCallback) {
@@ -1709,6 +1724,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    ::barraSite.isInitialized && barraSite.voltar() -> {}
                     customView != null -> chromeClient.onHideCustomView()
                     playerAberto -> webView.evaluateJavascript(
                         "window.__mp && window.__mp.fechar()", null
@@ -1735,6 +1751,68 @@ class MainActivity : AppCompatActivity() {
         if (playerAberto) webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null)
         webView.loadUrl(URL_INICIAL)
         Ui.aviso(this, "Página inicial do Estratégia")
+    }
+
+    /** "Localizar na página" (menu do site). */
+    fun localizarNaPagina() {
+        if (playerAberto) return
+        barraSite.localizar()
+    }
+
+    /** Segurar um link: abrir, copiar, enviar, abrir no navegador ou salvar nos favoritos. */
+    private fun configurarToqueLongo() {
+        webView.setOnLongClickListener {
+            val h = webView.hitTestResult
+            when (h.type) {
+                WebView.HitTestResult.SRC_ANCHOR_TYPE -> { h.extra?.let { menuLink(it) }; h.extra != null }
+                WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                    // imagem com link: o endereço do link vem à parte
+                    val msg = android.os.Handler(mainLooper) { m ->
+                        (m.data.getString("url") ?: h.extra)?.let { menuLink(it) }; true
+                    }.obtainMessage()
+                    webView.requestFocusNodeHref(msg); true
+                }
+                else -> false   // texto etc.: o comportamento normal do site (selecionar)
+            }
+        }
+    }
+
+    private fun menuLink(url: String) {
+        if (playerAberto || !(url.startsWith("http://") || url.startsWith("https://"))) return
+        val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val corpo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, Ui.dp(this@MainActivity, 4f), 0, Ui.dp(this@MainActivity, 16f)) }
+        val d = { v: Int -> Ui.dp(this, v.toFloat()) }
+        corpo.addView(Ui.texto(this, runCatching { Uri.parse(url).host?.removePrefix("www.") }.getOrNull() ?: "Link", 16f, R.color.mp_texto, true).apply {
+            setPadding(d(22), 0, d(22), 0)
+        })
+        corpo.addView(Ui.texto(this, url, 12f, R.color.mp_texto2).apply {
+            maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(d(22), d(2), d(22), d(10))
+        })
+        fun opcao(icone: Int, nome: String, f: () -> Unit) {
+            val l = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(d(22), d(13), d(22), d(13)); isClickable = true
+                background = android.util.TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+                setOnClickListener { folha.dismiss(); f() }
+            }
+            l.addView(android.widget.ImageView(this).apply {
+                setImageResource(icone); imageTintList = android.content.res.ColorStateList.valueOf(Ui.cor(this@MainActivity, R.color.mp_icone))
+            }, LinearLayout.LayoutParams(d(22), d(22)))
+            l.addView(Ui.texto(this, nome, 15f, R.color.mp_texto).apply { setPadding(d(18), 0, 0, 0) })
+            corpo.addView(l)
+        }
+        opcao(R.drawable.ms_avancar, "Abrir") { webView.loadUrl(url) }
+        opcao(R.drawable.ms_copiar, "Copiar link") {
+            getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Link", url))
+            aviso("Link copiado")
+        }
+        opcao(R.drawable.ms_compartilhar, "Enviar link") {
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), "Enviar link"))
+        }
+        opcao(R.drawable.ms_abrir_fora, "Abrir no navegador do celular") { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
+        opcao(R.drawable.ms_estrela_vazia, "Salvar nos favoritos") { MenuSite.favoritar(this, url, null); aviso("Salvo nos favoritos") }
+        folha.setContentView(corpo)
+        folha.show()
     }
 
     /** Menu da aba Site (tocar de novo em "Site"): endereço, navegação, atalhos, favoritos e recentes. */

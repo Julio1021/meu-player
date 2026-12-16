@@ -35,7 +35,7 @@ import org.json.JSONObject
 class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
 
     companion object {
-        private const val MAX_RECENTES = 8
+        private const val MAX_RECENTES = 30
         private val ATALHOS = listOf(
             Triple("Carreiras Jurídicas", "https://cj.estrategia.com", R.drawable.ms_inicio),
             Triple("Estratégia Concursos", "https://www.estrategiaconcursos.com.br/app/dashboard/cursos", R.drawable.ms_aulas),
@@ -63,6 +63,18 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
             l.add(0, url to t)
             gravarLista(ctx, "recentes", l.take(MAX_RECENTES))
         }
+
+        fun favoritos(ctx: Context): List<Pair<String, String>> = lerLista(ctx, "favoritos")
+        fun recentes(ctx: Context): List<Pair<String, String>> = lerLista(ctx, "recentes")
+        fun atalhos() = ATALHOS
+        fun favoritar(ctx: Context, url: String, titulo: String?) {
+            val l = lerLista(ctx, "favoritos")
+            if (l.none { it.first.trimEnd('/') == url.trimEnd('/') }) { l.add(0, url to (titulo ?: hostDe(url))); gravarLista(ctx, "favoritos", l) }
+        }
+
+        /** Tamanho do texto das páginas (100 = normal). */
+        fun zoomTexto(ctx: Context) = prefs(ctx).getInt("zoomTexto", 100)
+        fun definirZoomTexto(ctx: Context, z: Int) = prefs(ctx).edit().putInt("zoomTexto", z).apply()
 
         private fun hostDe(u: String) = runCatching { Uri.parse(u).host?.removePrefix("www.") }.getOrNull() ?: u
 
@@ -185,6 +197,31 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
             folha.dismiss(); runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(atual))) }
         }
         corpo.addView(acoes)
+        // segunda linha: ferramentas de navegador
+        val principal = act as? MainActivity
+        val acoes2 = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(6), 0, dp(6), dp(2)) }
+        fun acao2(icone: Int, nome: String, f: () -> Unit) {
+            val cx = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                setPadding(0, dp(6), 0, dp(4)); background = toque(); isClickable = true
+                contentDescription = nome
+                setOnClickListener { folha.dismiss(); f() }
+            }
+            cx.addView(ImageView(act).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) },
+                LinearLayout.LayoutParams(dp(22), dp(22)))
+            cx.addView(TextView(act).apply {
+                text = nome; textSize = 10.5f; gravity = Gravity.CENTER; setTextColor(cor(R.color.mp_texto2)); maxLines = 1
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
+            acoes2.addView(cx, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        if (principal != null) {
+            acao2(R.drawable.ms_buscar, "Localizar") { principal.localizarNaPagina() }
+            acao2(R.drawable.ms_documento, "Texto ${zoomTexto(act)}%") { escolherTexto() }
+            acao2(R.drawable.ms_inicio, "Início") { principal.irParaInicio() }
+            acao2(R.drawable.ms_baixar, "Baixar") { principal.acaoBaixar() }
+            acao2(R.drawable.ms_historico, "Histórico") { MenuSite(act, web).mostrarHistorico() }
+            corpo.addView(acoes2)
+        }
 
         // ---- atalhos e favoritos numa linha só (segurar um favorito remove)
         val chips = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(14), dp(8), dp(14), dp(2)) }
@@ -213,7 +250,7 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
 
         // ---- recentes: 3 à vista, o resto em "Ver mais"
         val rec = lerLista(act, "recentes").filterNot { it.first.trimEnd('/') == atual.trimEnd('/') }
-            .distinctBy { (u, t) -> if (t.isBlank()) u else host(u) + "|" + t }.take(MAX_RECENTES)
+            .distinctBy { (u, t) -> if (t.isBlank()) u else host(u) + "|" + t }.take(8)
         if (rec.isNotEmpty()) {
             val cabRec = LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -243,6 +280,40 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
             folha.behavior.state = BottomSheetBehavior.STATE_EXPANDED
             folha.behavior.skipCollapsed = true
         }
+        folha.show()
+    }
+
+    /** Tamanho do texto das páginas (as páginas ficam sem zoom; isto aumenta só as letras). */
+    private fun escolherTexto() {
+        val opcoes = intArrayOf(85, 100, 115, 130, 150)
+        val atual = zoomTexto(act)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
+            .setTitle("Tamanho do texto")
+            .setSingleChoiceItems(opcoes.map { if (it == 100) "Normal (100%)" else "$it%" }.toTypedArray(), opcoes.indexOf(atual).coerceAtLeast(1)) { d, i ->
+                definirZoomTexto(act, opcoes[i]); web.settings.textZoom = opcoes[i]; d.dismiss()
+            }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    /** Histórico completo das páginas recentes (com remover uma a uma). */
+    fun mostrarHistorico() {
+        val corpo = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(18)) }
+        val cab = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(22), 0, dp(10), dp(8)) }
+        cab.addView(Ui.texto(act, "Histórico", 18f, R.color.mp_texto, true), LinearLayout.LayoutParams(0, -2, 1f))
+        val rec = lerLista(act, "recentes")
+        if (rec.isNotEmpty()) cab.addView(Ui.texto(act, "Limpar tudo", 13f, R.color.mp_destaque, true).apply {
+            setPadding(dp(10), dp(6), dp(10), dp(6)); background = toque(); isClickable = true
+            setOnClickListener { gravarLista(act, "recentes", emptyList()); Ui.aviso(act, "Histórico apagado"); folha.dismiss() }
+        })
+        corpo.addView(cab)
+        if (rec.isEmpty()) corpo.addView(Ui.texto(act, "Nenhuma página visitada ainda.", 14f, R.color.mp_texto2).apply { setPadding(dp(22), dp(8), dp(22), dp(8)) })
+        else corpo.addView(listaPaginas(rec, R.drawable.ms_historico) { u ->
+            gravarLista(act, "recentes", lerLista(act, "recentes").filterNot { it.first == u })
+            folha.dismiss(); mostrarHistorico()
+        })
+        folha.setContentView(ScrollView(act).apply { addView(corpo) })
+        folha.setOnShowListener { folha.behavior.state = BottomSheetBehavior.STATE_EXPANDED; folha.behavior.skipCollapsed = true }
         folha.show()
     }
 

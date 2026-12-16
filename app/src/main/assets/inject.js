@@ -706,9 +706,27 @@
       return r.width >= Math.min(window.innerWidth, window.innerHeight) * 0.6 && r.bottom > 0 && r.top < window.innerHeight;
     } catch (e) { return true; }
   }
+  // OK.ru: vídeo de cartão/miniatura (prévia que toca ao rolar a lista) nunca abre o player
+  function ehPrevia(v) {
+    try {
+      for (var el = v, i = 0; el && i < 8; el = el.parentElement, i++) {
+        var c = (typeof el.className === 'string' ? el.className : '') + ' ' + (el.id || '');
+        if (/vid-card|video-card|movie-card|preview|autoplay|thumb|teaser|vitrine|showcase/i.test(c)) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+  // OK.ru: o player da aula só existe na página do vídeo (ou na janela do vídeo aberta por cima da lista)
+  function okSemAula() {
+    if (!/(^|\.)ok\.ru$/.test(location.hostname)) return false;
+    var u = location.pathname + location.search;
+    return !(/\/video\/\d{5,}/.test(location.pathname) || /\/videoembed\//.test(location.pathname) || /st\.vpl\.id=\d/.test(u));
+  }
   document.addEventListener('play', function (e) {
     var v = e.target;
     if (aberto || !v || v.tagName !== 'VIDEO') return;
+    // (regras só do OK.ru: os outros sites continuam como estavam)
+    if (/(^|\.)ok\.ru$/.test(location.hostname) && (ehPrevia(v) || okSemAula())) return;
     var agora = Date.now();
     var tocou = agora - ultimoToque < 4000;
     // fechou o player e o site voltou a tocar sozinho: só reabre se a pessoa tocar de novo

@@ -32,7 +32,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 class BarraSite(
     private val act: AppCompatActivity,
     private val web: WebView,
-    topo: FrameLayout,
+    private val topo: FrameLayout,
     private val areaWeb: FrameLayout,
     private val abrirMenu: () -> Unit
 ) {
@@ -161,6 +161,7 @@ class BarraSite(
 
     fun aoComecar(url: String?) {
         if (url != null && url.startsWith("http")) urlAtual = url
+        if (escondida) mostrarBarra()
         carregando = true
         atualizarBotao()
         mostrarEndereco()
@@ -186,14 +187,84 @@ class BarraSite(
 
     fun aoIcone(bmp: Bitmap?) {
         val h = host(urlAtual)
-        if (bmp != null && h.isNotEmpty()) { icones[h] = bmp; if (!campo.hasFocus()) mostrarIcone() }
+        if (bmp != null && h.isNotEmpty()) {
+            icones[h] = bmp
+            if (!campo.hasFocus()) mostrarIcone()
+            // guarda no celular para os blocos da página inicial
+            Thread { runCatching {
+                val f = java.io.File(pastaIcones(), "$h.png")
+                if (!f.exists() || System.currentTimeMillis() - f.lastModified() > 7 * 86_400_000L)
+                    f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            } }.start()
+        }
     }
+
+    private fun pastaIcones() = java.io.File(act.filesDir, "favicons").apply { mkdirs() }
+
+    /** Ícone guardado de um site (memória ou arquivo). */
+    private fun iconeDe(h: String): Bitmap? = icones[h] ?: runCatching {
+        val f = java.io.File(pastaIcones(), "$h.png")
+        if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.path)?.also { icones[h] = it } else null
+    }.getOrNull()
 
     /** Esconde a barra (player em tela cheia) ou mostra de novo. */
     fun visivel(v: Boolean) {
-        val pai = raiz.parent as? View ?: return
-        pai.visibility = if (v) View.VISIBLE else View.GONE
+        coluna()?.let { c -> c.animate().cancel(); c.translationY = 0f; alturaNormal(c) }
+        escondida = false; acumulado = 0
+        topo.visibility = if (v) View.VISIBLE else View.GONE
         if (!v) { if (campo.hasFocus()) sairEdicao(); fecharLocalizar() }
+    }
+
+    // ---------------------------------------------------------------- some ao rolar
+
+    private var escondida = false
+    private var acumulado = 0
+    private var alturaBarra = 0
+    private fun coluna() = topo.parent as? LinearLayout
+    private fun alturaNormal(c: LinearLayout) {
+        val lp = c.layoutParams
+        if (lp.height != android.view.ViewGroup.LayoutParams.MATCH_PARENT) { lp.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT; c.layoutParams = lp }
+    }
+
+    /**
+     * A página rolou [dy] (posição [y]): descendo, a barra sobe e some; subindo (ou no topo), volta.
+     * A página não muda de tamanho durante a animação (sem "pulos"): a coluna cresce antes e volta depois.
+     */
+    fun rolou(dy: Int, y: Int) {
+        if (!SiteOpcoes.esconderBarra(act) || campo.hasFocus() || barraBusca.visibility == View.VISIBLE) return
+        if (topo.visibility == View.GONE && !escondida) return   // player aberto
+        if (y <= 0) { if (escondida) mostrarBarra(); return }
+        acumulado = if ((dy > 0) == (acumulado > 0)) acumulado + dy else dy
+        if (acumulado > dp(40) && !escondida && y > topo.height) esconderBarra()
+        else if (acumulado < -dp(30) && escondida) mostrarBarra()
+    }
+
+    private fun esconderBarra() {
+        val c = coluna() ?: return
+        val h = topo.height.takeIf { it > 0 } ?: return
+        alturaBarra = h; escondida = true; acumulado = 0
+        c.animate().cancel()
+        c.layoutParams = c.layoutParams.apply { height = c.height + h }
+        c.animate().translationY(-h.toFloat()).setDuration(170).withEndAction {
+            if (!escondida) return@withEndAction
+            topo.visibility = View.GONE
+            c.translationY = 0f
+            alturaNormal(c)
+        }.start()
+    }
+
+    fun mostrarBarra() {
+        val c = coluna() ?: return
+        if (!escondida && topo.visibility == View.VISIBLE && c.translationY == 0f) return
+        escondida = false; acumulado = 0
+        c.animate().cancel()
+        if (topo.visibility == View.GONE) {
+            val h = alturaBarra.takeIf { it > 0 } ?: dp(54)
+            c.layoutParams = c.layoutParams.apply { height = c.height + h }
+            topo.visibility = View.VISIBLE
+            c.translationY = -h.toFloat()
+        }
+        c.animate().translationY(0f).setDuration(170).withEndAction { if (!escondida) alturaNormal(c) }.start()
     }
 
     /** Volta (botão do Android): fecha primeiro a edição do endereço ou a busca. Devolve true se tratou. */
@@ -215,7 +286,7 @@ class BarraSite(
     }
 
     private fun mostrarIcone() {
-        val bmp = icones[host(urlAtual)]
+        val bmp = iconeDe(host(urlAtual))
         if (bmp != null) { icone.imageTintList = null; icone.setImageBitmap(bmp); icone.contentDescription = "Site"; return }
         val seguro = urlAtual.startsWith("https://")
         icone.setImageResource(if (seguro) R.drawable.ms_cadeado else R.drawable.ms_cadeado_aberto)
@@ -299,6 +370,21 @@ class BarraSite(
         val favs = MenuSite.favoritos(act)
         val recs = MenuSite.recentes(act)
         val atalhos = MenuSite.atalhos().map { (n, u, _) -> u to n }
+        if (vazio) {
+            // página inicial: favoritos e atalhos em blocos com o ícone do site; depois as recentes
+            blocos(favs, atalhos)
+            val r = recs.filterNot { it.first.trimEnd('/') == urlAtual.trimEnd('/') }.take(6)
+            if (r.isNotEmpty()) {
+                sugestoes.addView(Ui.rotulo(act, "Recentes").apply { setPadding(dp(20), dp(14), dp(20), dp(4)) })
+                r.forEach { (u, t) -> linha(R.drawable.ms_historico, t.ifBlank { host(u) }, host(u), u) { abrir(u) } }
+            }
+            if (urlAtual.startsWith("http")) linha(R.drawable.ms_copiar, "Copiar endereço desta página", host(urlAtual), null) {
+                act.getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("Link", urlAtual))
+                Ui.aviso(act, "Link copiado"); sairEdicao()
+            }
+            return
+        }
         fun combina(u: String, t: String) = vazio || semAcento(t).contains(qn) || u.lowercase().contains(qn)
         val vistos = HashSet<String>()
         fun grupo(titulo: String, l: List<Pair<String, String>>, ic: Int) {
@@ -310,13 +396,49 @@ class BarraSite(
         grupo("Favoritos", favs, R.drawable.ms_estrela)
         grupo("Atalhos", atalhos, R.drawable.ms_inicio)
         grupo("Recentes", recs, R.drawable.ms_historico)
-        if (vazio && urlAtual.startsWith("http")) {
-            // copiar o endereço atual sem precisar selecionar
-            linha(R.drawable.ms_copiar, "Copiar endereço desta página", host(urlAtual), null) {
-                act.getSystemService(android.content.ClipboardManager::class.java)
-                    .setPrimaryClip(android.content.ClipData.newPlainText("Link", urlAtual))
-                Ui.aviso(act, "Link copiado"); sairEdicao()
+
+    }
+
+    /** Grade de blocos (4 por linha): favoritos primeiro, depois os atalhos. Segurar um favorito tira dos favoritos. */
+    private fun blocos(favs: List<Pair<String, String>>, atalhos: List<Pair<String, String>>) {
+        val itens = (favs.map { Triple(it.first, it.second, true) } + atalhos.map { Triple(it.first, it.second, false) })
+            .distinctBy { it.first.trimEnd('/') }.take(12)
+        if (itens.isEmpty()) return
+        sugestoes.addView(Ui.rotulo(act, if (favs.isEmpty()) "Atalhos" else "Favoritos e atalhos").apply { setPadding(dp(20), dp(10), dp(20), dp(8)) })
+        itens.chunked(4).forEach { fila ->
+            val l = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), 0, dp(10), dp(6)) }
+            fila.forEach { (u, t, fav) ->
+                val h = host(u)
+                val bloco = LinearLayout(act).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(dp(4), dp(8), dp(4), dp(6)); background = toque(false); isClickable = true
+                    contentDescription = t.ifBlank { h }
+                    setOnClickListener { abrir(u) }
+                    if (fav) setOnLongClickListener {
+                        com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
+                            .setTitle(t.ifBlank { h }).setMessage("Tirar dos favoritos?")
+                            .setPositiveButton("Tirar") { _, _ -> MenuSite.desfavoritar(act, u); montarSugestoes("") }
+                            .setNegativeButton("Cancelar", null).show()
+                        true
+                    }
+                }
+                val quadro = FrameLayout(act).apply { background = Ui.fundo(cor(R.color.mp_superficie2), dp(16).toFloat()) }
+                val bmp = iconeDe(h)
+                if (bmp != null) quadro.addView(ImageView(act).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_CENTER },
+                    FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
+                else quadro.addView(Ui.texto(act, (t.ifBlank { h }).trim().take(1).uppercase(), 20f, R.color.mp_destaque, true).apply { gravity = Gravity.CENTER },
+                    FrameLayout.LayoutParams(-1, -1))
+                if (fav) quadro.addView(ImageView(act).apply {
+                    setImageResource(R.drawable.ms_estrela); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
+                }, FrameLayout.LayoutParams(dp(12), dp(12), Gravity.END or Gravity.TOP).apply { setMargins(0, dp(4), dp(4), 0) })
+                bloco.addView(quadro, LinearLayout.LayoutParams(dp(52), dp(52)))
+                bloco.addView(Ui.texto(act, t.ifBlank { h }, 11.5f, R.color.mp_texto).apply {
+                    maxLines = 2; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER; setPadding(0, dp(5), 0, 0)
+                }, LinearLayout.LayoutParams(-1, -2))
+                l.addView(bloco, LinearLayout.LayoutParams(0, -2, 1f))
             }
+            repeat(4 - fila.size) { l.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f)) }
+            sugestoes.addView(l)
         }
     }
 
@@ -342,6 +464,7 @@ class BarraSite(
     // ---------------------------------------------------------------- localizar na página
 
     fun localizar() {
+        if (escondida) mostrarBarra()
         if (campo.hasFocus()) sairEdicao()
         barraBusca.visibility = View.VISIBLE
         raiz.visibility = View.INVISIBLE

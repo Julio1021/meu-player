@@ -671,8 +671,23 @@
     window.addEventListener('wheel', rolou, { passive: true });
   })();
 
+  // Puxar para recarregar: avisa o app se a parte tocada da página está no topo
+  // (listas que rolam por dentro não podem disparar o recarregar no meio).
+  (function topoAoTocar() {
+    if (window.__mpTopoTocar) return; window.__mpTopoTocar = 1;
+    document.addEventListener('touchstart', function (e) {
+      var topo = (window.scrollY || document.documentElement.scrollTop || 0) <= 0;
+      for (var el = e.target; topo && el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+        try { if (el.scrollTop > 0 && el.scrollHeight > el.clientHeight + 2) topo = false; } catch (x) {}
+      }
+      app('noTopo', topo);
+    }, { capture: true, passive: true });
+  })();
+
   // Trava o zoom da página: com zoom a tela "anda" e sai do enquadramento.
   (function travarZoom() {
+    // versão para computador: a página fica larga e com zoom (não trava)
+    if (window.__mpComputador) return;
     try {
       var conteudo = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
       var m = document.querySelector('meta[name="viewport"]');

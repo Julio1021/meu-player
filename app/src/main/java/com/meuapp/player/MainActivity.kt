@@ -76,6 +76,14 @@ class MainActivity : AppCompatActivity() {
         assets.open("inject.js").bufferedReader().use { it.readText() }
     }
 
+    /** A área tocada da página está no topo (sem rolagem interna para cima)? Informado pelo inject.js. */
+    @Volatile private var paginaNoTopo = true
+    private var ultimoToqueWeb = 0L
+    private lateinit var puxar: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+    /** Anúncios bloqueados nesta página (mostrado no menu). */
+    @Volatile var bloqueados = 0
+        private set
+
     /** true enquanto o player próprio (inject.js) estiver aberto em tela cheia */
     private var playerAberto = false
 
@@ -164,6 +172,14 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun rolou() = runOnUiThread { if (::barra.isInitialized && !playerAberto && customView == null) barra.mostrar() }
 
+        /** Modo escuro das páginas ligado? (lido pelo script do início da página) */
+        @JavascriptInterface
+        fun modoEscuro(): Boolean = SiteOpcoes.escuro(this@MainActivity)
+
+        /** O dedo tocou numa parte da página que está no topo? (puxar para recarregar só aí) */
+        @JavascriptInterface
+        fun noTopo(topo: Boolean) { paginaNoTopo = topo }
+
         @JavascriptInterface
         fun abrirDownloads() = runOnUiThread { this@MainActivity.abrirDownloads() }
 
@@ -225,7 +241,7 @@ class MainActivity : AppCompatActivity() {
         Regex("elite\\.qconcursos\\.com/cursos/([a-z0-9-]+-\\d+)").find(url ?: "")?.groupValues?.get(1)?.let { c ->
             CursoApi.registrarCurso(this, "qc-$c")
             CursoApi.selecionar(this, "qc-$c")
-            CursoApi.salvarCabecalhos(this, emptyMap(), webView.settings.userAgentString)
+            CursoApi.salvarCabecalhos(this, emptyMap(), SiteOpcoes.uaCelular(this))
         }
         // Gran Cursos: .../aluno/curso/video/codigo/{curso}/... ou .../sala-de-aula/.../co/{curso}
         Regex("grancursosonline\\.com\\.br/aluno/[^?#]*?/(?:codigo|co)/([^/?#]+)").find(url ?: "")?.groupValues?.get(1)?.let { bruto ->
@@ -234,7 +250,7 @@ class MainActivity : AppCompatActivity() {
                 val slug = Gran.slugDe(id)
                 CursoApi.registrarCurso(this, slug)
                 CursoApi.selecionar(this, slug)
-                CursoApi.salvarCabecalhos(this, emptyMap(), webView.settings.userAgentString)
+                CursoApi.salvarCabecalhos(this, emptyMap(), SiteOpcoes.uaCelular(this))
             }
         }
         // Focus Concursos: .../aluno/{aluno}/concursos/meus-cursos/{curso}/...
@@ -243,7 +259,7 @@ class MainActivity : AppCompatActivity() {
             Focus.lembrarAluno(this, url ?: "")
             CursoApi.registrarCurso(this, slug)
             CursoApi.selecionar(this, slug)
-            CursoApi.salvarCabecalhos(this, emptyMap(), webView.settings.userAgentString)
+            CursoApi.salvarCabecalhos(this, emptyMap(), SiteOpcoes.uaCelular(this))
         }
         // Estratégia Concursos: .../app/dashboard/cursos/{id}/...
         Regex("estrategiaconcursos\\.com\\.br/app/dashboard/cursos/(\\d+)").find(url ?: "")?.groupValues?.get(1)?.let { id ->
@@ -253,7 +269,7 @@ class MainActivity : AppCompatActivity() {
         // VK Vídeo: login da página (para as listas de gravação nas Playlists)
         if (VkInvestigacao.eh(url ?: "")) {
             val u = url ?: ""
-            CursoApi.salvarCabecalhos(this, emptyMap(), webView.settings.userAgentString)
+            CursoApi.salvarCabecalhos(this, emptyMap(), SiteOpcoes.uaCelular(this))
             webView.evaluateJavascript("JSON.stringify(window.__mpVkTok||{})") { bruto ->
                 runCatching {
                     val o = JSONObject(JSONTokener(bruto).nextValue() as String)
@@ -272,7 +288,7 @@ class MainActivity : AppCompatActivity() {
         // OK.ru: a conta logada (para os álbuns de vídeo nas Playlists e o envio)
         if (Regex("^https://(m\\.)?ok\\.ru/").containsMatchIn(url ?: "")) {
             val u = url ?: ""
-            CursoApi.salvarCabecalhos(this, emptyMap(), webView.settings.userAgentString)
+            CursoApi.salvarCabecalhos(this, emptyMap(), SiteOpcoes.uaCelular(this))
             webView.evaluateJavascript("(function(){var h=document.documentElement.innerHTML;" +
                 "var m=h.match(/data-user-id=\"(\\d{5,})\"/)||h.match(/currentUserId(?:&quot;|\")\\s*:\\s*(?:&quot;|\")(\\d{5,})/)||h.match(/\\/profile\\/(\\d{5,})\\?st\\.cmd=userPage/);" +
                 "return m?m[1]:'';})()") { bruto ->
@@ -313,7 +329,7 @@ class MainActivity : AppCompatActivity() {
                     val x = o.optJSONObject(k) ?: return@forEach
                     val m = HashMap<String, String>()
                     x.keys().forEach { n -> m[n] = x.optString(n) }
-                    CursoApi.salvarCabecalhos(this, m, webView.settings.userAgentString, chave)
+                    CursoApi.salvarCabecalhos(this, m, SiteOpcoes.uaCelular(this), chave)
                 }
             }
         }
@@ -425,7 +441,7 @@ class MainActivity : AppCompatActivity() {
     private fun montarPedido(src: String, titulo: String) = JSONObject().apply {
             put("titulo", BaixarService.nomeSeguro(titulo))
             put("src", src)
-            put("ua", webView.settings.userAgentString)
+            put("ua", SiteOpcoes.uaCelular(this@MainActivity))
             put("referer", webView.url ?: URL_INICIAL)
             put("m3u8", JSONArray(synchronized(m3u8Vistas) { m3u8Vistas.asReversed().toList() }))
             put("recentes", JSONArray(synchronized(recentes) { recentes.reversed().take(400) }))
@@ -1449,7 +1465,14 @@ class MainActivity : AppCompatActivity() {
         configurarVoltar()
         vigiarRede()
         barra = BarraNavegacao(this, findViewById(R.id.root), R.id.nav_aulas, considerarBarrasDoSistema = false, fixa = false)
-        webView.setOnScrollChangeListener { _, _, y, _, oy -> if (!playerAberto && customView == null) barra.rolou(y - oy) }
+        webView.setOnScrollChangeListener { _, _, y, _, oy ->
+            if (!playerAberto && customView == null) { barra.rolou(y - oy); barraSite.rolou(y - oy, y) }
+        }
+        configurarPuxar()
+        webView.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) ultimoToqueWeb = System.currentTimeMillis()
+            false
+        }
         // "Baixar" aparece junto com o menu (só no site, onde há vídeo para baixar)
         val fab = com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton(this).apply {
             text = "Baixar"; isAllCaps = false
@@ -1512,7 +1535,11 @@ class MainActivity : AppCompatActivity() {
             displayZoomControls = false
             // tamanho do texto escolhido no menu do site (sem zoom de página)
             textZoom = MenuSite.zoomTexto(this@MainActivity)
+            // pop-ups: abrir janela só com toque da pessoa (onCreateWindow decide)
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
         }
+        aplicarModoComputador(recarregar = false)
         webView.setInitialScale(0)
 
         CookieManager.getInstance().apply {
@@ -1529,6 +1556,9 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching { WebViewCompat.addDocumentStartJavaScript(webView, SiteOpcoes.JS_ESCURO, setOf("*")) }
+        }
         webView.setDownloadListener { url, ua, disposicao, mime, _ ->
             aoBaixarDoSite(url, ua, disposicao, mime)
         }
@@ -1544,6 +1574,7 @@ class MainActivity : AppCompatActivity() {
                     PlayerService.atualizar(this@MainActivity)
                 }
                 if (::barraSite.isInitialized) barraSite.aoComecar(url)
+                bloqueados = 0
                 if (playerAberto) {
                     playerAberto = false
                     if (::barraSite.isInitialized) barraSite.visivel(true)
@@ -1556,6 +1587,11 @@ class MainActivity : AppCompatActivity() {
                 view: WebView?, request: WebResourceRequest?
             ): WebResourceResponse? {
                 if (request == null) return null
+                // anúncios: resposta vazia (a página segue sem eles)
+                if (!request.isForMainFrame && SiteOpcoes.bloquear(this@MainActivity) && SiteOpcoes.ehAnuncio(request.url.host)) {
+                    bloqueados++
+                    return SiteOpcoes.vazio()
+                }
                 runCatching { registrarRequisicao(request) }
                 return runCatching { aplicarQualidade(request) }.getOrNull()
             }
@@ -1593,7 +1629,9 @@ class MainActivity : AppCompatActivity() {
                 if (::barraSite.isInitialized) barraSite.aoTerminar(url)
                 principal.postDelayed({ guardarAcesso(webView.url) }, 4000)
                 principal.postDelayed({ MenuSite.registrar(this@MainActivity, webView.url, webView.title) }, 1500)
+                if (SiteOpcoes.computador(this@MainActivity)) view?.evaluateJavascript("window.__mpComputador=true", null)
                 view?.evaluateJavascript(injectJs, null)
+                if (::puxar.isInitialized) puxar.isRefreshing = false
             }
 
             override fun shouldOverrideUrlLoading(
@@ -1663,6 +1701,35 @@ class MainActivity : AppCompatActivity() {
         chromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 if (::barraSite.isInitialized) barraSite.aoProgresso(newProgress)
+            }
+
+            // janela nova (window.open / link "_blank"): com toque da pessoa abre aqui mesmo; sozinha é pop-up e fica bloqueada
+            override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {
+                val msg = resultMsg ?: return false
+                // sem toque nos últimos segundos = pop-up (o site abre sozinho); com toque recente, é a pessoa
+                val tocouAgora = System.currentTimeMillis() - ultimoToqueWeb < 5000
+                if (!isUserGesture && !tocouAgora && SiteOpcoes.bloquear(this@MainActivity)) {
+                    bloqueados++
+                    aviso("Pop-up bloqueado")
+                    return false
+                }
+                // janela temporária só para descobrir o endereço; depois abre na própria aba
+                val temp = WebView(this@MainActivity)
+                temp.webViewClient = object : WebViewClient() {
+                    private var feito = false
+                    private fun levar(u: String?) {
+                        if (feito || u.isNullOrBlank() || u == "about:blank") return
+                        feito = true
+                        webView.loadUrl(u)
+                        temp.post { runCatching { temp.stopLoading(); temp.destroy() } }
+                    }
+                    override fun shouldOverrideUrlLoading(v: WebView?, r: WebResourceRequest?): Boolean { levar(r?.url?.toString()); return true }
+                    override fun onPageStarted(v: WebView?, u: String?, f: android.graphics.Bitmap?) { levar(u) }
+                }
+                principal.postDelayed({ runCatching { temp.destroy() } }, 15_000)   // janela sem endereço: some sozinha
+                (msg.obj as? WebView.WebViewTransport)?.webView = temp
+                msg.sendToTarget()
+                return true
             }
 
             override fun onReceivedIcon(view: WebView?, icon: android.graphics.Bitmap?) {
@@ -1752,6 +1819,46 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl(URL_INICIAL)
         Ui.aviso(this, "Página inicial do Estratégia")
     }
+
+    /** Puxar a página para baixo (estando no topo) recarrega. */
+    private fun configurarPuxar() {
+        puxar = findViewById(R.id.puxar)
+        puxar.setColorSchemeColors(Ui.cor(this, R.color.mp_destaque))
+        puxar.setProgressBackgroundColorSchemeColor(Ui.cor(this, R.color.mp_superficie2))
+        puxar.isEnabled = SiteOpcoes.puxar(this)
+        // só puxa com a página (e a parte tocada dela) no topo — nunca no meio de uma lista que rola por dentro
+        puxar.setOnChildScrollUpCallback { _, _ -> playerAberto || customView != null || webView.scrollY > 0 || !paginaNoTopo }
+        puxar.setOnRefreshListener {
+            webView.reload()
+            principal.postDelayed({ puxar.isRefreshing = false }, 6000)
+        }
+    }
+
+    fun aplicarPuxar() { if (::puxar.isInitialized) puxar.isEnabled = SiteOpcoes.puxar(this) }
+
+    /** Versão para computador: navegador de PC e página no tamanho de tela de PC (com zoom). */
+    fun aplicarModoComputador(recarregar: Boolean = true) {
+        val pc = SiteOpcoes.computador(this)
+        webView.settings.apply {
+            userAgentString = if (pc) SiteOpcoes.uaComputador(this@MainActivity) else null
+            useWideViewPort = pc
+            loadWithOverviewMode = pc
+            setSupportZoom(pc)
+            builtInZoomControls = pc
+            displayZoomControls = false
+        }
+        if (recarregar) webView.reload()
+    }
+
+    /** Modo escuro ligado/desligado na hora, sem recarregar. */
+    fun aplicarModoEscuro() {
+        val js = if (SiteOpcoes.escuro(this))
+            "try{localStorage.removeItem('__mpEscuroNao')}catch(e){};window.__mpEscuro=0;" + SiteOpcoes.JS_ESCURO
+        else "window.__mpEscuroTirar&&window.__mpEscuroTirar();window.__mpEscuro=0;"
+        webView.evaluateJavascript(js, null)
+    }
+
+    fun barraSiteAtual() = barraSite
 
     /** "Localizar na página" (menu do site). */
     fun localizarNaPagina() {

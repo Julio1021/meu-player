@@ -67,6 +67,8 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
         fun favoritos(ctx: Context): List<Pair<String, String>> = lerLista(ctx, "favoritos")
         fun recentes(ctx: Context): List<Pair<String, String>> = lerLista(ctx, "recentes")
         fun atalhos() = ATALHOS
+        fun desfavoritar(ctx: Context, url: String) =
+            gravarLista(ctx, "favoritos", lerLista(ctx, "favoritos").filterNot { it.first.trimEnd('/') == url.trimEnd('/') })
         fun favoritar(ctx: Context, url: String, titulo: String?) {
             val l = lerLista(ctx, "favoritos")
             if (l.none { it.first.trimEnd('/') == url.trimEnd('/') }) { l.add(0, url to (titulo ?: hostDe(url))); gravarLista(ctx, "favoritos", l) }
@@ -96,225 +98,202 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
     }
     private fun host(u: String) = runCatching { Uri.parse(u).host?.removePrefix("www.") }.getOrNull() ?: u
 
-    /**
-     * Folha compacta: endereço, uma linha de ações e uma linha de atalhos/favoritos;
-     * as recentes ficam recolhidas (3) com "Ver mais". Não abre o teclado sozinha.
-     */
-    fun mostrar() {
-        val corpo = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(16)) }
-        val atual = web.url.orEmpty()
-        val titulo = web.title?.takeIf { it.isNotBlank() && !it.startsWith("http") }
-
-        // ---- endereço (mostra o site atual; tocar seleciona tudo para digitar)
-        val barraEnd = LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = Ui.fundo(cor(R.color.mp_superficie2), dp(14).toFloat())
-            setPadding(dp(12), 0, dp(4), 0)
-        }
-        barraEnd.addView(ImageView(act).apply {
-            setImageResource(R.drawable.ms_buscar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
-        }, LinearLayout.LayoutParams(dp(18), dp(18)))
-        val campo = EditText(act).apply {
-            setText(atual)
-            hint = "Link ou pesquisa"
-            textSize = 14f
-            setTextColor(cor(R.color.mp_texto)); setHintTextColor(cor(R.color.mp_texto2))
-            background = null
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            imeOptions = EditorInfo.IME_ACTION_GO
-            setSelectAllOnFocus(true)
-            setPadding(dp(8), dp(10), dp(6), dp(10))
-            contentDescription = "Endereço ou pesquisa"
-        }
-        fun ir() {
-            val t = campo.text.toString()
-            if (t.isBlank() || t.trim() == atual) { folha.dismiss(); return }
-            abrir(endereco(t))
-        }
-        campo.setOnEditorActionListener { _, acao, ev ->
-            if (acao == EditorInfo.IME_ACTION_GO || ev?.keyCode == KeyEvent.KEYCODE_ENTER) { ir(); true } else false
-        }
-        barraEnd.addView(campo, LinearLayout.LayoutParams(0, -2, 1f))
-        barraEnd.addView(ImageButton(act).apply {
-            setImageResource(R.drawable.ic_fechar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
-            background = toque(true); contentDescription = "Limpar e digitar"
-            setOnClickListener { campo.setText(""); campo.requestFocus(); teclado(campo) }
-        }, LinearLayout.LayoutParams(dp(36), dp(36)))
-        barraEnd.addView(TextView(act).apply {
-            text = "Ir"; textSize = 13.5f; gravity = Gravity.CENTER
-            setTextColor(cor(R.color.mp_sobre_destaque)); setTypeface(typeface, android.graphics.Typeface.BOLD)
-            background = Ui.fundo(cor(R.color.mp_destaque), dp(10).toFloat())
-            setPadding(dp(14), dp(7), dp(14), dp(7))
-            setOnClickListener { ir() }
-        })
-        corpo.addView(barraEnd, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(2), dp(14), dp(6)) })
-        if (titulo != null) corpo.addView(Ui.texto(act, titulo, 12f, R.color.mp_texto2).apply {
-            maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(22), 0, dp(22), dp(4))
-        })
-
-        // ---- ações (ícones pequenos, numa linha)
-        val favs = lerLista(act, "favoritos")
-        val salvo = favs.any { it.first.trimEnd('/') == atual.trimEnd('/') }
-        val acoes = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(6), dp(2), dp(6), dp(2)) }
-        fun acao(icone: Int, nome: String, ativo: Boolean = true, destaque: Boolean = false, f: () -> Unit) {
-            val cx = LinearLayout(act).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                setPadding(0, dp(6), 0, dp(4)); background = toque(); isClickable = ativo; alpha = if (ativo) 1f else 0.35f
-                contentDescription = nome
-                setOnClickListener { if (ativo) f() }
-            }
-            cx.addView(ImageView(act).apply {
-                setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(if (destaque) R.color.mp_destaque else R.color.mp_icone))
-            }, LinearLayout.LayoutParams(dp(22), dp(22)))
-            cx.addView(TextView(act).apply {
-                text = nome; textSize = 10.5f; gravity = Gravity.CENTER; setTextColor(cor(R.color.mp_texto2)); maxLines = 1
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
-            acoes.addView(cx, LinearLayout.LayoutParams(0, -2, 1f))
-        }
-        acao(R.drawable.ms_voltar, "Voltar", web.canGoBack()) { folha.dismiss(); web.goBack() }
-        acao(R.drawable.ms_avancar, "Avançar", web.canGoForward()) { folha.dismiss(); web.goForward() }
-        acao(R.drawable.ms_atualizar, "Recarregar") { folha.dismiss(); web.reload() }
-        acao(if (salvo) R.drawable.ms_estrela else R.drawable.ms_estrela_vazia, if (salvo) "Salva" else "Favoritar",
-            atual.startsWith("http"), destaque = salvo) {
-            val l = lerLista(act, "favoritos")
-            if (salvo) l.removeAll { it.first.trimEnd('/') == atual.trimEnd('/') }
-            else l.add(0, atual to (titulo ?: host(atual)))
-            gravarLista(act, "favoritos", l)
-            Ui.aviso(act, if (salvo) "Removida dos favoritos" else "Salva nos favoritos")
-            folha.dismiss()
-        }
-        acao(R.drawable.ms_copiar, "Copiar", atual.isNotBlank()) {
-            act.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Link", atual))
-            folha.dismiss(); Ui.aviso(act, "Link copiado")
-        }
-        acao(R.drawable.ms_compartilhar, "Enviar", atual.isNotBlank()) {
-            folha.dismiss()
-            act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, atual), "Enviar link"))
-        }
-        acao(R.drawable.ms_abrir_fora, "Navegador", atual.isNotBlank()) {
-            folha.dismiss(); runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(atual))) }
-        }
-        corpo.addView(acoes)
-        // segunda linha: ferramentas de navegador
-        val principal = act as? MainActivity
-        val acoes2 = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(6), 0, dp(6), dp(2)) }
-        fun acao2(icone: Int, nome: String, f: () -> Unit) {
-            val cx = LinearLayout(act).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                setPadding(0, dp(6), 0, dp(4)); background = toque(); isClickable = true
-                contentDescription = nome
-                setOnClickListener { folha.dismiss(); f() }
-            }
-            cx.addView(ImageView(act).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) },
-                LinearLayout.LayoutParams(dp(22), dp(22)))
-            cx.addView(TextView(act).apply {
-                text = nome; textSize = 10.5f; gravity = Gravity.CENTER; setTextColor(cor(R.color.mp_texto2)); maxLines = 1
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
-            acoes2.addView(cx, LinearLayout.LayoutParams(0, -2, 1f))
-        }
-        if (principal != null) {
-            acao2(R.drawable.ms_buscar, "Localizar") { principal.localizarNaPagina() }
-            acao2(R.drawable.ms_documento, "Texto ${zoomTexto(act)}%") { escolherTexto() }
-            acao2(R.drawable.ms_inicio, "Início") { principal.irParaInicio() }
-            acao2(R.drawable.ms_baixar, "Baixar") { principal.acaoBaixar() }
-            acao2(R.drawable.ms_historico, "Histórico") { MenuSite(act, web).mostrarHistorico() }
-            corpo.addView(acoes2)
-        }
-
-        // ---- atalhos e favoritos numa linha só (segurar um favorito remove)
-        val chips = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(14), dp(8), dp(14), dp(2)) }
-        fun chip(nome: String, icone: Int, url: String, aoSegurar: (() -> Unit)?) {
-            chips.addView(LinearLayout(act).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                background = Ui.fundo(cor(R.color.mp_superficie2), dp(16).toFloat())
-                foreground = toque(); isClickable = true
-                setPadding(dp(10), dp(7), dp(12), dp(7))
-                contentDescription = nome
-                addView(ImageView(act).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) },
-                    LinearLayout.LayoutParams(dp(16), dp(16)))
-                addView(Ui.texto(act, nome.take(28), 12.5f, R.color.mp_texto).apply { setPadding(dp(6), 0, 0, 0); maxLines = 1 })
-                setOnClickListener { abrir(url) }
-                if (aoSegurar != null) setOnLongClickListener { aoSegurar(); true }
-            }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
-        }
-        favs.forEach { (u, t) ->
-            chip(t.ifBlank { host(u) }, R.drawable.ms_estrela, u) {
-                gravarLista(act, "favoritos", lerLista(act, "favoritos").filterNot { it.first == u })
-                Ui.aviso(act, "Removida dos favoritos"); folha.dismiss()
-            }
-        }
-        ATALHOS.forEach { (nome, url, icone) -> chip(nome, icone, url, null) }
-        corpo.addView(HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
-
-        // ---- recentes: 3 à vista, o resto em "Ver mais"
-        val rec = lerLista(act, "recentes").filterNot { it.first.trimEnd('/') == atual.trimEnd('/') }
-            .distinctBy { (u, t) -> if (t.isBlank()) u else host(u) + "|" + t }.take(8)
-        if (rec.isNotEmpty()) {
-            val cabRec = LinearLayout(act).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(22), dp(14), dp(10), dp(4))
-            }
-            cabRec.addView(Ui.rotulo(act, "Recentes"), LinearLayout.LayoutParams(0, -2, 1f))
-            cabRec.addView(Ui.texto(act, "Limpar", 12.5f, R.color.mp_destaque, true).apply {
-                setPadding(dp(10), dp(4), dp(10), dp(4)); background = toque(); isClickable = true
-                setOnClickListener { gravarLista(act, "recentes", emptyList()); Ui.aviso(act, "Recentes apagadas"); folha.dismiss() }
-            })
-            corpo.addView(cabRec)
-            val lista = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-            fun montar(todas: Boolean) {
-                lista.removeAllViews()
-                lista.addView(listaPaginas(if (todas) rec else rec.take(3), R.drawable.ms_historico, null))
-                if (!todas && rec.size > 3) lista.addView(Ui.texto(act, "Ver mais ${rec.size - 3}", 12.5f, R.color.mp_destaque, true).apply {
-                    gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(4)); background = toque(); isClickable = true
-                    setOnClickListener { montar(true) }
-                })
-            }
-            montar(false)
-            corpo.addView(lista)
-        }
-
-        folha.setContentView(ScrollView(act).apply { addView(corpo) })
+    /** Folha em tela cheia (do topo ao fim da tela). */
+    private fun abrirFolha(corpo: View) {
+        folha.setContentView(ScrollView(act).apply { addView(corpo); isFillViewport = true })
         folha.setOnShowListener {
+            folha.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { b ->
+                b.layoutParams = b.layoutParams.apply { height = android.view.ViewGroup.LayoutParams.MATCH_PARENT }
+            }
             folha.behavior.state = BottomSheetBehavior.STATE_EXPANDED
             folha.behavior.skipCollapsed = true
         }
         folha.show()
     }
 
-    /** Tamanho do texto das páginas (as páginas ficam sem zoom; isto aumenta só as letras). */
-    private fun escolherTexto() {
-        val opcoes = intArrayOf(85, 100, 115, 130, 150)
-        val atual = zoomTexto(act)
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
-            .setTitle("Tamanho do texto")
-            .setSingleChoiceItems(opcoes.map { if (it == 100) "Normal (100%)" else "$it%" }.toTypedArray(), opcoes.indexOf(atual).coerceAtLeast(1)) { d, i ->
-                definirZoomTexto(act, opcoes[i]); web.settings.textZoom = opcoes[i]; d.dismiss()
-            }
-            .setNegativeButton("Fechar", null)
-            .show()
+    /** Cabeçalho das telas do menu: título, subtítulo e fechar. */
+    private fun cabecalho(corpo: LinearLayout, titulo: String, sub: String?, icone: android.graphics.Bitmap? = null) {
+        val cab = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(4), dp(8), dp(10)) }
+        if (icone != null) cab.addView(ImageView(act).apply { setImageBitmap(icone) }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(12) })
+        val tx = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+        tx.addView(Ui.texto(act, titulo, 18f, R.color.mp_texto, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        if (!sub.isNullOrBlank()) tx.addView(Ui.texto(act, sub, 12.5f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        cab.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
+        cab.addView(ImageButton(act).apply {
+            setImageResource(R.drawable.ic_fechar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+            background = toque(true); contentDescription = "Fechar"
+            setOnClickListener { folha.dismiss() }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        corpo.addView(cab)
+    }
+
+    private fun divisor(corpo: LinearLayout) = corpo.addView(View(act).apply { setBackgroundColor(cor(R.color.mp_linha)) },
+        LinearLayout.LayoutParams(-1, dp(1)).apply { setMargins(0, dp(6), 0, dp(6)) })
+
+    private fun secao(corpo: LinearLayout, nome: String) = corpo.addView(Ui.texto(act, nome, 12.5f, R.color.mp_texto2, true).apply {
+        setPadding(dp(22), dp(10), dp(22), dp(4))
+    })
+
+    /** Linha do menu: ícone, nome (e explicação) e, à direita, o que vier (chave, número…). */
+    private fun item(corpo: LinearLayout, icone: Int, nome: String, sub: String? = null, direita: View? = null, f: (() -> Unit)?): LinearLayout {
+        val l = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(22), dp(12), dp(16), dp(12)); minimumHeight = dp(54)
+            if (f != null) { background = toque(); isClickable = true; setOnClickListener { f() } }
+            contentDescription = nome
+        }
+        l.addView(ImageView(act).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) },
+            LinearLayout.LayoutParams(dp(22), dp(22)))
+        val tx = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, dp(10), 0) }
+        tx.addView(Ui.texto(act, nome, 15f, R.color.mp_texto))
+        if (!sub.isNullOrBlank()) tx.addView(Ui.texto(act, sub, 12f, R.color.mp_texto2).apply { setPadding(0, dp(1), 0, 0) })
+        l.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
+        if (direita != null) l.addView(direita)
+        corpo.addView(l)
+        return l
+    }
+
+    /** Linha com chave liga/desliga (tocar na linha também alterna). */
+    private fun chave(corpo: LinearLayout, icone: Int, nome: String, sub: String?, ligado: Boolean, mudou: (Boolean) -> Unit) {
+        val sw = com.google.android.material.materialswitch.MaterialSwitch(act).apply {
+            isChecked = ligado
+            setOnCheckedChangeListener { _, v -> mudou(v) }
+        }
+        item(corpo, icone, nome, sub, sw) { sw.isChecked = !sw.isChecked }
+    }
+
+    /**
+     * Menu do navegador em tela cheia: ícones da página no topo (voltar, avançar, favoritar,
+     * enviar, copiar), as ferramentas e os ajustes do navegador numa lista com nomes inteiros.
+     */
+    fun mostrar() {
+        val principal = act as? MainActivity
+        val corpo = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(28)) }
+        val atual = principal?.barraSiteAtual()?.urlAtual?.takeIf { it.isNotBlank() } ?: web.url.orEmpty()
+        val titulo = web.title?.takeIf { it.isNotBlank() && !it.startsWith("http") && !it.startsWith("data:") }
+        cabecalho(corpo, titulo ?: host(atual).ifBlank { "Site" }, host(atual).takeIf { titulo != null }, web.favicon)
+
+        // ---- ícones da página
+        val favs = lerLista(act, "favoritos")
+        val salvo = favs.any { it.first.trimEnd('/') == atual.trimEnd('/') }
+        val icones = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(8), 0, dp(8), dp(4)) }
+        fun icone(ic: Int, nome: String, ativo: Boolean, destaque: Boolean = false, f: () -> Unit) {
+            icones.addView(ImageButton(act).apply {
+                setImageResource(ic)
+                imageTintList = ColorStateList.valueOf(cor(if (destaque) R.color.mp_destaque else R.color.mp_icone))
+                background = toque(true); contentDescription = nome; isEnabled = ativo; alpha = if (ativo) 1f else 0.3f
+                tooltipText = nome
+                setOnClickListener { f() }
+            }, LinearLayout.LayoutParams(0, dp(52), 1f))
+        }
+        icone(R.drawable.ms_voltar, "Voltar", web.canGoBack()) { folha.dismiss(); web.goBack() }
+        icone(R.drawable.ms_avancar, "Avançar", web.canGoForward()) { folha.dismiss(); web.goForward() }
+        icone(if (salvo) R.drawable.ms_estrela else R.drawable.ms_estrela_vazia, if (salvo) "Tirar dos favoritos" else "Salvar nos favoritos",
+            atual.startsWith("http"), destaque = salvo) {
+            if (salvo) desfavoritar(act, atual) else favoritar(act, atual, titulo)
+            Ui.aviso(act, if (salvo) "Tirada dos favoritos" else "Salva nos favoritos"); folha.dismiss()
+        }
+        icone(R.drawable.ms_compartilhar, "Enviar link", atual.startsWith("http")) {
+            folha.dismiss()
+            act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, atual), "Enviar link"))
+        }
+        icone(R.drawable.ms_copiar, "Copiar link", atual.startsWith("http")) {
+            act.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Link", atual))
+            folha.dismiss(); Ui.aviso(act, "Link copiado")
+        }
+        corpo.addView(icones)
+        divisor(corpo)
+
+        // ---- esta página
+        secao(corpo, "Esta página")
+        if (principal != null) {
+            item(corpo, R.drawable.ms_baixar, "Baixar vídeos desta página") { folha.dismiss(); principal.acaoBaixar() }
+            item(corpo, R.drawable.ms_buscar, "Localizar na página") { folha.dismiss(); principal.localizarNaPagina() }
+        }
+        // texto: − 100% +
+        val passos = intArrayOf(85, 100, 115, 130, 150, 175)
+        val valor = Ui.texto(act, "${zoomTexto(act)}%", 14f, R.color.mp_destaque, true).apply { gravity = Gravity.CENTER; minWidth = dp(56) }
+        fun mudarTexto(d: Int) {
+            val i = (passos.indexOfFirst { it >= zoomTexto(act) }.takeIf { it >= 0 } ?: 1) + d
+            val z = passos[i.coerceIn(0, passos.size - 1)]
+            definirZoomTexto(act, z); web.settings.textZoom = z; valor.text = "$z%"
+        }
+        fun botaoTexto(t: String, d: Int) = TextView(act).apply {
+            text = t; textSize = 18f; gravity = Gravity.CENTER; setTextColor(cor(R.color.mp_texto))
+            background = Ui.fundo(cor(R.color.mp_superficie2), dp(18).toFloat()); isClickable = true; foreground = toque(true)
+            contentDescription = if (d < 0) "Diminuir texto" else "Aumentar texto"
+            setOnClickListener { mudarTexto(d) }
+        }
+        val ajuste = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        ajuste.addView(botaoTexto("−", -1), LinearLayout.LayoutParams(dp(38), dp(36)))
+        ajuste.addView(valor)
+        ajuste.addView(botaoTexto("+", 1), LinearLayout.LayoutParams(dp(38), dp(36)))
+        item(corpo, R.drawable.ms_documento, "Tamanho do texto", null, ajuste, null)
+        divisor(corpo)
+
+        // ---- ajustes do navegador
+        secao(corpo, "Navegador")
+        chave(corpo, R.drawable.ms_timer, "Páginas no modo escuro", "Escurece sites claros (fotos e vídeos ficam normais)", SiteOpcoes.escuro(act)) {
+            SiteOpcoes.definir(act, "escuro", it); principal?.aplicarModoEscuro()
+        }
+        chave(corpo, R.drawable.ms_video, "Versão para computador", "Mostra o site como no PC (com zoom)", SiteOpcoes.computador(act)) {
+            SiteOpcoes.definir(act, "computador", it); principal?.aplicarModoComputador(); folha.dismiss()
+        }
+        val n = principal?.bloqueados ?: 0
+        chave(corpo, R.drawable.ms_ocultar, "Bloquear pop-ups e anúncios",
+            if (n > 0) "$n bloqueado${if (n == 1) "" else "s"} nesta página" else "Janelas que abrem sozinhas e propagandas", SiteOpcoes.bloquear(act)) {
+            SiteOpcoes.definir(act, "bloquear", it)
+        }
+        chave(corpo, R.drawable.ms_atualizar, "Puxar para recarregar", "Arraste a página para baixo, estando no topo", SiteOpcoes.puxar(act)) {
+            SiteOpcoes.definir(act, "puxar", it); principal?.aplicarPuxar()
+        }
+        chave(corpo, R.drawable.ms_topo, "Esconder a barra ao rolar", "Mais espaço para a página; volta ao rolar para cima", SiteOpcoes.esconderBarra(act)) {
+            SiteOpcoes.definir(act, "esconderBarra", it); if (!it) principal?.barraSiteAtual()?.mostrarBarra()
+        }
+        divisor(corpo)
+
+        // ---- seus sites
+        secao(corpo, "Seus sites")
+        item(corpo, R.drawable.ms_estrela_vazia, "Favoritos", if (favs.isEmpty()) "Nenhum ainda — toque na ☆ lá em cima" else "${favs.size} salvo${if (favs.size == 1) "" else "s"}") {
+            folha.dismiss(); MenuSite(act, web).mostrarFavoritos()
+        }
+        item(corpo, R.drawable.ms_historico, "Histórico") { folha.dismiss(); MenuSite(act, web).mostrarHistorico() }
+        if (principal != null) item(corpo, R.drawable.ms_inicio, "Página inicial", "Estratégia Carreiras Jurídicas") { folha.dismiss(); principal.irParaInicio() }
+        item(corpo, R.drawable.ms_abrir_fora, "Abrir no navegador do celular") {
+            folha.dismiss(); runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(atual))) }
+        }
+        abrirFolha(corpo)
+    }
+
+    /** Favoritos em tela cheia (tirar um a um). */
+    fun mostrarFavoritos() {
+        val corpo = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(18)) }
+        cabecalho(corpo, "Favoritos", null)
+        val favs = lerLista(act, "favoritos")
+        if (favs.isEmpty()) corpo.addView(Ui.texto(act, "Nenhum favorito ainda. Abra o menu numa página e toque na ☆.", 14f, R.color.mp_texto2).apply {
+            setPadding(dp(22), dp(8), dp(22), dp(8))
+        })
+        else corpo.addView(listaPaginas(favs, R.drawable.ms_estrela) { u ->
+            desfavoritar(act, u); folha.dismiss(); MenuSite(act, web).mostrarFavoritos()
+        })
+        abrirFolha(corpo)
     }
 
     /** Histórico completo das páginas recentes (com remover uma a uma). */
     fun mostrarHistorico() {
         val corpo = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(18)) }
-        val cab = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(22), 0, dp(10), dp(8)) }
-        cab.addView(Ui.texto(act, "Histórico", 18f, R.color.mp_texto, true), LinearLayout.LayoutParams(0, -2, 1f))
+        cabecalho(corpo, "Histórico", null)
         val rec = lerLista(act, "recentes")
-        if (rec.isNotEmpty()) cab.addView(Ui.texto(act, "Limpar tudo", 13f, R.color.mp_destaque, true).apply {
-            setPadding(dp(10), dp(6), dp(10), dp(6)); background = toque(); isClickable = true
+        if (rec.isNotEmpty()) corpo.addView(Ui.texto(act, "Limpar tudo", 13.5f, R.color.mp_destaque, true).apply {
+            setPadding(dp(22), dp(2), dp(22), dp(10)); background = toque(); isClickable = true
             setOnClickListener { gravarLista(act, "recentes", emptyList()); Ui.aviso(act, "Histórico apagado"); folha.dismiss() }
         })
-        corpo.addView(cab)
         if (rec.isEmpty()) corpo.addView(Ui.texto(act, "Nenhuma página visitada ainda.", 14f, R.color.mp_texto2).apply { setPadding(dp(22), dp(8), dp(22), dp(8)) })
         else corpo.addView(listaPaginas(rec, R.drawable.ms_historico) { u ->
             gravarLista(act, "recentes", lerLista(act, "recentes").filterNot { it.first == u })
             folha.dismiss(); mostrarHistorico()
         })
-        folha.setContentView(ScrollView(act).apply { addView(corpo) })
-        folha.setOnShowListener { folha.behavior.state = BottomSheetBehavior.STATE_EXPANDED; folha.behavior.skipCollapsed = true }
-        folha.show()
+        abrirFolha(corpo)
     }
 
     /** Cartão com páginas (favoritos/recentes); [remover] mostra o "x" de cada uma. */

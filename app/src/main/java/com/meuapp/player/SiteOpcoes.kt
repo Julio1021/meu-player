@@ -31,19 +31,19 @@ object SiteOpcoes {
 
     /**
      * Endereços só de anúncio (servidores de propaganda e redes de anúncios). Nada dos sites
-     * de estudo nem dos vídeos: medição de audiência e login ficam de fora para não quebrar páginas.
+     * de estudo nem dos vídeos: medição de audiência, login e os anúncios dos players de vídeo
+     * (Google IMA, VK/OK) ficam de fora para não travar páginas nem vídeos.
      */
     private val ANUNCIOS = listOf(
         "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
-        "pagead2.googlesyndication.com", "tpc.googlesyndication.com", "imasdk.googleapis.com",
+        "pagead2.googlesyndication.com", "tpc.googlesyndication.com",
         "amazon-adsystem.com", "adnxs.com", "adsrvr.org", "criteo.com", "criteo.net", "pubmatic.com",
         "rubiconproject.com", "openx.net", "taboola.com", "outbrain.com", "smartadserver.com",
         "adform.net", "yieldmo.com", "media.net", "moatads.com", "33across.com", "sharethrough.com",
         "teads.tv", "adsafeprotected.com", "popads.net", "popcash.net", "propellerads.com",
         "adsterra.com", "exoclick.com", "juicyads.com", "trafficjunky.net", "mgid.com",
         "revcontent.com", "zedo.com", "adcolony.com", "unityads.unity3d.com", "applovin.com",
-        "an.yandex.ru", "yandexadexchange.net", "adfox.ru", "ads.adfox.ru", "adriver.ru",
-        "ad.mail.ru", "ads.vk.com", "ad.vk.com"
+        "an.yandex.ru", "yandexadexchange.net", "adfox.ru", "ads.adfox.ru", "adriver.ru"
     )
 
     fun ehAnuncio(host: String?): Boolean {

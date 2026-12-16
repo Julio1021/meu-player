@@ -79,6 +79,9 @@ class MainActivity : AppCompatActivity() {
     /** A área tocada da página está no topo (sem rolagem interna para cima)? Informado pelo inject.js. */
     @Volatile private var paginaNoTopo = true
     private var ultimoToqueWeb = 0L
+    /** Quando a página respondeu "no topo?" e quando o dedo encostou (a resposta tem de ser deste toque). */
+    @Volatile private var noTopoEm = 0L
+    @Volatile private var dedoEm = 0L
     private lateinit var puxar: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
     /** Anúncios bloqueados nesta página (mostrado no menu). */
     @Volatile var bloqueados = 0
@@ -178,7 +181,7 @@ class MainActivity : AppCompatActivity() {
 
         /** O dedo tocou numa parte da página que está no topo? (puxar para recarregar só aí) */
         @JavascriptInterface
-        fun noTopo(topo: Boolean) { paginaNoTopo = topo }
+        fun noTopo(topo: Boolean) { paginaNoTopo = topo; noTopoEm = android.os.SystemClock.uptimeMillis() }
 
         @JavascriptInterface
         fun abrirDownloads() = runOnUiThread { this@MainActivity.abrirDownloads() }
@@ -1470,6 +1473,7 @@ class MainActivity : AppCompatActivity() {
         }
         configurarPuxar()
         webView.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) dedoEm = ev.downTime
             if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) ultimoToqueWeb = System.currentTimeMillis()
             false
         }
@@ -1827,7 +1831,10 @@ class MainActivity : AppCompatActivity() {
         puxar.setProgressBackgroundColorSchemeColor(Ui.cor(this, R.color.mp_superficie2))
         puxar.isEnabled = SiteOpcoes.puxar(this)
         // só puxa com a página (e a parte tocada dela) no topo — nunca no meio de uma lista que rola por dentro
-        puxar.setOnChildScrollUpCallback { _, _ -> playerAberto || customView != null || webView.scrollY > 0 || !paginaNoTopo }
+        puxar.setOnChildScrollUpCallback { _, _ ->
+            // só recarrega se a página confirmou, para ESTE toque, que a parte tocada está no topo
+            playerAberto || customView != null || webView.scrollY > 0 || !paginaNoTopo || noTopoEm < dedoEm
+        }
         puxar.setOnRefreshListener {
             webView.reload()
             principal.postDelayed({ puxar.isRefreshing = false }, 6000)

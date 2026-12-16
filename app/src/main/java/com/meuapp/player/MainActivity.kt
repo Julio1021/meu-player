@@ -1462,7 +1462,13 @@ class MainActivity : AppCompatActivity() {
         configurarBarras()
         configurarWebView()
         // barra de navegador no topo (endereço, recarregar, menu); a área do status acompanha a cor dela
-        findViewById<FrameLayout>(R.id.root).setBackgroundColor(Ui.cor(this, R.color.mp_superficie))
+        val corTopo = Ui.cor(this, R.color.mp_superficie)
+        findViewById<FrameLayout>(R.id.root).setBackgroundColor(corTopo)
+        // ícones da barra de status legíveis no tema claro e no escuro
+        val claro = androidx.core.graphics.ColorUtils.calculateLuminance(corTopo) > 0.5
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = claro; isAppearanceLightNavigationBars = claro
+        }
         barraSite = BarraSite(this, webView, findViewById(R.id.topoSite), findViewById(R.id.areaWeb)) { menuSite() }
         configurarToqueLongo()
         configurarVoltar()
@@ -1717,7 +1723,13 @@ class MainActivity : AppCompatActivity() {
                     aviso("Pop-up bloqueado")
                     return false
                 }
-                // janela temporária só para descobrir o endereço; depois abre na própria aba
+                // link com target="_blank": o endereço já é conhecido — abre na própria aba, sem janela
+                val h = view?.hitTestResult
+                if (isUserGesture && h != null && h.type == WebView.HitTestResult.SRC_ANCHOR_TYPE && h.extra?.startsWith("http") == true) {
+                    webView.loadUrl(h.extra!!)
+                    return false
+                }
+                // window.open: janela temporária só para descobrir o endereço; depois abre na própria aba
                 val temp = WebView(this@MainActivity)
                 temp.webViewClient = object : WebViewClient() {
                     private var feito = false

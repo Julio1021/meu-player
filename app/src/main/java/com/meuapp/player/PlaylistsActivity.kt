@@ -1107,37 +1107,7 @@ class PlaylistsActivity : AppCompatActivity() {
         }
     }
 
-    /** Nome curto da aula onde parou no curso (do índice e da lista salvos), ou null. */
-    private fun aulaOndeParou(slug: String): String? {
-        val (capId, videoId) = Progresso.ultimo(this, slug) ?: return null
-        val ind = CursoApi.indice(this, slug, false)
-        val cap = ind.capitulos.firstOrNull { it.chapterId == capId } ?: return null
-        val secoes = CursoApi.secoesSalvas(this, slug, cap) ?: return cap.nome
-        val sec = secoes.firstOrNull { s -> s.videos.any { it.id == videoId } } ?: return cap.nome
-        val v = sec.videos.first { it.id == videoId }
-        return Nomes.curto(v.nome, sec.titulo)
-    }
-
-    /** ▶ do "Continuar": abre o curso e volta direto à aula onde parou. */
-    private fun continuarCurso(slug: String) {
-        if (slug != CursoApi.cursoAtual(this)) { CursoApi.selecionar(this, slug); indice = null; erro = null; carregar(atualizar = false) }
-        Thread {
-            val r = runCatching {
-                val (capId, videoId) = Progresso.ultimo(this, slug) ?: return@runCatching null
-                val ind = CursoApi.indice(this, slug, false)
-                val cap = ind.capitulos.firstOrNull { it.chapterId == capId } ?: return@runCatching null
-                val secoes = CursoApi.secoesSalvas(this, slug, cap) ?: return@runCatching null
-                Triple(cap, secoes, videoId)
-            }.getOrNull()
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                if (r != null) PlaylistPlayerActivity.tocar(this, slug, r.first.chapterId, r.first.nome, r.second, r.third)
-                else Ui.aviso(this, "Abra o capítulo para continuar")
-            }
-        }.start()
-    }
-
-    /** Folha "Meus cursos": "Continuar" (aula onde parou) e as plataformas numa lista enxuta. */
+    /** Folha "Meus cursos": agrupados por site, com selo, progresso e último uso. */
     private fun escolherCurso() {
         val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
         val atual = CursoApi.cursoAtual(this)
@@ -1191,151 +1161,99 @@ class PlaylistsActivity : AppCompatActivity() {
             }
         }
 
-        // ---- Continuar: os cursos usados por último que têm uma aula começada (um toque no ▶ volta à aula)
-        val paraContinuar = todos.filter { Progresso.ultimo(this, it.slug) != null }.sortedByDescending { it.usado }.take(2)
-        val secaoContinuar = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        if (paraContinuar.isNotEmpty()) {
-            secaoContinuar.addView(Ui.texto(this, "Continuar", 13f, R.color.mp_texto2, true).apply { setPadding(dp(6), 0, 0, dp(6)) })
-            paraContinuar.forEach { c ->
-                val sel = c.slug == atual
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    background = Ui.cartaoLista(this@PlaylistsActivity, sel).apply { cornerRadius = dp(16).toFloat() }
-                    foreground = ripple(); isClickable = true
-                    setPadding(dp(12), dp(11), dp(8), dp(11))
-                    contentDescription = "Abrir ${c.nome}"
-                    setOnClickListener { selecionarCurso(c.slug) }
-                    setOnLongClickListener { opcoesCurso(c.slug, c.nome) { folha.dismiss() }; true }
-                }
-                card.addView(Plataforma.selo(this, c.slug, 40), LinearLayout.LayoutParams(dp(40), dp(40)))
-                val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0) }
-                tx.addView(Ui.texto(this, c.nome, 15f, if (sel) R.color.mp_destaque else R.color.mp_texto, true).apply {
-                    maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                })
-                val sub = Ui.texto(this, c.plat.nome + (if (c.pct >= 0) "  ·  ${c.pct}%" else ""), 12f, R.color.mp_texto2).apply {
-                    maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(1), 0, 0)
-                }
-                tx.addView(sub)
-                if (c.pct > 0) tx.addView(LinearProgressIndicator(this).apply {
-                    max = 100; progress = c.pct; trackThickness = dp(3); trackCornerRadius = dp(2)
-                    setIndicatorColor(cor(R.color.mp_destaque)); trackColor = cor(R.color.mp_superficie2)
-                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-                card.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
-                card.addView(ImageButton(this).apply {
-                    setImageResource(R.drawable.ms_play); imageTintList = ColorStateList.valueOf(cor(R.color.mp_sobre_destaque))
-                    background = Ui.fundo(cor(R.color.mp_destaque), dp(22).toFloat())
-                    setPadding(dp(10), dp(10), dp(10), dp(10)); scaleType = ImageView.ScaleType.FIT_CENTER
-                    contentDescription = "Continuar a aula de ${c.nome}"
-                    setOnClickListener { folha.dismiss(); continuarCurso(c.slug) }
-                }, LinearLayout.LayoutParams(dp(44), dp(44)))
-                secaoContinuar.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-                // nome da aula onde parou (do que está salvo)
-                Thread {
-                    val aula = runCatching { aulaOndeParou(c.slug) }.getOrNull()
-                    if (aula != null) runOnUiThread { if (!isDestroyed) sub.text = "${c.plat.nome}  ·  $aula" }
-                }.start()
-            }
-            corpoF.addView(secaoContinuar, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-        }
-
-        /** Um grupo por site: (bloco do site, conteúdo expansível ou null, linhas com texto de busca). */
+        /** Um grupo por site: (cartão do site, conteúdo expansível ou null, linhas com texto de busca, abrir/fechar). */
         class Grupo(val cartao: View, val conteudo: LinearLayout?, val seta: ImageView?, val linhas: List<Pair<View, String>>, val textoSite: String)
         val grupos = ArrayList<Grupo>()
 
-        // ---- Plataformas: lista enxuta num cartão só (o site em uso primeiro, depois do mais usado ao menos)
-        corpoF.addView(Ui.texto(this, "Plataformas", 13f, R.color.mp_texto2, true).apply { setPadding(dp(6), 0, 0, dp(6) ) })
-        val lista = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(18).toFloat() }
-            clipToOutline = true
-        }
-        val platAtual = todos.firstOrNull { it.slug == atual }?.plat
-        todos.map { it.plat }.distinct()
-            .sortedWith(compareByDescending<Plataforma> { it == platAtual }.thenByDescending { p -> todos.filter { it.plat == p }.maxOf { it.usado } })
-            .forEach { plat ->
-            val ordenados = todos.filter { it.plat == plat }.sortedByDescending { it.usado }
+        // sites do usado mais recentemente para o menos
+        todos.groupBy { it.plat }.entries.sortedByDescending { e -> e.value.maxOf { it.usado } }.forEach { (plat, lista) ->
+            val ordenados = lista.sortedByDescending { it.usado }
             val temAtual = ordenados.any { it.slug == atual }
             val unico = ordenados.size == 1
-            val bloco = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            if (lista.childCount > 0) bloco.addView(Ui.divisorLista(this))
+            val cartao = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Ui.cartaoLista(this@PlaylistsActivity, temAtual).apply { cornerRadius = dp(18).toFloat() }
+                clipToOutline = true
+            }
+            // linha do site: logotipo + nome (+ quantidade e seta quando tem vários cursos)
             val cab = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setPadding(dp(12), dp(12), dp(14), dp(12))
                 isClickable = true; background = ripple()
             }
-            cab.addView(Plataforma.selo(this, ordenados.first().slug, 32), LinearLayout.LayoutParams(dp(32), dp(32)))
-            val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0) }
-            tx.addView(Ui.texto(this, plat.nome, 15f, if (temAtual) R.color.mp_destaque else R.color.mp_texto, true).apply {
-                maxLines = 2; ellipsize = TextUtils.TruncateAt.END
-            })
-            // um curso só, com nome próprio: aparece embaixo do site
-            val unicoNome = ordenados.first().nome.takeIf { unico && semAcento(it) != semAcento(plat.nome) }
-            val detalhe = when {
-                unicoNome != null -> unicoNome + (ordenados.first().pct.takeIf { it >= 0 }?.let { "  ·  $it%" } ?: "")
-                unico && ordenados.first().pct >= 0 -> "${ordenados.first().pct}% concluído"
-                !unico -> "${ordenados.size} cursos"
-                else -> null
-            }
-            if (detalhe != null) tx.addView(Ui.texto(this, detalhe, 12f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-            cab.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
+            cab.addView(Plataforma.selo(this, ordenados.first().slug, 38), LinearLayout.LayoutParams(dp(38), dp(38)))
+            cab.addView(Ui.texto(this, plat.nome, 16.5f, if (temAtual) R.color.mp_destaque else R.color.mp_texto, true).apply {
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(14), 0, dp(8), 0)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
             if (temAtual) cab.addView(ImageView(this).apply {
                 setImageResource(R.drawable.ms_check); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
                 contentDescription = "Curso aberto agora"
-            }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(8) })
-            bloco.addView(cab)
+            }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(8) })
+            cartao.addView(cab)
 
             if (unico) {
+                // um curso só: um toque abre direto; segurar mostra as opções
                 val c = ordenados.first()
                 cab.addView(ImageView(this).apply {
                     setImageResource(R.drawable.ms_chevron); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
-                }, LinearLayout.LayoutParams(dp(18), dp(18)))
+                }, LinearLayout.LayoutParams(dp(20), dp(20)))
                 cab.contentDescription = "${plat.nome}: ${c.nome}" + if (temAtual) ", aberto agora" else ""
                 cab.setOnClickListener { selecionarCurso(c.slug) }
                 cab.setOnLongClickListener { opcoesCurso(c.slug, c.nome) { folha.dismiss() }; true }
-                grupos += Grupo(bloco, null, null, listOf(bloco to semAcento(c.nome)), semAcento(plat.nome + " " + plat.sigla))
+                grupos += Grupo(cartao, null, null, listOf(cartao to semAcento(c.nome)), semAcento(plat.nome + " " + plat.sigla))
             } else {
+                cab.addView(Ui.texto(this, "${ordenados.size}", 12.5f, R.color.mp_destaque, true).apply {
+                    background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(10).toFloat()); setPadding(dp(8), dp(2), dp(8), dp(2))
+                }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
                 val seta = ImageView(this).apply {
-                    setImageResource(R.drawable.ms_expandir); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+                    setImageResource(R.drawable.ms_expandir); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
                     rotation = if (temAtual) 180f else 0f
                 }
-                cab.addView(seta, LinearLayout.LayoutParams(dp(20), dp(20)))
+                cab.addView(seta, LinearLayout.LayoutParams(dp(22), dp(22)))
                 val conteudo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = if (temAtual) View.VISIBLE else View.GONE }
                 val linhas = ArrayList<Pair<View, String>>()
                 ordenados.forEach { c ->
                     val sel = c.slug == atual
                     val linha = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                        setPadding(dp(56), dp(9), dp(14), dp(9))
+                        orientation = LinearLayout.VERTICAL
                         if (sel) { setBackgroundColor(cor(R.color.mp_destaque_suave)); foreground = ripple() } else background = ripple()
                         isClickable = true; isLongClickable = true
                         contentDescription = c.nome + if (sel) ", aberto agora" else ""
                     }
-                    val t2 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                    t2.addView(Ui.texto(this, c.nome, 14f, if (sel) R.color.mp_destaque else R.color.mp_texto, sel).apply {
+                    linha.addView(Ui.divisorLista(this))
+                    val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(11), dp(14), dp(11)) }
+                    val l1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    l1.addView(Ui.texto(this, c.nome, 14.5f, if (sel) R.color.mp_destaque else R.color.mp_texto, true).apply {
                         maxLines = 2; ellipsize = TextUtils.TruncateAt.END
-                    })
-                    t2.addView(Ui.texto(this, (if (c.pct >= 0) "${c.pct}%  ·  " else "") + quando(c.usado), 11.5f, R.color.mp_texto2))
-                    linha.addView(t2, LinearLayout.LayoutParams(0, -2, 1f))
-                    if (sel) linha.addView(ImageView(this).apply {
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    if (sel) l1.addView(ImageView(this).apply {
                         setImageResource(R.drawable.ms_check); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
-                    }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { leftMargin = dp(8) })
+                    }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { leftMargin = dp(8) })
+                    tx.addView(l1)
+                    tx.addView(Ui.texto(this, (if (c.pct >= 0) "${c.pct}% concluído  ·  " else "") + quando(c.usado), 12f, R.color.mp_texto2).apply {
+                        setPadding(0, dp(2), 0, 0)
+                    })
+                    if (c.pct > 0) tx.addView(LinearProgressIndicator(this).apply {
+                        max = 100; progress = c.pct; trackThickness = dp(4); trackCornerRadius = dp(2)
+                        setIndicatorColor(cor(R.color.mp_destaque)); trackColor = cor(R.color.mp_superficie2)
+                    }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+                    linha.addView(tx)
                     linha.setOnClickListener { selecionarCurso(c.slug) }
                     linha.setOnLongClickListener { opcoesCurso(c.slug, c.nome) { folha.dismiss() }; true }
                     conteudo.addView(linha)
                     linhas += linha to semAcento(c.nome)
                 }
-                bloco.addView(conteudo)
+                cartao.addView(conteudo)
                 cab.contentDescription = "${plat.nome}, ${ordenados.size} cursos. Toque para ${if (temAtual) "recolher" else "ver"}"
                 cab.setOnClickListener {
                     val abrir = conteudo.visibility != View.VISIBLE
                     conteudo.visibility = if (abrir) View.VISIBLE else View.GONE
                     seta.animate().rotation(if (abrir) 180f else 0f).setDuration(180).start()
                 }
-                grupos += Grupo(bloco, conteudo, seta, linhas, semAcento(plat.nome + " " + plat.sigla))
+                grupos += Grupo(cartao, conteudo, seta, linhas, semAcento(plat.nome + " " + plat.sigla))
             }
-            lista.addView(bloco)
+            corpoF.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         }
-        corpoF.addView(lista, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
 
         // buscando: os sites se abrem e mostram só o que combina
         val abertosAntes = grupos.associateWith { it.conteudo?.visibility == View.VISIBLE }
@@ -1344,7 +1262,6 @@ class PlaylistsActivity : AppCompatActivity() {
             override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
             override fun afterTextChanged(e: android.text.Editable?) {
                 val q = semAcento(e?.toString().orEmpty().trim())
-                secaoContinuar.visibility = if (q.isEmpty()) View.VISIBLE else View.GONE
                 grupos.forEach { g ->
                     if (q.isEmpty()) {
                         g.cartao.visibility = View.VISIBLE

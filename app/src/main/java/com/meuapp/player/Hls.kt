@@ -172,7 +172,7 @@ class HlsCliente(val p: JSONObject, private val anota: (String) -> Unit) {
      */
     fun analisar(): List<Variante> {
         val src = p.optString("src")
-        val candidatas = (if (src.substringBefore('?').lowercase().endsWith(".m3u8")) listOf(src) else emptyList()) +
+        val candidatas = (if (src.substringBefore('#').substringBefore('?').lowercase().endsWith(".m3u8") || p.optBoolean("src_hls")) listOf(src.removeSuffix(CursoApi.MARCA_HLS)) else emptyList()) +
             lista("m3u8")
         val ordem = HashMap<String, Int>()
         lista("recentes").forEachIndexed { i, c -> ordem.putIfAbsent(c, i) }

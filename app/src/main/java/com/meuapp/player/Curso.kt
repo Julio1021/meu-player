@@ -790,9 +790,21 @@ object CursoApi {
         }
     }
 
-    fun ehMp4(u: String?) = u != null && u.startsWith("http") && u.substringBefore('?').lowercase().endsWith(".mp4")
+    fun ehMp4(u: String?) = u != null && u.startsWith("http") && u.substringBefore('#').substringBefore('?').lowercase().endsWith(".mp4")
 
-    fun ehHls(u: String?) = u != null && u.startsWith("http") && u.substringBefore('?').lowercase().endsWith(".m3u8")
+    /**
+     * Marca de vídeo em partes (HLS) num link que não termina em ".m3u8" — ex.: o link assinado
+     * do site ("materiais/sign/…") que o site informa no campo "m3u8". Vai depois do "#", então
+     * nunca é enviada ao servidor; serve só para o app saber o formato.
+     */
+    const val MARCA_HLS = "#mp-hls"
+
+    fun ehHls(u: String?) = u != null && u.startsWith("http") &&
+        (u.endsWith(MARCA_HLS) || u.substringBefore('#').substringBefore('?').lowercase().endsWith(".m3u8"))
+
+    fun marcarHls(u: String) = if (ehHls(u) || u.contains('#')) u else u + MARCA_HLS
+
+    private fun ehAssinado(u: String) = u.startsWith("http") && u.contains("/materiais/sign/")
 
     /** Avalia um bloco: o vídeo (se houver) e o motivo, para o diagnóstico. */
     private fun avaliar(sb: JSONObject, ordem: Int): Pair<VideoAula?, String> {
@@ -814,22 +826,27 @@ object CursoApi {
         if (res.optString("type") != "video" && !sb.optString("type").contains("video", true)) return null to tipo
         val rs = res.optJSONObject("resolutions")
         val chaves = rs?.keys()?.asSequence()?.toList().orEmpty()
-        val mp4 = res.optString("data").takeIf(::ehMp4)
-            ?: rs?.let { r ->
-                chaves.mapNotNull { k -> r.optString(k).takeIf(::ehMp4)?.let { (Regex("\\d{3,4}").find(k)?.value?.toIntOrNull() ?: 0) to it } }
-                    .maxByOrNull { it.first }?.second
+        // cada qualidade pelo NOME do campo ("720p", "480p"… = arquivo; "m3u8"/"hls" = em partes),
+        // não só pelo fim do endereço: no link assinado do site ("materiais/sign/…") o endereço
+        // pode não terminar em .mp4/.m3u8 — antes, nesse caso, sobrava só a qualidade máxima.
+        fun chaveHls(k: String) = k.contains("m3u8", true) || k.contains("hls", true)
+        val hlsCru = chaves.firstOrNull { k -> chaveHls(k) && rs!!.optString(k).startsWith("http") }?.let { rs!!.optString(it) }
+        val porAltura = rs?.let { r ->
+            chaves.mapNotNull { k ->
+                val u = r.optString(k)
+                val h = Regex("(\\d{3,4})").find(k)?.value?.toIntOrNull() ?: 0
+                if (h > 0 && !chaveHls(k) && !ehHls(u) && (ehMp4(u) || ehAssinado(u))) h to u else null
             }
-        val url = mp4 ?: res.optString("data").takeIf(::ehHls) ?: chaves.firstNotNullOfOrNull { k -> rs?.optString(k)?.takeIf(::ehHls) }
+        }.orEmpty()
+        val dados = res.optString("data")
+        val dadosArquivo = dados.takeIf { ehMp4(it) || (ehAssinado(it) && !ehHls(it) && it != hlsCru) }
+        val mp4 = dados.takeIf(::ehMp4) ?: porAltura.maxByOrNull { it.first }?.second ?: dadosArquivo
+        val hls = dados.takeIf(::ehHls) ?: chaves.firstNotNullOfOrNull { k -> rs?.optString(k)?.takeIf(::ehHls) } ?: hlsCru?.let(::marcarHls)
+        val url = mp4 ?: hls
         val nome = res.optString("name").trim()
         if (url == null) {
-            val d = res.optString("data")
-            return null to "$tipo \"${nome.take(40)}\" sem endereço (data=${d.substringBefore('?').takeLast(12).ifBlank { "vazio" }} res=$chaves)"
+            return null to "$tipo \"${nome.take(40)}\" sem endereço (data=${dados.substringBefore('?').takeLast(12).ifBlank { "vazio" }} res=$chaves)"
         }
-        val hls = res.optString("data").takeIf(::ehHls) ?: chaves.firstNotNullOfOrNull { k -> rs?.optString(k)?.takeIf(::ehHls) }
-        val porAltura = rs?.let { r ->
-            chaves.mapNotNull { k -> r.optString(k).takeIf(::ehMp4)?.let { (Regex("\\d{3,4}").find(k)?.value?.toIntOrNull() ?: 0) to it } }
-                .filter { it.first > 0 }
-        }.orEmpty()
         // econômica: a melhor até 480p; economia máxima: a menor de todas
         val ecoMp4 = porAltura.filter { it.first <= 480 }.maxByOrNull { it.first }?.second
         val minMp4 = porAltura.minByOrNull { it.first }?.second
@@ -842,7 +859,8 @@ object CursoApi {
             legenda = res.optString("captions").takeIf { it.startsWith("http") },
             economica = (ecoMp4 ?: hls)?.takeIf { it != url },
             minima = (minMp4?.takeIf { it != url } ?: hls)?.takeIf { it != url }
-        ) to "$tipo \"${nome.take(40)}\" ${res.optString("video_duration")} ${if (mp4 != null) "mp4" else "hls"}"
+        ) to "$tipo \"${nome.take(40)}\" ${res.optString("video_duration")} ${if (mp4 != null) "mp4" else "hls"} · qualidades: " +
+            (porAltura.map { it.first }.distinct().sortedDescending().map { "${it}p" } + listOfNotNull(hls?.let { "em partes (HLS)" })).joinToString().ifBlank { "só uma" }
     }
 
     /**
@@ -866,7 +884,10 @@ object CursoApi {
         if (urls.isEmpty()) return null
         // prefere o mp4 de maior resolução indicada no nome do campo ou no endereço
         fun altura(u: String) = Regex("(\\d{3,4})p").find(u)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        val url = urls.filter(::ehMp4).maxByOrNull(::altura) ?: urls.firstOrNull { it.contains("/materiais/sign/") } ?: urls.first()
+        // campo "m3u8"/"hls" com link assinado (sem .m3u8 no fim): é o vídeo em partes
+        val hlsCru = textos.firstOrNull { (k, v) -> (k.contains("m3u8") || k.contains("hls")) && v.startsWith("http") && !ehMp4(v) }?.second
+        val url = urls.filter(::ehMp4).maxByOrNull(::altura) ?: urls.firstOrNull { it.contains("/materiais/sign/") && it != hlsCru }
+            ?: urls.first()
         val duracao = campos.firstNotNullOfOrNull { (k, v) ->
             if (!k.contains("duration", true) && !k.contains("duracao", true)) null
             else when (v) { is Number -> v.toInt().takeIf { it > 0 }; is String -> hms(v).takeIf { it > 0 }; else -> null }
@@ -874,7 +895,7 @@ object CursoApi {
         val nome = listOf("name", "title", "original_name", "file_name", "filename").firstNotNullOfOrNull { n ->
             textos.firstOrNull { it.first == n && it.second.isNotBlank() && !it.second.startsWith("http") }?.second?.trim()
         }.orEmpty()
-        val hls = urls.firstOrNull(::ehHls)
+        val hls = urls.firstOrNull(::ehHls) ?: hlsCru?.takeIf { it != url }?.let(::marcarHls)
         return VideoAula(
             id = sb.optString("id").ifBlank { url.substringBefore('?') },
             nome = nome.ifBlank { "Vídeo ${ordem + 1}" },

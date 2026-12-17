@@ -674,10 +674,18 @@ class BaixarService : Service() {
         val hosts = t.p.optJSONObject("cabecalhos")?.keys()?.asSequence()?.joinToString()
         t.anota("Cabeçalhos capturados de: " + (hosts?.ifEmpty { null } ?: "nenhum"))
 
-        val semQuery = src.substringBefore('?').lowercase()
+        // vídeo em partes por link assinado do site (sem ".m3u8" no fim): troca pelo endereço final da lista
+        var srcHls = CursoApi.ehHls(src)
+        if (srcHls && src.contains("/materiais/sign/")) runCatching {
+            val f = CursoApi.enderecoFinal(this, src.removeSuffix(CursoApi.MARCA_HLS))
+            if (f != src) { src = f; t.p.put("src", f); t.anota("Lista do vídeo liberada pelo site") }
+        }
+        if (srcHls) t.p.put("src_hls", true)
+        val semQuery = src.substringBefore('#').substringBefore('?').lowercase()
+        if (semQuery.endsWith(".m3u8")) srcHls = true
         val variante = t.p.optString("variante")
         val modoDireto = t.p.optJSONArray("juntar") == null && variante.isEmpty() &&
-            src.startsWith("http") && !semQuery.endsWith(".m3u8") && !semQuery.endsWith(".mpd")
+            src.startsWith("http") && !srcHls && !semQuery.endsWith(".mpd")
         // arquivo direto: o pedaço de uma tentativa anterior fica (continua de onde parou)
         val tmp = File(cacheDir, "dl_" + t.id).apply { if (!modoDireto) deleteRecursively(); mkdirs() }
         if (modoDireto) {
@@ -698,7 +706,7 @@ class BaixarService : Service() {
                     direto(t, h, src, tmp) { linkNovo(t, origem) }
                 } catch (e: EsperaWifi) { guardarPedaco = true; throw e
                 } catch (e: Cancelado) { throw e } catch (e: Throwable) { guardarPedaco = true; throw e }
-                h.lista("m3u8").isNotEmpty() || semQuery.endsWith(".m3u8") -> {
+                h.lista("m3u8").isNotEmpty() || srcHls -> {
                     val vs = h.analisar()   // da melhor para a pior
                     // econômica: a melhor até 480p; economia máxima: a menor que houver
                     val v = when (t.p.optString("nivel")) {

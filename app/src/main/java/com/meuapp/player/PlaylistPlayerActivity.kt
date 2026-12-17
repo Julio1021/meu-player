@@ -83,7 +83,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                         .setMediaId(v.id)
                     val stream = v.tocar ?: v.url
                     b.setUri(local ?: stream)
-                    if (local == null && stream.substringBefore('?').endsWith(".m3u8", true)) b.setMimeType(MimeTypes.APPLICATION_M3U8)
+                    if (local == null && CursoApi.ehHls(stream)) b.setMimeType(MimeTypes.APPLICATION_M3U8)
                     b
                         .setMediaMetadata(
                             MediaMetadata.Builder()

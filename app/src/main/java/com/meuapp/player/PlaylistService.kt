@@ -46,7 +46,7 @@ object PlaylistAtual {
             else -> null
         } ?: return base
         return base.buildUpon().setUri(alvo)
-            .setMimeType(if (alvo.substringBefore('?').endsWith(".m3u8", true)) MimeTypes.APPLICATION_M3U8 else null)
+            .setMimeType(if (CursoApi.ehHls(alvo)) MimeTypes.APPLICATION_M3U8 else null)
             .build()
     }
 }
@@ -674,12 +674,14 @@ class PlaylistService : MediaSessionService() {
     private fun limitarResolucao(p: Player, modo: String) {
         val b = p.trackSelectionParameters.buildUpon()
         when (modo) {
-            Qualidade.ECO -> b.setMaxVideoSize(854, 480).setForceHighestSupportedBitrate(false).setForceLowestBitrate(false)
+            // até 480p; o teto de taxa vale também para listas HLS que não informam a resolução
+            // (sem ele o player escolhia a maior pela velocidade da internet)
+            Qualidade.ECO -> b.setMaxVideoSize(854, 480).setMaxVideoBitrate(1_600_000).setForceHighestSupportedBitrate(false).setForceLowestBitrate(false)
             // a menor que houver: em vídeo em partes (HLS) cujo menor é 240p/360p, o limite de 144p
             // sozinho não basta — força a qualidade de menor consumo
-            Qualidade.MIN -> b.setMaxVideoSize(256, 144).setForceHighestSupportedBitrate(false).setForceLowestBitrate(true)
+            Qualidade.MIN -> b.setMaxVideoSize(256, 144).setMaxVideoBitrate(Int.MAX_VALUE).setForceHighestSupportedBitrate(false).setForceLowestBitrate(true)
             // máxima: sempre a maior qualidade, sem descer quando a internet oscila
-            else -> b.clearVideoSizeConstraints().setForceLowestBitrate(false).setForceHighestSupportedBitrate(true)
+            else -> b.clearVideoSizeConstraints().setMaxVideoBitrate(Int.MAX_VALUE).setForceLowestBitrate(false).setForceHighestSupportedBitrate(true)
         }
         p.trackSelectionParameters = b.build()
     }

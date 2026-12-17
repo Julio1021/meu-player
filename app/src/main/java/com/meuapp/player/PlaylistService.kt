@@ -36,11 +36,12 @@ object PlaylistAtual {
     val minima = HashMap<String, String>()              // mediaId -> endereço da menor qualidade (144p/240p)
     val duracoes = HashMap<String, Int>()               // mediaId -> duração em segundos (0 = ainda não se sabe)
     val melhor = HashMap<String, String>()              // mediaId -> fonte que deu a maior imagem (conferida tocando)
+    val fontes = HashMap<String, List<Pair<String, String>>>() // mediaId -> (rótulo, endereço) de todas as fontes
     var secoes: List<Secao> = emptyList()               // seções da playlist (para baixar um vídeo pelo player)
 
-    /** Fonte que já se mostrou maior neste curso ("hls" ou "arquivo"), para começar por ela na máxima. */
+    /** Rótulo da fonte que já se mostrou maior neste curso (ex.: "720p", "em partes"), para começar por ela. */
     fun fontePreferida(ctx: android.content.Context, slug: String): String? =
-        ctx.getSharedPreferences("fonte_max", android.content.Context.MODE_PRIVATE).getString(slug, null)
+        ctx.getSharedPreferences("fonte_max", android.content.Context.MODE_PRIVATE).getString("r:$slug", null)
 
     /** O item na qualidade pedida (baixados tocam sempre do aparelho). */
     fun item(id: String, modo: String): MediaItem? {
@@ -258,23 +259,29 @@ class PlaylistService : MediaSessionService() {
         val vistas = alturasVistas.getOrPut(id) { LinkedHashMap() }
         if (vistas.containsKey(uri)) return
         vistas[uri] = altura
-        val fontes = listOfNotNull(PlaylistAtual.itens[id]?.localConfiguration?.uri?.toString(),
-            PlaylistAtual.economica[id], PlaylistAtual.minima[id]).distinct()
-        fun nome(u: String) = if (CursoApi.ehHls(u)) "em partes" else "arquivo"
-        val proxima = if (altura < 720) fontes.firstOrNull { it !in vistas } else null
+        // todas as fontes do vídeo, com o rótulo que o site dá (o rótulo nem sempre é a altura real)
+        val fontes = PlaylistAtual.fontes[id].orEmpty().ifEmpty {
+            listOfNotNull(PlaylistAtual.itens[id]?.localConfiguration?.uri?.toString()?.let { "principal" to it },
+                PlaylistAtual.economica[id]?.let { "econômica" to it }, PlaylistAtual.minima[id]?.let { "mínima" to it })
+        }.distinctBy { it.second }
+        fun rotulo(u: String) = fontes.firstOrNull { it.second == u }?.first ?: if (CursoApi.ehHls(u)) "em partes" else "arquivo"
+        // já conhecida a maior altura deste curso: basta alcançá-la; senão, confere todas as fontes
+        val alvo = prefsFonte().getInt("a:$slug", 0)
+        val bastou = alvo > 0 && altura >= alvo
+        val proxima = if (bastou) null else fontes.map { it.second }.firstOrNull { it !in vistas }
         if (proxima != null) {
-            Registro.info(this, "Player", "máxima: \"${item.mediaMetadata.title ?: id}\" veio em ${altura}p (${nome(uri)}); conferindo a outra fonte")
+            if (vistas.size == 1) Registro.info(this, "Player", "máxima: \"${item.mediaMetadata.title ?: id}\" — conferindo ${fontes.size} fontes do site")
             trocarFonte(p, item, proxima)
             return
         }
         val (melhorUri, melhorAlt) = vistas.maxByOrNull { it.value }!!.toPair()
         PlaylistAtual.melhor[id] = melhorUri
         if (vistas.size > 1) {
-            Registro.info(this, "Player", "máxima: " + vistas.entries.joinToString(" · ") { "${nome(it.key)} ${it.value}p" } +
-                " → usando ${nome(melhorUri)} (${melhorAlt}p)")
-            // lembra para as próximas aulas do curso: começa já pela fonte maior
-            prefsFonte().edit().putString(slug, if (CursoApi.ehHls(melhorUri)) "hls" else "arquivo").apply()
+            Registro.info(this, "Player", "máxima: " + vistas.entries.joinToString(" · ") { "fonte \"${rotulo(it.key)}\" = ${it.value}p" } +
+                " → usando \"${rotulo(melhorUri)}\" (${melhorAlt}p)")
         }
+        // lembra para as próximas aulas do curso: começa já pela fonte maior
+        if (melhorAlt >= alvo) prefsFonte().edit().putString("r:$slug", rotulo(melhorUri)).putInt("a:$slug", melhorAlt).apply()
         if (melhorUri != uri) trocarFonte(p, item, melhorUri)
     }
 

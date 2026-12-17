@@ -18,7 +18,8 @@ data class VideoAula(
     val id: String, val nome: String, val url: String, val duracao: Int, val tamanho: Long, val legenda: String?,
     val economica: String? = null,  // versão que gasta menos dados: até 480p (ou HLS adaptativo)
     val minima: String? = null,     // a menor qualidade que houver (144p/240p, ou HLS adaptativo)
-    val tocar: String? = null       // endereço preferido para assistir (VK: vídeo em partes/HLS); null = [url]
+    val tocar: String? = null,      // endereço preferido para assistir (VK: vídeo em partes/HLS); null = [url]
+    val fontes: List<Pair<String, String>> = emptyList()  // Estratégia: todas as fontes do vídeo (rótulo do site, endereço)
 )
 
 /** Seção (item) de um capítulo, com seus vídeos. */
@@ -840,7 +841,8 @@ object CursoApi {
         }.orEmpty()
         val dados = res.optString("data")
         val dadosArquivo = dados.takeIf { ehMp4(it) || (ehAssinado(it) && !ehHls(it) && it != hlsCru) }
-        val mp4 = dados.takeIf(::ehMp4) ?: porAltura.maxByOrNull { it.first }?.second ?: dadosArquivo
+        // a maior pelo nome do campo vem antes do "data" (que às vezes é uma versão menor do vídeo)
+        val mp4 = porAltura.maxByOrNull { it.first }?.second ?: dados.takeIf(::ehMp4) ?: dadosArquivo
         val hls = dados.takeIf(::ehHls) ?: chaves.firstNotNullOfOrNull { k -> rs?.optString(k)?.takeIf(::ehHls) } ?: hlsCru?.let(::marcarHls)
         val url = mp4 ?: hls
         val nome = res.optString("name").trim()
@@ -858,7 +860,11 @@ object CursoApi {
             tamanho = res.optLong("file_size"),
             legenda = res.optString("captions").takeIf { it.startsWith("http") },
             economica = (ecoMp4 ?: hls)?.takeIf { it != url },
-            minima = (minMp4?.takeIf { it != url } ?: hls)?.takeIf { it != url }
+            minima = (minMp4?.takeIf { it != url } ?: hls)?.takeIf { it != url },
+            // para a máxima conferir tocando qual entrega a imagem maior (os rótulos do site nem sempre batem)
+            fontes = (porAltura.sortedByDescending { it.first }.map { "${it.first}p" to it.second } +
+                listOfNotNull(dadosArquivo?.let { "data" to it }, hls?.let { "em partes" to it }))
+                .distinctBy { it.second.removeSuffix(MARCA_HLS) }
         ) to "$tipo \"${nome.take(40)}\" ${res.optString("video_duration")} ${if (mp4 != null) "mp4" else "hls"} · qualidades: " +
             (porAltura.map { it.first }.distinct().sortedDescending().map { "${it}p" } + listOfNotNull(hls?.let { "em partes (HLS)" })).joinToString().ifBlank { "só uma" }
     }

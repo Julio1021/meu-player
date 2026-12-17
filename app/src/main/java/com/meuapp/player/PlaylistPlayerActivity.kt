@@ -68,6 +68,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             PlaylistAtual.economica.clear()
             PlaylistAtual.minima.clear()
             PlaylistAtual.melhor.clear()
+            PlaylistAtual.fontes.clear()
             PlaylistAtual.duracoes.clear()
             PlaylistAtual.secoes = secoes
             // vídeos já baixados tocam do celular (lista de downloads lida uma vez só)
@@ -109,9 +110,10 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                     if (local == null && v.tocar == null) {
                         v.economica?.let { PlaylistAtual.economica[v.id] = it }
                         v.minima?.let { PlaylistAtual.minima[v.id] = it }
-                        // neste curso o vídeo "em partes" já se mostrou maior que o arquivo: começa por ele
-                        if (PlaylistAtual.fontePreferida(ctx, slug) == "hls")
-                            listOfNotNull(v.economica, v.minima).firstOrNull(CursoApi::ehHls)?.let { PlaylistAtual.melhor[v.id] = it }
+                        if (v.fontes.size > 1) PlaylistAtual.fontes[v.id] = v.fontes
+                        // neste curso uma fonte já se mostrou a maior: começa por ela
+                        PlaylistAtual.fontePreferida(ctx, slug)?.let { r -> v.fontes.firstOrNull { it.first == r }?.second }
+                            ?.takeIf { it != v.url }?.let { PlaylistAtual.melhor[v.id] = it }
                     }
                     PlaylistAtual.duracoes[v.id] = v.duracao
                     PlaylistAtual.secaoDe[v.id] = s.titulo

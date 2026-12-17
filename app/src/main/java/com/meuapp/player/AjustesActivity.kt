@@ -425,7 +425,7 @@ class AjustesActivity : AppCompatActivity() {
             // separa os temas claros dos escuros
             val g = when {
                 t.id == App.TEMA_SISTEMA -> ""
-                t.id == App.TEMA_CORUJA || t.id == App.TEMA_CORUJA_PRATA || t.id == App.TEMA_CORUJA_VERDE -> "Da coruja"
+                t.id == App.TEMA_CORUJA || t.id == App.TEMA_CORUJA_PRATA || t.id == App.TEMA_CORUJA_VERDE || t.id == App.TEMA_CORUJA_PRADO -> "Da coruja"
                 t.claro -> "Claros"; else -> "Escuros"
             }
             if (g != grupo && g.isNotEmpty()) lista.addView(Ui.rotulo(this, g).apply { setPadding(dp(22), dp(14), dp(22), dp(4)) })

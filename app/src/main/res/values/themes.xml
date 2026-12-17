@@ -457,6 +457,36 @@
         <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
     </style>
 
+    <!-- Coruja Prado: verde vivo e ouro, luminoso -->
+    <style name="Theme.MeuPlayer.T.CorujaPrado" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#FFD86B</item>
+        <item name="colorOnPrimary">#1B5E2E</item>
+        <item name="colorSecondary">#FFD86B</item>
+        <item name="colorSecondaryContainer">#40FFD86B</item>
+        <item name="colorOnSecondaryContainer">#FFFFFF</item>
+        <item name="colorSurface">#2B9F4C</item>
+        <item name="colorOnSurface">#FFFFFF</item>
+        <item name="colorOnSurfaceVariant">#E3F6E8</item>
+        <item name="colorSurfaceContainer">#2B9F4C</item>
+        <item name="colorSurfaceContainerLow">#2B9F4C</item>
+        <item name="colorSurfaceContainerHigh">#32A853</item>
+        <item name="colorSurfaceContainerHighest">#3AB15B</item>
+        <item name="colorOutline">#66FFE9A8</item>
+        <item name="colorOutlineVariant">#40FFFFFF</item>
+        <item name="android:colorBackground">#259445</item>
+        <item name="android:windowBackground">#259445</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="materialAlertDialogTheme">@style/Sobreposicao.Dialogo</item>
+        <item name="bottomSheetDialogTheme">@style/Sobreposicao.Folha</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.T.CorujaPrado.Video" parent="Theme.MeuPlayer.T.CorujaPrado">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+    </style>
+
     <!-- Coruja Prata: prata e azul-marinho, com ouro, como o ícone cinza -->
     <style name="Theme.MeuPlayer.T.CorujaPrata" parent="Theme.MeuPlayer">
         <item name="colorPrimary">#163A66</item>

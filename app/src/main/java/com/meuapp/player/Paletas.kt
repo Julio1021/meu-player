@@ -18,6 +18,8 @@ object Temas {
                 claro = false, logo = R.drawable.ic_coruja_azul_fundo),
             Tema(App.TEMA_CORUJA_VERDE, "Coruja Floresta", "Verde-floresta e ouro, no estilo do Coruja Noite", 0xFF0A2A1E.toInt(), 0xFFE5C068.toInt(),
                 claro = false, logo = R.drawable.ic_coruja_verde_fundo),
+            Tema(App.TEMA_CORUJA_PRADO, "Coruja Prado", "Verde vivo e ouro, luminoso", 0xFF2A9E4A.toInt(), 0xFFFFD86B.toInt(),
+                claro = false, logo = R.drawable.ic_coruja_prado_fundo),
             Tema(App.TEMA_CORUJA_PRATA, "Coruja Prata", "Prata, azul-marinho e ouro, como o ícone cinza", 0xFFE9ECF0.toInt(), 0xFF163A66.toInt(),
                 logo = R.drawable.ic_coruja_cinza_fundo),
             Tema(App.TEMA_VIDRO, "Vidro", "Grafite e laranja", 0xFF1A1A1E.toInt(), 0xFFFF9F0A.toInt(), fundo2 = 0xFF6B3A08.toInt(), claro = false),

@@ -450,6 +450,33 @@ object TemasVidro {
         heroi = HEROI_FLORESTA, molduraOuro = OURO, trama = 0x1FB8E8CC
     )
 
+    /** Ouro um pouco mais claro, para aparecer bem sobre o verde vivo. */
+    private val OURO_VIVO = intArrayOf(c("FFE9A8"), c("F2C95A"), c("C9962E"), c("FBDD86"))
+    private val HEROI_PRADO = Brilho.Heroi(
+        texto = 0xFFFFFFFF.toInt(), texto2 = 0xD9FFFFFF.toInt(),
+        barra = 0xFFFFD86B.toInt(), trilho = 0x38FFFFFF,
+        quadro = 0x1AFFFFFF, quadroBorda = 0x59FFD86B,
+        icone = 0xFF1E7A37.toInt(), iconeFundo1 = 0xFFFFD86B.toInt(), iconeFundo2 = 0xFFF2C95A.toInt()
+    )
+
+    /** Coruja Prado — verde vivo e luminoso (como um vestido verde-folha) com ouro; nada escurecido.
+     *  O fundo é verde médio vivo; os cartões são vidro claro; o texto é branco. */
+    val CORUJA_PRADO = TemaVidro(
+        escuro = true, estilo = R.style.Theme_MeuPlayer_T_CorujaPrado, estiloVideo = R.style.Theme_MeuPlayer_T_CorujaPrado_Video,
+        solido = c("259445"), superficieSolida = c("2B9F4C"),
+        cores = escuro(c("FFD86B"), c("3FB060"), c("1B5E2E"), c("FFFFFF"), c("E3F6E8"),
+            0xF2228B40.toInt(), c("37A957"), c("3DB55E"), c("208C3E"), c("D6FFE2"), c("FFC2B8"), c("FFE38A")),
+        base = intArrayOf(c("3BB75C"), c("2A9E4A"), c("22893E")),
+        brilhos = listOf(
+            TemaVidro.Luz(0x52FFE08A, 1.0f, 0.0f, 0.55f),
+            TemaVidro.Luz(0x4D7CEB9A, 0.0f, 0.85f, 0.6f),
+            TemaVidro.Luz(0x26FFFFFF, 0.15f, 0.08f, 0.35f)
+        ),
+        vidro = intArrayOf(0x33FFFFFF, 0x29FFFFFF, 0x24FFFFFF), bordaVidro = 0x47FFFFFF,
+        destaque = intArrayOf(c("45BF66"), c("2FA34F"), c("238C41")), bordaDestaque = 0x66FFD86B,
+        heroi = HEROI_PRADO, molduraOuro = OURO_VIVO, trama = 0x24FFFFFF
+    )
+
     /** Coruja Prata — prata e azul-marinho, com ouro, das cores do ícone cinza (claro). */
     val CORUJA_PRATA = TemaVidro(
         escuro = false, estilo = R.style.Theme_MeuPlayer_T_CorujaPrata, estiloVideo = R.style.Theme_MeuPlayer_T_CorujaPrata_Video,
@@ -471,6 +498,7 @@ object TemasVidro {
         App.TEMA_CORUJA -> CORUJA
         App.TEMA_CORUJA_PRATA -> CORUJA_PRATA
         App.TEMA_CORUJA_VERDE -> CORUJA_VERDE
+        App.TEMA_CORUJA_PRADO -> CORUJA_PRADO
         App.TEMA_QCONCURSOS -> QCONCURSOS
         App.TEMA_CARREIRAS -> CARREIRAS
         App.TEMA_ESTRATEGIA -> ESTRATEGIA

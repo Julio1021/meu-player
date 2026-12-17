@@ -983,6 +983,21 @@ object CursoApi {
         }
     }
 
+    /** Tamanho do arquivo em bytes (pede só 1 byte e lê o total); 0 = não deu para saber. */
+    fun tamanhoRemoto(ctx: Context, url: String): Long {
+        val final = enderecoFinal(ctx, url)
+        val c = URL(final).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15_000; c.readTimeout = 20_000
+            c.instanceFollowRedirects = true
+            if (final == url) cabecalhosPara(ctx, url).forEach { (k, v) -> c.setRequestProperty(k, v) }
+            c.setRequestProperty("Range", "bytes=0-0")
+            if (c.responseCode !in 200..299) return 0
+            c.getHeaderField("Content-Range")?.substringAfterLast('/')?.toLongOrNull()?.let { return it }
+            return c.contentLengthLong.takeIf { c.responseCode == 200 } ?: 0
+        } finally { c.disconnect() }
+    }
+
     /** Respostas de um item (com páginas, se houver mais de 30 blocos). */
     private fun baixarItem(ctx: Context, itemId: String): String {
         // primeiro só os vídeos (poucas páginas); se o servidor não filtrar, a seção inteira

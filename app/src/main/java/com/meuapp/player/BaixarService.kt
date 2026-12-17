@@ -642,6 +642,26 @@ class BaixarService : Service() {
         }
         val h = HlsCliente(t.p) { t.anota(it) }
         var src = t.p.optString("src")
+        // máxima com várias fontes do site (Estratégia) e nenhuma conferida ainda no player:
+        // compara o tamanho dos arquivos e baixa o maior (o rótulo do site nem sempre é a qualidade real)
+        if (t.p.optString("nivel") == Qualidade.MAX && t.p.has("fontes") && !t.p.has("fonte_aprendida") && !t.p.optBoolean("fonte_escolhida")) runCatching {
+            val a = t.p.getJSONArray("fontes")
+            val medidas = (0 until a.length()).mapNotNull { i ->
+                val f = a.optJSONArray(i) ?: return@mapNotNull null
+                val u = f.optString(1)
+                if (CursoApi.ehHls(u)) return@mapNotNull null
+                val tam = runCatching { CursoApi.tamanhoRemoto(this, u) }.getOrDefault(0L)
+                Triple(f.optString(0), u, tam).takeIf { tam > 0 }
+            }
+            medidas.maxByOrNull { it.third }?.let { (r, u, tam) ->
+                t.anota("Fontes do site: " + medidas.joinToString(" · ") { "${it.first} ${it.third / 1048576} MB" } + " → baixando \"$r\"")
+                if (u != src) { src = u; t.p.put("src", u) }
+                // guarda a escolha (se o download for retomado, continua do mesmo arquivo)
+                t.p.put("fonte_escolhida", true)
+                Registro.info(this, "Download", "máxima: \"${t.p.optString("titulo").take(50)}\" — " +
+                    medidas.joinToString(" · ") { "${it.first} ${it.third / 1048576} MB" } + " → maior: \"$r\" (${tam / 1048576} MB)")
+            }
+        }
         val origem = origemFocus ?: src
         // vídeo da playlist do Concursos: o link assinado vence; renova antes de baixar
         val ecSlug = t.p.optString("playlist_slug")

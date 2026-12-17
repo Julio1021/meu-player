@@ -3,6 +3,7 @@ package com.meuapp.player
 import android.content.Context
 import android.os.Environment
 import android.os.StatFs
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -187,7 +188,10 @@ object BaixarCapitulo {
             // já esperando o Wi-Fi e agora pediu pelos dados: libera esse mesmo
             if (pelosDados && s?.item?.status == Downloads.AGUARDANDO_WIFI) { n += SoWifi.liberarAgora(ctx, listOfNotNull(s.item)); return@forEach }
             if (s?.situacao == Situacao.BAIXADO || s?.situacao == Situacao.NA_FILA || s?.situacao == Situacao.BAIXANDO) return@forEach
-            val src = link(e.video, nivel)
+            var src = link(e.video, nivel)
+            // máxima no Estratégia: a fonte que já se mostrou maior neste curso (conferida no player)
+            val preferida = if (nivel == Qualidade.MAX && e.video.fontes.size > 1) PlaylistAtual.fontePreferida(ctx, slug) else null
+            if (preferida != null) e.video.fontes.firstOrNull { it.first == preferida }?.second?.let { src = it }
             val host = runCatching { java.net.URL(src).host }.getOrNull()
             if (host != null && !cabecalhos.has(host)) cabecalhos.put(host, JSONObject(CursoApi.cabecalhosPara(ctx, src) as Map<*, *>))
             val pedido = JSONObject()
@@ -201,6 +205,10 @@ object BaixarCapitulo {
                 .put("playlist_nome", e.cap.nome)
                 .put("qualidade", when (nivel) { Qualidade.ECO -> "economica"; Qualidade.MIN -> "minima"; else -> "maxima" })
                 .put("nivel", nivel)
+            if (nivel == Qualidade.MAX && e.video.fontes.size > 1) {
+                pedido.put("fontes", JSONArray().apply { e.video.fontes.forEach { (r, u) -> put(JSONArray().put(r).put(u)) } })
+                if (preferida != null) pedido.put("fonte_aprendida", preferida)
+            }
             CursoApi.cabecalhosPara(ctx, src)["User-Agent"]?.let { pedido.put("ua", it) }
             if (pelosDados) pedido.put("dados", true)
             // tenta de novo no mesmo item quando tinha falhado

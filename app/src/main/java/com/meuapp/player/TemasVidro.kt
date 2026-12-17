@@ -421,6 +421,35 @@ object TemasVidro {
         heroi = HEROI_CORUJA, molduraOuro = OURO, trama = 0x1FB8CCE8
     )
 
+    /** Como o da coruja, com o ícone sobre o ouro em verde-floresta. */
+    private val HEROI_FLORESTA = Brilho.Heroi(
+        texto = 0xFFF6F1E3.toInt(), texto2 = 0xC2F6F1E3.toInt(),
+        barra = 0xFFE5C068.toInt(), trilho = 0x2EFFFFFF,
+        quadro = 0x12FFFFFF, quadroBorda = 0x40E5C068,
+        icone = 0xFF0A2A1E.toInt(), iconeFundo1 = 0xFFE5C068.toInt(), iconeFundo2 = 0xFFE5C068.toInt()
+    )
+
+    /** Verde-floresta para o cartão de destaque (um pouco mais claro no alto), no lugar do azul-marinho. */
+    private val FLORESTA = intArrayOf(c("1C5240"), c("113D2D"), c("0A2A1E"))
+
+    /** Coruja Floresta — verde-floresta profundo e ouro, no mesmo estilo do Coruja Noite (escuro):
+     *  moldura de ouro, trama de losangos e vidro esverdeado. */
+    val CORUJA_VERDE = TemaVidro(
+        escuro = true, estilo = R.style.Theme_MeuPlayer_T_CorujaVerde, estiloVideo = R.style.Theme_MeuPlayer_T_CorujaVerde_Video,
+        solido = c("0A2A1E"), superficieSolida = c("113A2C"),
+        cores = escuro(c("E5C068"), c("1E4A3B"), c("0A2A1E"), c("F4F1E8"), c("A8C2B5"),
+            0xF20E3024.toInt(), c("164034"), c("1F5442"), c("0B2A20"), c("8EE3B6"), c("FF8A7A"), c("F2C14E")),
+        base = intArrayOf(c("10392A"), c("0A2A1E"), c("061A12")),
+        brilhos = listOf(
+            TemaVidro.Luz(0x3DE5C068, 1.0f, 0.0f, 0.55f),
+            TemaVidro.Luz(0x662B8A63, 0.0f, 0.9f, 0.6f),
+            TemaVidro.Luz(0x1FFFFFFF, 0.15f, 0.08f, 0.32f)
+        ),
+        vidro = intArrayOf(0xE6154233.toInt(), 0xE010392C.toInt(), 0xDB0C3025.toInt()), bordaVidro = 0x24FFFFFF,
+        destaque = FLORESTA, bordaDestaque = 0x59E5C068,
+        heroi = HEROI_FLORESTA, molduraOuro = OURO, trama = 0x1FB8E8CC
+    )
+
     /** Coruja Prata — prata e azul-marinho, com ouro, das cores do ícone cinza (claro). */
     val CORUJA_PRATA = TemaVidro(
         escuro = false, estilo = R.style.Theme_MeuPlayer_T_CorujaPrata, estiloVideo = R.style.Theme_MeuPlayer_T_CorujaPrata_Video,
@@ -441,6 +470,7 @@ object TemasVidro {
     fun de(id: Int): TemaVidro = when (id) {
         App.TEMA_CORUJA -> CORUJA
         App.TEMA_CORUJA_PRATA -> CORUJA_PRATA
+        App.TEMA_CORUJA_VERDE -> CORUJA_VERDE
         App.TEMA_QCONCURSOS -> QCONCURSOS
         App.TEMA_CARREIRAS -> CARREIRAS
         App.TEMA_ESTRATEGIA -> ESTRATEGIA

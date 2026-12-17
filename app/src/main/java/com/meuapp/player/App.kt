@@ -101,6 +101,8 @@ class App : Application() {
         // os temas da coruja, das cores dos dois ícones do app
         const val TEMA_CORUJA = 20
         const val TEMA_CORUJA_PRATA = 21
+        // verde-floresta e ouro, no estilo do Coruja Noite
+        const val TEMA_CORUJA_VERDE = 22
 
         @Volatile var temaAtual = TEMA_LAVANDA
             private set
@@ -118,7 +120,7 @@ class App : Application() {
         private fun normalizar(t: Int) = when (t) {
             TEMA_LAVANDA, TEMA_SAFIRA, TEMA_VIDRO, TEMA_ESMERALDA, TEMA_RUBI,
             TEMA_QCONCURSOS, TEMA_CARREIRAS, TEMA_ESTRATEGIA, TEMA_AZUL_CEU, TEMA_TURQUESA,
-            TEMA_CORUJA, TEMA_CORUJA_PRATA -> t
+            TEMA_CORUJA, TEMA_CORUJA_PRATA, TEMA_CORUJA_VERDE -> t
             4, 14 -> TEMA_ESMERALDA                // Floresta, Eclipse claro
             7, 11, 12 -> TEMA_SAFIRA               // Oceano, Neblina, Aurora
             8 -> TEMA_RUBI                         // Pêssego

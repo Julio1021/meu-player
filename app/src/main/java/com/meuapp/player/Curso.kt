@@ -961,7 +961,14 @@ object CursoApi {
             var final = c.url.toString()
             if ((c.contentType ?: "").contains("json")) {
                 val txt = c.inputStream.use { String(it.readBytes()) }
-                Regex("\"(https?://[^\"]+)\"").find(txt)?.groupValues?.get(1)?.replace("\\/", "/")?.let { final = it }
+                // a resposta pode trazer mais de um link (uma qualidade por link): fica com o maior
+                val links = Regex("\"(https?://[^\"]+)\"").findAll(txt).map { it.groupValues[1].replace("\\/", "/") }.distinct().toList()
+                fun altura(u: String) = Regex("(?<![0-9])(2160|1440|1080|720|540|480|360|240|144)p?(?![0-9])").findAll(u.substringBefore('?'))
+                    .mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull() ?: 0
+                val escolhido = if (links.size > 1) links.maxByOrNull(::altura)?.takeIf { altura(it) > 0 } ?: links.first() else links.firstOrNull()
+                escolhido?.let { final = it }
+                if (links.size > 1) Registro.info(ctx, "Estratégia", "link assinado devolveu ${links.size} endereços; escolhido o de " +
+                    (altura(final).takeIf { it > 0 }?.let { "${it}p" } ?: "qualidade não informada") + " · " + Registro.semSegredos(txt.take(300)))
             }
             liberados[url] = final to System.currentTimeMillis()
             return final

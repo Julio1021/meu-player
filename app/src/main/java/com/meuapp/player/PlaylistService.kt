@@ -35,7 +35,12 @@ object PlaylistAtual {
     val economica = HashMap<String, String>()           // mediaId -> endereço que gasta menos dados (até 480p)
     val minima = HashMap<String, String>()              // mediaId -> endereço da menor qualidade (144p/240p)
     val duracoes = HashMap<String, Int>()               // mediaId -> duração em segundos (0 = ainda não se sabe)
+    val melhor = HashMap<String, String>()              // mediaId -> fonte que deu a maior imagem (conferida tocando)
     var secoes: List<Secao> = emptyList()               // seções da playlist (para baixar um vídeo pelo player)
+
+    /** Fonte que já se mostrou maior neste curso ("hls" ou "arquivo"), para começar por ela na máxima. */
+    fun fontePreferida(ctx: android.content.Context, slug: String): String? =
+        ctx.getSharedPreferences("fonte_max", android.content.Context.MODE_PRIVATE).getString(slug, null)
 
     /** O item na qualidade pedida (baixados tocam sempre do aparelho). */
     fun item(id: String, modo: String): MediaItem? {
@@ -43,7 +48,7 @@ object PlaylistAtual {
         val alvo = when (modo) {
             Qualidade.ECO -> economica[id]
             Qualidade.MIN -> minima[id] ?: economica[id]
-            else -> null
+            else -> melhor[id]
         } ?: return base
         return base.buildUpon().setUri(alvo)
             .setMimeType(if (CursoApi.ehHls(alvo)) MimeTypes.APPLICATION_M3U8 else null)
@@ -233,6 +238,55 @@ class PlaylistService : MediaSessionService() {
         super.onUpdateNotification(session, startInForegroundRequired || recuperando)
     }
 
+    /** mediaId -> (fonte -> altura vista) nesta sessão do player. */
+    private val alturasVistas = HashMap<String, LinkedHashMap<String, Int>>()
+
+    private fun prefsFonte() = getSharedPreferences("fonte_max", MODE_PRIVATE)
+
+    private fun conferirMaxima(vs: androidx.media3.common.VideoSize) {
+        val p = sessao?.player ?: return
+        val item = p.currentMediaItem ?: return
+        val id = item.mediaId
+        val slug = PlaylistAtual.slug
+        val plat = Plataforma.de(slug)
+        if (plat != Plataforma.CJ && plat != Plataforma.EV) return
+        if (Qualidade.efetiva(this) != Qualidade.MAX) return
+        val altura = minOf(vs.width, vs.height)
+        if (altura <= 0) return
+        val uri = item.localConfiguration?.uri?.toString() ?: return
+        if (!uri.startsWith("http")) return   // baixado: toca do celular
+        val vistas = alturasVistas.getOrPut(id) { LinkedHashMap() }
+        if (vistas.containsKey(uri)) return
+        vistas[uri] = altura
+        val fontes = listOfNotNull(PlaylistAtual.itens[id]?.localConfiguration?.uri?.toString(),
+            PlaylistAtual.economica[id], PlaylistAtual.minima[id]).distinct()
+        fun nome(u: String) = if (CursoApi.ehHls(u)) "em partes" else "arquivo"
+        val proxima = if (altura < 720) fontes.firstOrNull { it !in vistas } else null
+        if (proxima != null) {
+            Registro.info(this, "Player", "máxima: \"${item.mediaMetadata.title ?: id}\" veio em ${altura}p (${nome(uri)}); conferindo a outra fonte")
+            trocarFonte(p, item, proxima)
+            return
+        }
+        val (melhorUri, melhorAlt) = vistas.maxByOrNull { it.value }!!.toPair()
+        PlaylistAtual.melhor[id] = melhorUri
+        if (vistas.size > 1) {
+            Registro.info(this, "Player", "máxima: " + vistas.entries.joinToString(" · ") { "${nome(it.key)} ${it.value}p" } +
+                " → usando ${nome(melhorUri)} (${melhorAlt}p)")
+            // lembra para as próximas aulas do curso: começa já pela fonte maior
+            prefsFonte().edit().putString(slug, if (CursoApi.ehHls(melhorUri)) "hls" else "arquivo").apply()
+        }
+        if (melhorUri != uri) trocarFonte(p, item, melhorUri)
+    }
+
+    private fun trocarFonte(p: Player, item: MediaItem, novo: String) {
+        val i = p.currentMediaItemIndex
+        val pos = p.currentPosition.coerceAtLeast(0)
+        val tocava = p.playWhenReady
+        p.replaceMediaItem(i, item.buildUpon().setUri(novo)
+            .setMimeType(if (CursoApi.ehHls(novo)) MimeTypes.APPLICATION_M3U8 else null).build())
+        p.seekTo(i, pos); p.prepare(); p.playWhenReady = tocava
+    }
+
     /** Falha por falta de internet (sem sinal, DNS, rede bloqueada) — não é defeito do vídeo nem do servidor. */
     private fun faltaRede(e: androidx.media3.common.PlaybackException): Boolean =
         e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
@@ -351,6 +405,14 @@ class PlaylistService : MediaSessionService() {
                     p.replaceMediaItem(i, item.buildUpon().setUri(novo).build())
                     p.seekTo(i, pos); p.prepare(); p.playWhenReady = tocava
                 }
+            }
+        })
+        // Estratégia (CJ / Vestibulares): o site oferece o mesmo vídeo como arquivo e "em partes";
+        // qual dos dois tem a imagem maior muda de curso para curso. Na máxima, confere a altura
+        // real tocando: se veio abaixo de 720p, experimenta a outra fonte e fica com a maior.
+        player.addListener(object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                runCatching { conferirMaxima(videoSize) }
             }
         })
         player.addListener(object : Player.Listener {

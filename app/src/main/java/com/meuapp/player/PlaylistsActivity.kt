@@ -152,7 +152,7 @@ class PlaylistsActivity : AppCompatActivity() {
             chip.addView(Plataforma.selo(this, slug, 36), LinearLayout.LayoutParams(dp(36), dp(36)))
             val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, dp(6), 0) }
             tx.addView(Ui.texto(this, nomeCurso, 14.5f, R.color.mp_texto, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-            tx.addView(Ui.texto(this, plat.nome.removePrefix("Estratégia ").let { if (plat == Plataforma.EC) "Estratégia Concursos" else if (plat == Plataforma.CJ) "Carreiras Jurídicas" else it } +
+            tx.addView(Ui.texto(this, plat.nome.removePrefix("Estratégia ").let { if (plat == Plataforma.EC) "Estratégia Concursos" else if (plat == Plataforma.CJ) "Carreiras Jurídicas" else if (plat == Plataforma.EV) "Estratégia Vestibulares" else it } +
                 (if (conhecidos > 0) "  ·  ${feitos * 100 / conhecidos}% concluído" else ""), 12f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
             chip.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
             if (cursos.size > 1) chip.addView(Ui.texto(this, "${cursos.size}", 12f, R.color.mp_destaque, true).apply {
@@ -255,7 +255,7 @@ class PlaylistsActivity : AppCompatActivity() {
         var ocultasConteudo: LinearLayout? = null
         var ocultasSeta: ImageView? = null
         // Estratégia Carreiras Jurídicas: o curso é a matéria — um grupo só, com o ⋮ "Baixar a matéria inteira" (como no Gran)
-        val cj = Plataforma.de(ind.slug) == Plataforma.CJ
+        val cj = Plataforma.de(ind.slug).let { it == Plataforma.CJ || it == Plataforma.EV }
         val materiaCj = nomeExibido(ind.slug, ind.nome).ifBlank { "Matéria" }
         fun grupoDe(c: CapituloCurso): String {
             if (cj) return materiaCj

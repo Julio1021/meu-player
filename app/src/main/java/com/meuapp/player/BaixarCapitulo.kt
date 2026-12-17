@@ -178,7 +178,8 @@ object BaixarCapitulo {
             Vk.eh(slug) -> "${Vk.SITE}/"
             Ok.eh(slug) -> "${Ok.SITE}/"
             CursoApi.ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/"
-            else -> "https://cj.estrategia.com/"
+            CursoApi.ehVest(slug) -> "${CursoApi.SITE_VEST}/"
+            else -> "${CursoApi.SITE_CJ}/"
         }
         var n = 0
         pedidos.forEach { e ->

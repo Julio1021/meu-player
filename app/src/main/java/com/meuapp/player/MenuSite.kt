@@ -38,6 +38,7 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
         private const val MAX_RECENTES = 30
         private val ATALHOS = listOf(
             Triple("Carreiras Jurídicas", "https://cj.estrategia.com", R.drawable.ms_inicio),
+            Triple("Estratégia Vestibulares", "https://vestibulares.estrategia.com", R.drawable.ms_inicio),
             Triple("Estratégia Concursos", "https://www.estrategiaconcursos.com.br/app/dashboard/cursos", R.drawable.ms_aulas),
             Triple("YouTube", "https://m.youtube.com", R.drawable.ms_youtube),
             Triple("Google", "https://www.google.com", R.drawable.ms_buscar)

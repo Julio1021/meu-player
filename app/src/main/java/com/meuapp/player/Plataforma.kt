@@ -12,6 +12,7 @@ import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
 /** De qual site é o curso: logotipo, sigla, nome e cor (para reconhecer de relance). */
 enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val logo: Int) {
     CJ("CJ", "Estratégia Carreiras Jurídicas", 0xFFB7762F.toInt(), R.drawable.logo_cj),
+    EV("EV", "Estratégia Vestibulares", 0xFF1F5FBF.toInt(), R.drawable.logo_ev),
     EC("EC", "Estratégia Concursos", 0xFF8C74DB.toInt(), R.drawable.logo_ec),
     QC("QC", "Qconcursos", 0xFFFF6512.toInt(), R.drawable.logo_qc),
     GR("GR", "Gran Cursos", 0xFF0E134D.toInt(), R.drawable.logo_gr),
@@ -31,6 +32,7 @@ enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val log
             Ok.eh(slug) -> OK
             YtSite.eh(slug) -> YT
             CursoApi.ehConcursos(slug) -> EC
+            CursoApi.ehVest(slug) -> EV
             else -> CJ
         }
 

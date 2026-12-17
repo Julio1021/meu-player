@@ -53,7 +53,60 @@ object CursoApi {
     private val ignorar = setOf("range", "host", "connection", "accept-encoding", "content-length", "cookie",
         "if-none-match", "if-modified-since", "accept")
 
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("curso", Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("curso", Context.MODE_PRIVATE).also { carregarVest(it) }
+
+    // ------------------------------------------------------------ Estratégia Vestibulares
+    // Mesmo sistema do Carreiras Jurídicas (api.estrategia.com, cursos "LDI"), em outro site:
+    // vestibulares.estrategia.com. O login (cabeçalhos, com o x-vertical) é guardado à parte,
+    // e cada pedido à API usa o do site do curso — reconhecido pelo endereço (slug, ids do
+    // índice do curso ou o caminho "/vestibulares/" dos vídeos), sem misturar os dois sites.
+    const val SITE_CJ = "https://cj.estrategia.com"
+    const val SITE_VEST = "https://vestibulares.estrategia.com"
+    @Volatile private var vestSlugs: Set<String>? = null
+    @Volatile private var vestIds: Set<String> = emptySet()
+
+    private fun carregarVest(p: android.content.SharedPreferences) {
+        if (vestSlugs != null) return
+        synchronized(this) {
+            if (vestSlugs != null) return
+            vestIds = HashSet(p.getStringSet("vest_ids", emptySet()) ?: emptySet())
+            vestSlugs = HashSet(p.getStringSet("vest", emptySet()) ?: emptySet())
+        }
+    }
+
+    /** Curso do Estratégia Vestibulares? (só reconhece depois de [iniciar] ou de qualquer uso do CursoApi). */
+    fun ehVest(slug: String) = vestSlugs?.contains(slug) == true
+
+    /** Carrega a lista de cursos do Vestibulares (chamado ao abrir o app). */
+    fun iniciar(ctx: Context) { prefs(ctx) }
+
+    @Synchronized
+    fun marcarVest(ctx: Context, slug: String) {
+        val p = prefs(ctx)
+        val atual = vestSlugs ?: emptySet()
+        if (slug in atual) return
+        vestSlugs = atual + slug
+        p.edit().putStringSet("vest", HashSet(vestSlugs!!)).apply()
+    }
+
+    /** Guarda os ids do índice de um curso do Vestibulares (para reconhecer os pedidos dele). */
+    @Synchronized
+    private fun anotarIdsVest(ctx: Context, texto: String) {
+        val novos = UUID_RX.findAll(texto).map { it.value.lowercase() }.toSet()
+        if (vestIds.containsAll(novos)) return
+        vestIds = vestIds + novos
+        prefs(ctx).edit().putStringSet("vest_ids", HashSet(vestIds)).apply()
+    }
+
+    /** Este pedido à api.estrategia.com é de um curso do Vestibulares? */
+    private fun urlEhVest(url: String): Boolean {
+        if (url.contains("/vestibulares/")) return true
+        val slugs = vestSlugs ?: return false
+        if (slugs.isEmpty()) return false
+        Regex("/courses/slug/([^/?#]+)").find(url)?.let { if (it.groupValues[1] in slugs) return true }
+        val ids = vestIds
+        return UUID_RX.findAll(url).any { it.value.lowercase() in ids }
+    }
 
     // ------------------------------------------------------------ cursos e login
 
@@ -114,7 +167,8 @@ object CursoApi {
         Ok.eh(slug) -> "${Ok.SITE}/video/myAlbums"
         YtSite.eh(slug) -> "${YtSite.SITE}/feed/playlists"
         ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/app/dashboard/cursos/${slug.removePrefix("ec-")}"
-        else -> "https://cj.estrategia.com/ldi/$slug"
+        ehVest(slug) -> "$SITE_VEST/ldi/$slug"
+        else -> "$SITE_CJ/ldi/$slug"
     }
 
     /** Cabeçalhos de acesso que o site usa na API (salvos quando o site é aberto). */
@@ -361,11 +415,15 @@ object CursoApi {
         val m = LinkedHashMap<String, String>()
         val host = runCatching { URL(url).host }.getOrDefault("")
         if (host.endsWith("estrategia.com")) {
-            runCatching { JSONObject(prefs(ctx).getString("cab", "{}")) }.getOrNull()?.let { o ->
+            val vest = urlEhVest(url)
+            // login do site do curso; sem ele ainda, o do outro site (mesma conta do Estratégia)
+            val chave = if (vest && prefs(ctx).contains("cab_vest")) "cab_vest" else if (!vest && !prefs(ctx).contains("cab") && prefs(ctx).contains("cab_vest")) "cab_vest" else "cab"
+            runCatching { JSONObject(prefs(ctx).getString(chave, "{}")) }.getOrNull()?.let { o ->
                 o.keys().forEach { k -> m[k] = o.optString(k) }
             }
-            m["Origin"] = "https://cj.estrategia.com"
-            m["Referer"] = "https://cj.estrategia.com/"
+            val site = if (vest) SITE_VEST else SITE_CJ
+            m["Origin"] = site
+            m["Referer"] = "$site/"
         } else if (host == "api.estrategiaconcursos.com.br") {
             runCatching { JSONObject(prefs(ctx).getString("cab_ec", "{}")) }.getOrNull()?.let { o ->
                 o.keys().forEach { k -> m[k] = o.optString(k) }
@@ -450,6 +508,7 @@ object CursoApi {
             toc = get(ctx, "$API/v3/mci/courses/slug/$slug/cached-toc")
             gravar(fToc, toc)
         }
+        if (ehVest(slug)) anotarIdsVest(ctx, toc)
         val raiz = JSONObject(toc).optJSONObject("data") ?: throw IOException("Índice do curso em formato inesperado.")
         val id = raiz.optString("id")
         var est = if (atualizar) null else ler(fEst)

@@ -232,11 +232,14 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var origemPagina = "https://cj.estrategia.com"
 
     @Volatile private var ultimoCab = 0L
+    @Volatile private var ultimaChaveCab = "cab"
     private val ultimoCabGr = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** Guarda o curso aberto e o login que o site usa (para as playlists). */
     private fun guardarAcesso(url: String?) {
-        Regex("cj\\.estrategia\\.com/ldi/([^/?#]+)").find(url ?: "")?.groupValues?.get(1)?.let { slug ->
+        Regex("(cj|vestibulares)\\.estrategia\\.com/ldi/([^/?#]+)").find(url ?: "")?.groupValues?.let { g ->
+            val slug = g[2]
+            if (g[1] == "vestibulares") CursoApi.marcarVest(this, slug)
             CursoApi.registrarCurso(this, slug)
             CursoApi.selecionar(this, slug)
         }
@@ -328,7 +331,8 @@ class MainActivity : AppCompatActivity() {
         webView.evaluateJavascript("JSON.stringify({cj:window.__mpCab||{},ec:window.__mpCabEc||{}})") { bruto ->
             runCatching {
                 val o = JSONObject(JSONTokener(bruto).nextValue() as String)
-                listOf("cj" to "cab", "ec" to "cab_ec").forEach { (k, chave) ->
+                val cabEst = if ((url ?: "").contains("vestibulares.estrategia.com")) "cab_vest" else "cab"
+                listOf("cj" to cabEst, "ec" to "cab_ec").forEach { (k, chave) ->
                     val x = o.optJSONObject(k) ?: return@forEach
                     val m = HashMap<String, String>()
                     x.keys().forEach { n -> m[n] = x.optString(n) }
@@ -383,9 +387,11 @@ class MainActivity : AppCompatActivity() {
                 runCatching { CursoApi.salvarFormatoItem(this, request.url.encodedQuery) }
             }
             val agora = System.currentTimeMillis()
-            if (agora - ultimoCab > 15_000) {
-                ultimoCab = agora
-                runCatching { CursoApi.salvarCabecalhos(this, HashMap(request.requestHeaders), null) }
+            // o login de cada site do Estratégia (Carreiras Jurídicas / Vestibulares) fica separado
+            val chave = if (origemPagina.contains("vestibulares.estrategia.com")) "cab_vest" else "cab"
+            if (agora - ultimoCab > 15_000 || chave != ultimaChaveCab) {
+                ultimoCab = agora; ultimaChaveCab = chave
+                runCatching { CursoApi.salvarCabecalhos(this, HashMap(request.requestHeaders), null, chave) }
             }
         }
         // login do Estratégia Concursos (guardado à parte: é outro sistema)

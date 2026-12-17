@@ -396,31 +396,54 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         }
         pSub = TextView(this).apply { setTextColor(cor(R.color.mp_texto2)); textSize = 13.5f; setPadding(dp(18), 0, dp(18), 0) }
         conteudo.addView(pTitulo); conteudo.addView(pSub)
-        // ações: todas à vista, ícone com nome curto (sem rolar para o lado)
+        // ações: todas à vista, num cartão de vidro do tema; ícone grande num círculo e nome curto
         val acoes = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(8), dp(10), dp(8), dp(2))
+            setPadding(dp(4), dp(14), dp(4), dp(12))
+            background = Ui.cartao(this@PlaylistPlayerActivity, 26f)
+            elevation = dp(2).toFloat()
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         }
         fun acao(icone: Int, nome: String, f: () -> Unit): Acao {
             val i = ImageView(this).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) }
             val r = TextView(this).apply {
-                text = nome; textSize = 11.5f; gravity = Gravity.CENTER
-                setTextColor(cor(R.color.mp_texto2)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                text = nome; textSize = 13f; gravity = Gravity.CENTER
+                setTextColor(cor(R.color.mp_texto2)); maxLines = 1
+                // nomes maiores ("Auto 720p", "No Wi-Fi") encolhem um pouco em vez de serem cortados
+                androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 9, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             }
             val cx = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(2), dp(8), dp(2), dp(8))
-                background = fundoToque(false)
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(1), dp(2), dp(1), dp(2))
                 isClickable = true
                 contentDescription = nome
                 setOnClickListener { f() }
             }
-            // ícone dentro de um círculo suave
-            val circulo = FrameLayout(this).apply { background = Ui.fundo(cor(R.color.mp_superficie2), dp(21).toFloat()) }
-            circulo.addView(i, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
-            cx.addView(circulo, LinearLayout.LayoutParams(dp(42), dp(42)))
-            cx.addView(r, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+            // ícone num círculo: suave quando desligado, preenchido na cor do tema quando ligado
+            val circulo = FrameLayout(this).apply {
+                background = Ui.fundo(circuloInativo(), dp(26).toFloat())
+                foreground = android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf((cor(R.color.mp_destaque) and 0x00FFFFFF) or 0x33000000), null,
+                    Ui.fundo(Color.WHITE, dp(26).toFloat()))
+            }
+            circulo.addView(i, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
+            cx.addView(circulo, LinearLayout.LayoutParams(dp(52), dp(52)))
+            cx.addView(r, LinearLayout.LayoutParams(-1, dp(20)).apply { topMargin = dp(7) })
+            // toque: o círculo afunda de leve e volta
+            cx.setOnTouchListener { _, ev ->
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        circulo.animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).start()
+                        circulo.foreground?.setHotspot(circulo.width / 2f, circulo.height / 2f); circulo.isPressed = true
+                    }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        circulo.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(android.view.animation.OvershootInterpolator(2.5f)).start()
+                        circulo.isPressed = false
+                    }
+                }
+                false
+            }
             acoes.addView(cx, LinearLayout.LayoutParams(0, -2, 1f))
             return Acao(cx, i, r)
         }
@@ -431,7 +454,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         pBaixar = acao(R.drawable.ms_baixar, "Baixar") { baixarEste() }
         pFlutuar = acao(R.drawable.ms_flutuar, "Flutuante") { alternarFlutuar() }
         pintarFlutuar()
-        conteudo.addView(acoes)
+        conteudo.addView(acoes, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(14), dp(12), dp(2)) })
         avisoNotif = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -962,8 +985,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             if (n > 0) "${c.currentMediaItemIndex + 1} de $n" else null).joinToString("  ·  ")
         // logotipo do site do curso antes do nome do capítulo
         if (PlaylistAtual.slug.isNotBlank() && pSub.compoundDrawablesRelative[0] == null) {
-            pSub.setCompoundDrawablesRelative(Plataforma.logoTexto(this, PlaylistAtual.slug, 18), null, null, null)
-            pSub.compoundDrawablePadding = dp(8)
+            pSub.setCompoundDrawablesRelative(Plataforma.logoTexto(this, PlaylistAtual.slug, 24), null, null, null)
+            pSub.compoundDrawablePadding = dp(10)
             pSub.gravity = Gravity.CENTER_VERTICAL
         }
         val ok = Progresso.de(this, item.mediaId).concluido
@@ -986,9 +1009,13 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         a.icone.setImageResource(icone)
         a.icone.imageTintList = ColorStateList.valueOf(cor(if (ativa) corAtiva else R.color.mp_icone))
         a.rotulo.setTextColor(cor(if (ativa) corAtiva else R.color.mp_texto2))
+        a.rotulo.setTypeface(Typeface.create(a.rotulo.typeface, if (ativa) Typeface.BOLD else Typeface.NORMAL))
         (a.icone.parent as? View)?.background = Ui.fundo(
-            if (ativa) (cor(corAtiva) and 0x00FFFFFF) or 0x2E000000 else cor(R.color.mp_superficie2), dp(21).toFloat())
+            if (ativa) (cor(corAtiva) and 0x00FFFFFF) or 0x38000000 else circuloInativo(), dp(26).toFloat())
     }
+
+    /** Círculo de uma ação desligada: um véu leve da cor do tema (aparece no claro e no escuro). */
+    private fun circuloInativo() = (cor(R.color.mp_destaque) and 0x00FFFFFF) or (if (App.brilho.escuro) 0x1F000000 else 0x12000000)
 
     // ---- velocidade (fica salva para as próximas aulas): 0,5x a 3x, de 0,05 em 0,05
     private val velocidades = floatArrayOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.25f, 2.5f, 3f)

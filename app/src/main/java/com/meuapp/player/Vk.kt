@@ -97,7 +97,7 @@ object Vk {
     }
 
     /** Chama um método da API (renova o código e espera quando o VK pede calma). */
-    fun chamar(ctx: Context, metodo: String, params: Map<String, String>, base: String = API, insistir: Int = 5): JSONObject {
+    fun chamar(ctx: Context, metodo: String, params: Map<String, String>, base: String = API, insistir: Int = 5, anotar: Boolean = true): JSONObject {
         var forcar = false
         var ultimo = 0
         repeat(insistir) { tentativa ->
@@ -114,7 +114,7 @@ object Vk {
         }
         // chamada opcional (insistir < 5) não é falha de verdade: só anota
         val msg = "$metodo: sem resposta depois de $insistir tentativas (erro $ultimo)"
-        if (insistir < 5) Registro.info(ctx, "VK", msg) else Registro.erro(ctx, "VK", msg)
+        if (!anotar) Unit else if (insistir < 5) Registro.info(ctx, "VK", msg) else Registro.erro(ctx, "VK", msg)
         throw IOException("VK não respondeu ($metodo).")
     }
 

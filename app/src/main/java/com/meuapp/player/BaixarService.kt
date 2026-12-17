@@ -475,7 +475,9 @@ class BaixarService : Service() {
                     else contentResolver.delete(uri, null, null) > 0
                 }.getOrDefault(false)
             }
-            Registro.info(this, "VK", "enviado: \"${item.titulo.take(60)}\" → lista \"${r.lista}\"" + if (apagou) " (apagado do celular)" else "")
+            Registro.info(this, "VK", "enviado: \"${item.titulo.take(60)}\" → lista \"${r.lista}\"" +
+                (if (r.pendente) " (o VK ainda está processando — entra na lista daqui a pouco)" else " (conferido na lista)") +
+                if (apagou) " (apagado do celular)" else "")
             Downloads.alterar(this, id) {
                 it.vk = "ok"; it.vkVideo = r.chave; it.vkLista = r.lista; it.vkProgresso = 100; it.vkErro = null
                 if (apagou) it.uri = null

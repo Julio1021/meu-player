@@ -117,7 +117,8 @@ object VkEnvio {
 
     // ---------------------------------------------------------------- envio
 
-    class Resultado(val chave: String, val lista: String)
+    /** [pendente]: o VK ainda estava processando o vídeo e a entrada na lista ficou para daqui a pouco. */
+    class Resultado(val chave: String, val lista: String, val pendente: Boolean = false)
 
     /**
      * Envia o arquivo [uri] da aula [item] e põe na lista certa. Devolve "dono_id"
@@ -148,19 +149,26 @@ object VkEnvio {
             throw e
         }
 
-        // 3) garante que está na lista (o album_id do video.save às vezes é ignorado) e na ordem.
-        // Logo depois do envio o VK costuma responder "aguarde" (o vídeo já entrou pela reserva):
-        // uma tentativa curta basta — insistir só gastava ~6 s por aula e enchia o registro de erros.
-        val naLista = runCatching {
-            Vk.chamar(ctx, "video.addToAlbum", mapOf("target_id" to dono, "album_ids" to lista, "owner_id" to vdono, "video_id" to "$vid"), insistir = 2)
-        }
-        naLista.exceptionOrNull()?.let { e ->
-            // lista apagada no VK: cria de novo e tenta mais uma vez
-            if (destino(ctx) != FIXA && (e.message ?: "").contains("album", true)) {
-                esquecerLista(ctx, item)
-                runCatching {
-                    val (nova, _) = listaPara(ctx, item)
-                    Vk.chamar(ctx, "video.addToAlbum", mapOf("target_id" to dono, "album_ids" to nova, "owner_id" to vdono, "video_id" to "$vid"))
+        // 3) garante que está na lista. O album_id do video.save quase sempre já resolve; logo depois
+        // do envio o VK ainda está processando o vídeo e o addToAlbum responde "erro 10" (falha
+        // interna) — então primeiro confere, e só se não estiver tenta pôr. Não deu: fica anotado
+        // e o app põe na lista na próxima oportunidade (próximo envio ou volta da rede).
+        var pendente = false
+        if (estaNaLista(ctx, dono, vdono, vid, lista) != true) {
+            val naLista = runCatching {
+                Vk.chamar(ctx, "video.addToAlbum", mapOf("target_id" to dono, "album_ids" to lista, "owner_id" to vdono, "video_id" to "$vid"),
+                    insistir = 2, anotar = false)
+            }
+            naLista.exceptionOrNull()?.let { e ->
+                // lista apagada no VK: cria de novo e tenta mais uma vez
+                if (destino(ctx) != FIXA && (e.message ?: "").contains("album", true)) {
+                    esquecerLista(ctx, item)
+                    val nova = runCatching { listaPara(ctx, item).first }.getOrNull()
+                    if (nova != null && runCatching {
+                            Vk.chamar(ctx, "video.addToAlbum", mapOf("target_id" to dono, "album_ids" to nova, "owner_id" to vdono, "video_id" to "$vid"))
+                        }.isFailure) { anotarFaltaLista(ctx, "${vdono}_$vid", nova); pendente = true }
+                } else if (estaNaLista(ctx, dono, vdono, vid, lista) != true) {
+                    anotarFaltaLista(ctx, "${vdono}_$vid", lista); pendente = true
                 }
             }
         }
@@ -171,7 +179,70 @@ object VkEnvio {
                 "owner_id" to vdono, "video_id" to "$vid", "after_owner_id" to od, "after_video_id" to ov))
         }
         prefs(ctx).edit().putString("ultimo:$lista", "${vdono}_$vid").apply()
-        return Resultado("${vdono}_$vid", nomeLista)
+        // aproveita: põe na lista os de envios anteriores que ficaram de fora (já processados a esta altura)
+        runCatching { conferirFaltaLista(ctx, exceto = "${vdono}_$vid") }
+        return Resultado("${vdono}_$vid", nomeLista, pendente)
+    }
+
+    // ---------------------------------------------------------------- vídeos que ainda não entraram na lista
+
+    /** O vídeo já está na lista? null = o VK não respondeu (não dá para saber). */
+    private fun estaNaLista(ctx: Context, dono: String, vdono: String, vid: Long, lista: String): Boolean? = runCatching {
+        val r = Vk.chamar(ctx, "video.getAlbumsByVideo", mapOf("target_id" to dono, "owner_id" to vdono, "video_id" to "$vid"),
+            insistir = 2, anotar = false).opt("response")
+        val arr = (r as? org.json.JSONArray) ?: (r as? org.json.JSONObject)?.optJSONArray("items") ?: return@runCatching null
+        (0 until arr.length()).any { i ->
+            val x = arr.opt(i)
+            ((x as? org.json.JSONObject)?.optLong("id")?.toString() ?: x?.toString()) == lista
+        }
+    }.getOrNull()
+
+    private fun faltam(ctx: Context) = runCatching { org.json.JSONObject(prefs(ctx).getString("faltaLista", "{}")!!) }
+        .getOrElse { org.json.JSONObject() }
+
+    private fun anotarFaltaLista(ctx: Context, chave: String, lista: String) = synchronized(this) {
+        val f = faltam(ctx)
+        f.put(chave, org.json.JSONObject().put("l", lista).put("n", 0))
+        prefs(ctx).edit().putString("faltaLista", f.toString()).apply()
+    }
+
+    /** Quantos vídeos enviados ainda esperam entrar na lista. */
+    fun quantosForaDaLista(ctx: Context) = faltam(ctx).length()
+
+    /**
+     * Põe na lista os vídeos que o VK recusou logo depois do envio (ainda processando).
+     * Confere antes de pôr; desiste de um vídeo depois de 6 rodadas sem sucesso (e avisa no registro).
+     */
+    fun conferirFaltaLista(ctx: Context, exceto: String? = null) {
+        val dono = Vk.usuario(ctx) ?: return
+        val f = synchronized(this) { faltam(ctx) }
+        if (f.length() == 0) return
+        val resolvidos = ArrayList<String>()
+        val desistidos = ArrayList<String>()
+        for (chave in f.keys().asSequence().toList()) {
+            if (chave == exceto) continue
+            val o = f.optJSONObject(chave) ?: continue
+            val lista = o.optString("l")
+            val (vdono, vidS) = chave.split('_', limit = 2).let { (it.getOrNull(0) ?: "") to (it.getOrNull(1) ?: "") }
+            val vid = vidS.toLongOrNull() ?: continue
+            val ok = estaNaLista(ctx, dono, vdono, vid, lista) == true || runCatching {
+                Vk.chamar(ctx, "video.addToAlbum", mapOf("target_id" to dono, "album_ids" to lista, "owner_id" to vdono, "video_id" to "$vid"),
+                    insistir = 2, anotar = false)
+            }.isSuccess || estaNaLista(ctx, dono, vdono, vid, lista) == true
+            if (ok) resolvidos += chave
+            else if (o.optInt("n") + 1 >= 6) desistidos += chave
+            else o.put("n", o.optInt("n") + 1)
+            Thread.sleep(340)
+        }
+        synchronized(this) {
+            val atual = faltam(ctx)
+            for (k in resolvidos + desistidos) atual.remove(k)
+            for (k in f.keys()) if (k !in resolvidos && k !in desistidos && atual.has(k)) atual.put(k, f.optJSONObject(k))
+            prefs(ctx).edit().putString("faltaLista", atual.toString()).apply()
+        }
+        if (resolvidos.isNotEmpty()) Registro.info(ctx, "VK", "${resolvidos.size} vídeo(s) enviado(s) antes entraram na lista agora")
+        if (desistidos.isNotEmpty()) Registro.erro(ctx, "VK", "${desistidos.size} vídeo(s) enviado(s) não entraram na lista depois de várias tentativas — " +
+            "estão na sua conta do VK, em \"Meus vídeos\"; ponha na lista por lá")
     }
 
     private fun nomeArquivo(item: Downloads.Item) = BaixarService.nomeSeguro(item.titulo) + ".mp4"
@@ -318,6 +389,8 @@ object VkEnvio {
     /** Aulas esperando Wi-Fi (ou cujo envio foi interrompido): manda agora, se a rede permitir. */
     fun retomarPendentes(ctx: Context) {
         if (!conectado(ctx) || !redeOk(ctx)) return
+        // vídeos enviados que o VK ainda não tinha posto na lista (fora da thread principal)
+        if (quantosForaDaLista(ctx) > 0) Thread { runCatching { conferirFaltaLista(ctx) } }.start()
         // com o envio automático desligado, só os que foram pedidos (ex.: vídeos do Drive "enviar ao VK")
         Downloads.lista(ctx).filter { it.status == Downloads.CONCLUIDO && it.uri != null &&
             (it.vk == "aguardando" || it.vkParado()) && (auto(ctx) || pedido(it)?.optBoolean("enviar_vk") == true) }

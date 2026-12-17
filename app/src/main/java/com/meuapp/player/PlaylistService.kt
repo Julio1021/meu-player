@@ -195,6 +195,53 @@ class PlaylistService : MediaSessionService() {
     }
     private val zerarTentativas = Runnable { tentativas = 0 }
 
+    // ---- enquanto tenta retomar, o serviço fica em 1º plano e a CPU acordada.
+    // Sem isso, na falha o Media3 tira o serviço do 1º plano (player parado) e o Android corta a
+    // internet do app em 2º plano — todas as tentativas seguintes davam "Unable to resolve host"
+    // (EAI_NODATA) até desistir, mesmo com o sinal de volta. Falta de rede espera até 10 min.
+    private var recuperando = false
+    private var recuperandoDesde = 0L
+    private var redeBloqueada = false
+    private var avisouEspera = false
+    private var travaRecuperacao: android.os.PowerManager.WakeLock? = null
+    private val ESPERA_REDE_MAX = 10 * 60_000L
+    private val ESPERA_REDE_INTERVALO = 30_000L
+
+    private fun comecarRecuperacao() {
+        if (!recuperando) { recuperando = true; recuperandoDesde = System.currentTimeMillis(); avisouEspera = false }
+        runCatching {
+            val t = travaRecuperacao ?: (getSystemService(POWER_SERVICE) as android.os.PowerManager)
+                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "MeuPlayer:retomar").apply { setReferenceCounted(false) }
+                .also { travaRecuperacao = it }
+            t.acquire(ESPERA_REDE_MAX + 60_000L)
+        }
+        sessao?.let { s -> runCatching { onUpdateNotification(s, true) } }
+    }
+
+    private fun encerrarRecuperacao() {
+        if (!recuperando && travaRecuperacao?.isHeld != true) return
+        recuperando = false
+        runCatching { travaRecuperacao?.takeIf { it.isHeld }?.release() }
+        // devolve ao Media3 a decisão normal (tocando: 1º plano; parado: pode sair)
+        sessao?.let { s ->
+            val p = s.player
+            runCatching { onUpdateNotification(s, p.playWhenReady && (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING)) }
+        }
+    }
+
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        super.onUpdateNotification(session, startInForegroundRequired || recuperando)
+    }
+
+    /** Falha por falta de internet (sem sinal, DNS, rede bloqueada) — não é defeito do vídeo nem do servidor. */
+    private fun faltaRede(e: androidx.media3.common.PlaybackException): Boolean =
+        e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+        e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+        generateSequence<Throwable>(e) { it.cause }.take(8).any {
+            it is java.net.UnknownHostException || it is java.net.ConnectException || it is java.net.SocketTimeoutException ||
+            it is java.net.NoRouteToHostException || (it.message ?: "").contains("sem conexão", true)
+        }
+
     /** O servidor de vídeo do VK não aceitou a conexão, com a internet do celular funcionando. */
     private fun servidorVkFora(p: Player): Boolean {
         val e = p.playerError ?: return false
@@ -337,6 +384,11 @@ class PlaylistService : MediaSessionService() {
 
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) player.currentMediaItem?.mediaId?.let { Progresso.marcar(this@PlaylistService, it, true) }
+                // voltou a carregar/tocar depois de uma falha: a recuperação deu certo
+                if (recuperando && player.playerError == null && (state == Player.STATE_READY || state == Player.STATE_ENDED)) {
+                    if (avisouEspera) Registro.info(this@PlaylistService, "Player", "a conexão voltou — aula retomada de onde parou")
+                    encerrarRecuperacao()
+                }
             }
 
             override fun onPlaybackParametersChanged(pp: androidx.media3.common.PlaybackParameters) { aplicarControles() }
@@ -360,12 +412,26 @@ class PlaylistService : MediaSessionService() {
                     ErrosPlayer.anotar(this@PlaylistService, player, error, tentativas + 1, !telaAtiva, false)
                     return
                 }
-                val retoma = recuperavel(error) && tentativas < esperas.size
-                ErrosPlayer.anotar(this@PlaylistService, player, error, tentativas + 1, !telaAtiva, retoma)
+                if (!recuperando) recuperandoDesde = System.currentTimeMillis()
+                val semRede = faltaRede(error)
+                // falta de internet: depois das 6 tentativas rápidas, continua esperando a rede (até 10 min)
+                val esperandoRede = semRede && tentativas >= esperas.size &&
+                    System.currentTimeMillis() - recuperandoDesde < ESPERA_REDE_MAX
+                val retoma = recuperavel(error) && (tentativas < esperas.size || esperandoRede)
+                // na espera longa não anota cada tentativa (encheria o registro): só a 1ª e o fim
+                if (!esperandoRede || !avisouEspera) ErrosPlayer.anotar(this@PlaylistService, player, error, tentativas + 1, !telaAtiva, retoma)
+                if (esperandoRede && !avisouEspera) {
+                    avisouEspera = true
+                    Registro.info(this@PlaylistService, "Player", "sem internet para o app" +
+                        (if (redeBloqueada) " (o Android bloqueou a rede do app)" else "") +
+                        " — esperando a conexão voltar para continuar (até 10 min)")
+                }
                 handler.removeCallbacks(zerarTentativas)
-                if (!retoma) return
+                if (!retoma) { encerrarRecuperacao(); return }
+                comecarRecuperacao()
                 handler.removeCallbacks(retomar)
-                handler.postDelayed(retomar, esperas[tentativas++])
+                handler.postDelayed(retomar, if (tentativas < esperas.size) esperas[tentativas] else ESPERA_REDE_INTERVALO)
+                tentativas++
             }
         })
 
@@ -440,7 +506,18 @@ class PlaylistService : MediaSessionService() {
                 override fun onAvailable(n: Network) {
                     handler.post {
                         val p = sessao?.player ?: return@post
-                        if (p.playerError != null && tentativas < esperas.size) { handler.removeCallbacks(retomar); handler.postDelayed(retomar, 800) }
+                        if (p.playerError != null && recuperando) { handler.removeCallbacks(retomar); handler.postDelayed(retomar, 800) }
+                    }
+                }
+                // o Android bloqueia/libera a internet do app (economia de bateria/dados em 2º plano)
+                override fun onBlockedStatusChanged(n: Network, bloqueada: Boolean) {
+                    handler.post {
+                        if (bloqueada == redeBloqueada) return@post
+                        redeBloqueada = bloqueada
+                        val p = sessao?.player ?: return@post
+                        if (bloqueada && p.playWhenReady)
+                            Registro.info(this@PlaylistService, "Player", "o Android bloqueou a internet do app" + if (!telaAtiva) " em 2º plano" else "")
+                        if (!bloqueada && p.playerError != null && recuperando) { handler.removeCallbacks(retomar); handler.postDelayed(retomar, 800) }
                     }
                 }
             }
@@ -704,6 +781,8 @@ class PlaylistService : MediaSessionService() {
 
     override fun onDestroy() {
         instancia = null
+        recuperando = false
+        runCatching { travaRecuperacao?.takeIf { it.isHeld }?.release() }
         rede.shutdownNow()
         handler.removeCallbacks(reconferirQualidade)
         redeCallback?.let { cb -> runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(cb) } }

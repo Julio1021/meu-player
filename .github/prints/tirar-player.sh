@@ -10,6 +10,8 @@ adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb shell settings put system accelerometer_rotation 0
+adb shell settings put global hide_error_dialogs 1
+adb shell settings put secure anr_show_background 0
 adb shell settings put system user_rotation 0
 adb logcat -c
 
@@ -46,6 +48,7 @@ adb shell am start -W -n $P/.CapituloActivity --es slug ec-999 --es capitulo 501
 B=$(centro "Parte 01 - Princ"); echo "parte 01: $B"; [ -n "$B" ] && adb shell input tap $B
 sleep 8; semAnr; sleep 1; foto p02_player
 # rola a lista até o botão de topo aparecer
+semAnr
 adb shell input swipe 540 2000 540 900 300; sleep 1
 adb shell input swipe 540 2000 540 900 300; sleep 3; foto p03_lista_rolada; xml p03
 T=$(centro "Voltar ao topo"); echo "botao topo: $T"

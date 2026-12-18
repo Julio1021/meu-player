@@ -115,7 +115,7 @@ class IconeLua(ctx: Context) : View(ctx) {
 
 /**
  * Cadeado em estilo ícone (branco, liso, fechadura vazada).
- * Abre (a alça sobe e gira) e fecha com um balanço curto; [abrir]/[fechar] animam.
+ * Desenho do cadeado padrão; ao abrir a alça sobe reta, ao fechar desce. [abrir]/[fechar] animam.
  */
 class IconeCadeado(ctx: Context) : View(ctx) {
     /** 0 = fechado, 1 = aberto. */
@@ -134,20 +134,19 @@ class IconeCadeado(ctx: Context) : View(ctx) {
         anim?.cancel()
         if (!animacoesLigadas() || !isAttachedToWindow) { abertura = alvo; aoTerminar?.invoke(); return }
         anim = ValueAnimator.ofFloat(abertura, alvo).apply {
-            duration = 300; interpolator = OvershootInterpolator(2.2f)
+            duration = 260; interpolator = OvershootInterpolator(1.4f)
             addUpdateListener { abertura = it.animatedValue as Float }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(a: android.animation.Animator) { aoTerminar?.invoke() }
             })
             start()
         }
-        // balanço do corpo, como um cadeado de verdade ao ser mexido
-        animate().cancel(); rotation = 0f
-        animate().rotation(if (alvo > 0.5f) -9f else 7f).setDuration(90).withEndAction {
-            animate().rotation(if (alvo > 0.5f) 5f else -4f).setDuration(110).withEndAction {
-                animate().rotation(0f).setDuration(120).start()
-            }.start()
-        }.start()
+    }
+
+    /** Toque no botão: a alça sobe um pouco e desce fechando; depois chama [aoTerminar]. */
+    fun balancar(aoTerminar: (() -> Unit)? = null) {
+        if (!animacoesLigadas() || !isAttachedToWindow) { aoTerminar?.invoke(); return }
+        mover(0.6f) { mover(0f, aoTerminar) }
     }
 
     override fun onDetachedFromWindow() { anim?.cancel(); super.onDetachedFromWindow() }
@@ -155,40 +154,35 @@ class IconeCadeado(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val s = min(width, height).toFloat()
         if (s <= 0f) return
+        // grade de 24 (a do ícone de cadeado padrão): corpo 4..20 × 9..22, alça de raio 4 centrada em (12, 7)
+        val u = s / 24f
         val ox = (width - s) / 2f; val oy = (height - s) / 2f
-        val a = abertura.coerceIn(-0.2f, 1.25f)
+        fun x(v: Float) = ox + v * u
+        fun y(v: Float) = oy + v * u
+        val a = abertura.coerceIn(0f, 1.2f)
 
-        // corpo
-        corpo.set(ox + s * 0.20f, oy + s * 0.46f, ox + s * 0.80f, oy + s * 0.90f)
-        val raio = s * 0.10f
-
-        // alça: U invertido em traço branco; aberta, sobe e gira em torno da perna direita
-        val esp = s * 0.10f
-        val xe = ox + s * 0.34f; val xd = ox + s * 0.66f
-        val topo = oy + s * 0.12f
-        val baseY = corpo.top + s * 0.04f
+        // alça: sobe reta ao abrir (sem girar)
+        val esp = 2.2f * u
         alca.reset()
-        alca.moveTo(xe, baseY)
-        alca.lineTo(xe, oy + s * 0.30f)
-        alca.cubicTo(xe, topo - s * 0.02f, xd, topo - s * 0.02f, xd, oy + s * 0.30f)
-        alca.lineTo(xd, baseY)
+        alca.moveTo(x(8f), y(10f))
+        alca.lineTo(x(8f), y(7f))
+        alca.arcTo(RectF(x(8f), y(3f), x(16f), y(11f)), 180f, 180f, false)
+        alca.lineTo(x(16f), y(10f))
         c.save()
-        c.translate(0f, -s * 0.12f * a)
-        c.rotate(-24f * a, xd, baseY)
+        c.translate(0f, -3.5f * u * a)
         p.shader = null; p.xfermode = null
-        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = esp
-        p.color = Color.WHITE
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.BUTT; p.strokeWidth = esp; p.color = Color.WHITE
         c.drawPath(alca, p)
         c.restore()
 
-        // corpo branco liso com a fechadura vazada
+        // corpo com a fechadura vazada
         val camada = c.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
         p.style = Paint.Style.FILL; p.color = Color.WHITE
-        c.drawRoundRect(corpo, raio, raio, p)
+        corpo.set(x(4f), y(9.5f), x(20f), y(22f))
+        c.drawRoundRect(corpo, 2.2f * u, 2.2f * u, p)
         p.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-        val kx = corpo.centerX(); val ky = corpo.top + corpo.height() * 0.42f
-        c.drawCircle(kx, ky, s * 0.06f, p)
-        c.drawRoundRect(kx - s * 0.025f, ky, kx + s * 0.025f, ky + s * 0.14f, s * 0.02f, s * 0.02f, p)
+        c.drawCircle(x(12f), y(15f), 1.9f * u, p)
+        c.drawRect(x(11.2f), y(15f), x(12.8f), y(18.4f), p)
         p.xfermode = null
         c.restoreToCount(camada)
     }

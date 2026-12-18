@@ -320,29 +320,33 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             textSize = 13f; setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER_VERTICAL
             compoundDrawablePadding = dp(6)
-            setPadding(dp(12), dp(8), dp(14), dp(8))
+            setPadding(dp(12), 0, dp(14), 0)
             setOnClickListener { alternarConcluida() }
         }
         chipQualidade = TextView(this).apply {
             textSize = 12.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(16).toFloat())
+            gravity = Gravity.CENTER; minWidth = dp(44)
+            setPadding(dp(12), 0, dp(12), 0)
+            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(18).toFloat())
             setOnClickListener { escolherQualidade() }
         }
         chipVelocidade = TextView(this).apply {
             textSize = 12.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(16).toFloat())
+            gravity = Gravity.CENTER; minWidth = dp(44)
+            setPadding(dp(12), 0, dp(12), 0)
+            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(18).toFloat())
             contentDescription = "Velocidade"
             setOnClickListener { escolherVelocidade() }
         }
-        topo.addView(chipVelocidade, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
-        topo.addView(chipQualidade, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
+        // todos os botões do topo com a mesma altura, alinhados
+        val ALT = dp(36)
+        topo.addView(chipVelocidade, LinearLayout.LayoutParams(-2, ALT).apply { rightMargin = dp(8) })
+        topo.addView(chipQualidade, LinearLayout.LayoutParams(-2, ALT).apply { rightMargin = dp(8) })
         // timer de suspensão: lua branca (anel do tempo que esvazia e estrelas que piscam) + tempo restante.
         // Tocar: escolher; segurar: +15 min (ou liga 15 min)
         chipTimer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(5), dp(3), dp(5), dp(3))
+            setPadding(dp(9), 0, dp(9), 0); minimumWidth = dp(44)
             background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(18).toFloat())
             contentDescription = "Timer de suspensão. Toque para escolher; segure para mais 15 minutos"
             setOnClickListener { escolherTimer() }
@@ -356,31 +360,31 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             }
         }
         luaTimer = IconeLua(this)
-        chipTimer.addView(luaTimer, LinearLayout.LayoutParams(dp(30), dp(30)))
+        chipTimer.addView(luaTimer, LinearLayout.LayoutParams(dp(26), dp(26)))
         textoTimer = TextView(this).apply {
             textSize = 12.5f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
             setPadding(dp(2), 0, dp(6), 0); visibility = View.GONE
             fontFeatureSettings = "tnum"   // números de largura igual: o chip não "dança" a cada segundo
         }
         chipTimer.addView(textoTimer, LinearLayout.LayoutParams(-2, -2))
-        topo.addView(chipTimer, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
+        topo.addView(chipTimer, LinearLayout.LayoutParams(-2, ALT).apply { rightMargin = dp(8) })
         // travar: cadeado branco num círculo como os outros botões; ao tocar, a alça desce e fecha, e então trava
-        cadeadoTopo = IconeCadeado(this).apply { abertura = 0.35f }
+        cadeadoTopo = IconeCadeado(this)
         botaoTravar = FrameLayout(this).apply {
-            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(22).toFloat())
+            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(18).toFloat())
             foreground = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(Color.parseColor("#40FFFFFF")), null,
-                Ui.fundo(Color.WHITE, dp(22).toFloat()))
+                Ui.fundo(Color.WHITE, dp(18).toFloat()))
             contentDescription = "Travar a tela (ignora toques)"
             isClickable = true; isFocusable = true
-            addView(cadeadoTopo, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
+            addView(cadeadoTopo, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
             setOnClickListener {
                 if (travado) return@setOnClickListener
                 performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                cadeadoTopo.fechar { travar(); cadeadoTopo.abertura = 0.35f }
+                cadeadoTopo.balancar { travar() }
             }
         }
-        topo.addView(botaoTravar, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(8) })
-        topo.addView(concluida)
+        topo.addView(botaoTravar, LinearLayout.LayoutParams(dp(44), ALT).apply { rightMargin = dp(8) })
+        topo.addView(concluida, LinearLayout.LayoutParams(-2, ALT))
         botaoListaTopo = botao(R.drawable.ms_playlist, "Lista de vídeos") { mostrarLista() }
         topo.addView(botaoListaTopo, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(6) })
         areaVideo.addView(topo, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))

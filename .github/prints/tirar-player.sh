@@ -11,6 +11,7 @@ adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put global hide_error_dialogs 1
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put secure anr_show_background 0
 adb shell settings put system user_rotation 0
 adb logcat -c
@@ -84,13 +85,15 @@ if adb shell dumpsys window displays | grep -q 'mRotation=0\|mRotation=ROTATION_
   echo "não girou pelo sistema: usando o botão de tela cheia"
   adb shell input tap 540 400; sleep 0.6; adb shell input tap 1012 655; sleep 4; orient tela_cheia
 fi
-for i in 1 2 3; do
-  adb shell input tap 1200 500; sleep 0.5
-  L=$(centro1 "Travar a tela"); echo "travar paisagem: $L"
-  [ -n "$L" ] && { adb shell input tap $L; break; }
-done
+G=$(centro1 "Got it"); [ -n "$G" ] && { adb shell input tap $G; sleep 1; }
+# o botão do cadeado fica no alto, perto do Concluir
+adb shell input tap 1200 500; sleep 0.5; adb shell input tap 1892 67
 sleep 1.5; foto p12_paisagem_travada; xml p12
-adb shell wm user-rotation lock 0; adb shell settings put system user_rotation 0; sleep 4; orient final; foto p13_paisagem_virou_pe; xml p13
+# destravar deitado: tocar e logo tocar no cadeado embaixo
+adb shell input tap 600 500; sleep 0.6; foto p12b_cadeado_deitado
+adb shell input tap 600 500; sleep 0.4; adb shell input tap 1200 940
+sleep 2; foto p13_paisagem_destravada; xml p13
+adb shell wm user-rotation lock 0; adb shell settings put system user_rotation 0
 adb logcat -d > $OUT/logcat.txt
 grep -n -A30 "FATAL EXCEPTION" $OUT/logcat.txt | head -80 || true
 ls -la $OUT

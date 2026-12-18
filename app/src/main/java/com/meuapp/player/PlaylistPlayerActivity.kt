@@ -1919,22 +1919,23 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         atalhoAtual = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), 0, dp(16), 0)
-            background = Ui.fundo(cor(R.color.mp_fundo), dp(22).toFloat(), dp(1), (destaque and 0x00FFFFFF) or 0x40000000)
-            foreground = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf((destaque and 0x00FFFFFF) or 0x26000000), null,
+            // cor sólida do tema (igual ao botão de topo): nada da lista aparece por trás
+            background = Ui.fundo(destaque or 0xFF000000.toInt(), dp(22).toFloat())
+            foreground = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), null,
                 Ui.fundo(Color.WHITE, dp(22).toFloat()))
             elevation = dp(6).toFloat()
             contentDescription = "Ir para a aula que está tocando"
             addView(ImageView(this@PlaylistPlayerActivity).apply {
-                setImageResource(R.drawable.ms_play); imageTintList = ColorStateList.valueOf(destaque)
+                setImageResource(R.drawable.ms_play); imageTintList = ColorStateList.valueOf(cor(R.color.mp_sobre_destaque))
             }, LinearLayout.LayoutParams(dp(18), dp(18)))
             addView(TextView(this@PlaylistPlayerActivity).apply {
-                text = "Tocando agora"; textSize = 13.5f; setTextColor(destaque); setTypeface(typeface, Typeface.BOLD)
+                text = "Tocando agora"; textSize = 13.5f; setTextColor(cor(R.color.mp_sobre_destaque)); setTypeface(typeface, Typeface.BOLD)
                 setPadding(dp(6), 0, 0, 0)
             })
             setOnClickListener { irParaAtual() }
         }
         atalhoTopo = FrameLayout(this).apply {
-            background = Ui.fundo(destaque, dp(24).toFloat())
+            background = Ui.fundo(destaque or 0xFF000000.toInt(), dp(24).toFloat())
             foreground = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), null, Ui.fundo(Color.WHITE, dp(24).toFloat()))
             elevation = dp(6).toFloat()
             contentDescription = "Voltar ao topo"

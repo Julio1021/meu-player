@@ -60,8 +60,11 @@ if [ -n "$T" ]; then
   adb shell settings put system user_rotation 1; sleep 3; adb shell input tap 300 1500; sleep 0.8; foto p09_girou_travada; xml p09
   adb shell settings put system user_rotation 0; sleep 3
   # destravar
-  adb shell input tap 300 1500; sleep 0.6
-  D=$(centro "Toque para destravar"); [ -n "$D" ] && adb shell input tap $D
+  for i in 1 2 3; do
+    adb shell input tap 300 1500; sleep 0.3
+    D=$(centro1 "Toque para destravar"); echo "destravar: $D"
+    [ -n "$D" ] && { adb shell input tap $D; break; }
+  done
   sleep 3; foto p10_destravada; xml p10
   # 3) toque rápido: sobe ao topo
   adb shell input swipe 540 2000 540 900 300; sleep 1; adb shell input swipe 540 2000 540 900 300; sleep 2
@@ -70,8 +73,11 @@ if [ -n "$T" ]; then
 fi
 # 4) a trava da tela cheia continua como antes
 adb shell settings put system user_rotation 1; sleep 4
-adb shell input tap 1200 500; sleep 1
-L=$(centro "Travar a tela"); echo "travar paisagem: $L"; [ -n "$L" ] && adb shell input tap $L
+for i in 1 2 3; do
+  adb shell input tap 1200 500; sleep 0.5
+  L=$(centro1 "Travar a tela"); echo "travar paisagem: $L"
+  [ -n "$L" ] && { adb shell input tap $L; break; }
+done
 sleep 1.5; foto p12_paisagem_travada; xml p12
 adb shell settings put system user_rotation 0; sleep 4; foto p13_paisagem_virou_pe; xml p13
 adb logcat -d > $OUT/logcat.txt

@@ -164,10 +164,11 @@ class IconeCadeado(ctx: Context) : View(ctx) {
         // alça: sobe reta ao abrir (sem girar)
         val esp = 2.2f * u
         alca.reset()
-        alca.moveTo(x(8f), y(10f))
+        // pernas compridas: ao subir, continuam presas no corpo (a parte de baixo fica escondida atrás dele)
+        alca.moveTo(x(8f), y(13.5f))
         alca.lineTo(x(8f), y(7f))
         alca.arcTo(RectF(x(8f), y(3f), x(16f), y(11f)), 180f, 180f, false)
-        alca.lineTo(x(16f), y(10f))
+        alca.lineTo(x(16f), y(13.5f))
         c.save()
         c.translate(0f, -3.5f * u * a)
         p.shader = null; p.xfermode = null

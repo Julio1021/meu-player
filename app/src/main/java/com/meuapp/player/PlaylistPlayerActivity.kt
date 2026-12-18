@@ -338,7 +338,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         }
         topo.addView(chipVelocidade, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
         topo.addView(chipQualidade, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
-        // timer de suspensão: lua desenhada (anel do tempo e estrelas que cintilam) + tempo restante.
+        // timer de suspensão: lua branca (anel do tempo que esvazia e estrelas que piscam) + tempo restante.
         // Tocar: escolher; segurar: +15 min (ou liga 15 min)
         chipTimer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -364,20 +364,22 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         }
         chipTimer.addView(textoTimer, LinearLayout.LayoutParams(-2, -2))
         topo.addView(chipTimer, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
-        // travar: cadeado de metal; ao tocar, a alça desce e fecha, e então trava
+        // travar: cadeado branco num círculo como os outros botões; ao tocar, a alça desce e fecha, e então trava
         cadeadoTopo = IconeCadeado(this).apply { abertura = 0.35f }
         botaoTravar = FrameLayout(this).apply {
-            background = fundoToque(true)
+            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(22).toFloat())
+            foreground = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(Color.parseColor("#40FFFFFF")), null,
+                Ui.fundo(Color.WHITE, dp(22).toFloat()))
             contentDescription = "Travar a tela (ignora toques)"
             isClickable = true; isFocusable = true
-            addView(cadeadoTopo, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
+            addView(cadeadoTopo, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
             setOnClickListener {
                 if (travado) return@setOnClickListener
                 performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                 cadeadoTopo.fechar { travar(); cadeadoTopo.abertura = 0.35f }
             }
         }
-        topo.addView(botaoTravar, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(2) })
+        topo.addView(botaoTravar, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(8) })
         topo.addView(concluida)
         botaoListaTopo = botao(R.drawable.ms_playlist, "Lista de vídeos") { mostrarLista() }
         topo.addView(botaoListaTopo, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(6) })

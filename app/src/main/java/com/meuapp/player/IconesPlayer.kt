@@ -22,9 +22,9 @@ import kotlin.math.sin
 private fun animacoesLigadas() = android.os.Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled()
 
 /**
- * Lua do timer de suspensão, desenhada (não é um caractere da fonte, que muda de celular para
- * celular): crescente com luz quente e crateras, halo suave, anel do tempo que falta e
- * estrelinhas que cintilam enquanto o timer está ligado. No último minuto o anel pulsa.
+ * Lua do timer de suspensão, desenhada em estilo ícone (branca, lisa): crescente, anel do
+ * tempo que falta (esvazia conforme o tempo passa) e estrelinhas que piscam devagar enquanto
+ * o timer está ligado. No último minuto o anel pulsa.
  */
 class IconeLua(ctx: Context) : View(ctx) {
     /** Timer ligado (estrelas cintilando e anel). */
@@ -68,7 +68,7 @@ class IconeLua(ctx: Context) : View(ctx) {
         estrela.quadTo(cx - r * 0.18f, cy + r * 0.18f, cx - r, cy)
         estrela.quadTo(cx - r * 0.18f, cy - r * 0.18f, cx, cy - r)
         p.shader = null; p.style = Paint.Style.FILL
-        p.color = Color.argb(alfa, 255, 248, 220)
+        p.color = Color.argb(alfa, 255, 255, 255)
         c.drawPath(estrela, p)
     }
 
@@ -78,41 +78,25 @@ class IconeLua(ctx: Context) : View(ctx) {
         val cx = width / 2f; val cy = height / 2f
         val traco = s * 0.075f
         val rAnel = s / 2f - traco
-        // anel do tempo: trilha + o que falta (do topo, no sentido horário)
+        // anel do tempo (branco liso): trilha discreta + o que falta, do topo no sentido horário
         if (ativo) {
             arco.set(cx - rAnel, cy - rAnel, cx + rAnel, cy + rAnel)
             p.shader = null; p.style = Paint.Style.STROKE; p.strokeWidth = traco; p.strokeCap = Paint.Cap.ROUND
-            p.color = Color.argb(60, 255, 255, 255)
+            p.color = Color.argb(70, 255, 255, 255)
             c.drawArc(arco, 0f, 360f, false, p)
             val pulso = if (ultimoMinuto && animacoesLigadas()) (0.55f + 0.45f * (0.5f + 0.5f * sin(fase * 2 * Math.PI.toFloat() * 2))) else 1f
-            p.color = Color.argb((255 * pulso).toInt(), 255, 226, 140)
+            p.color = Color.argb((255 * pulso).toInt(), 255, 255, 255)
             if (fracao > 0.003f) c.drawArc(arco, -90f, 360f * fracao, false, p)
         }
 
-        // lua: um pouco para a esquerda e para baixo, para as estrelas caberem em cima à direita
-        val r = s * (if (ativo) 0.25f else 0.31f)
-        val mx = cx - s * 0.04f; val my = cy + s * 0.03f
-        // halo quente
-        p.style = Paint.Style.FILL
-        p.shader = RadialGradient(mx, my, r * 1.9f,
-            intArrayOf(Color.argb(if (ativo) 110 else 70, 255, 214, 120), Color.argb(0, 255, 214, 120)), null, Shader.TileMode.CLAMP)
-        c.drawCircle(mx, my, r * 1.9f, p)
-
-        // crescente: disco com luz vinda do alto à esquerda, menos um disco deslocado
+        // lua crescente lisa, branca (estilo ícone, sem relevo)
+        val r = s * (if (ativo) 0.24f else 0.30f)
+        val mx = cx - s * 0.03f; val my = cy + s * 0.03f
         val camada = c.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
-        p.shader = RadialGradient(mx - r * 0.45f, my - r * 0.5f, r * 1.7f,
-            intArrayOf(Color.rgb(255, 250, 228), Color.rgb(250, 222, 140), Color.rgb(214, 160, 52)),
-            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        p.shader = null; p.style = Paint.Style.FILL; p.color = Color.WHITE
         c.drawCircle(mx, my, r, p)
-        // crateras (só aparecem na parte acesa)
-        p.shader = null
-        p.color = Color.argb(46, 120, 78, 10)
-        c.drawCircle(mx - r * 0.42f, my + r * 0.12f, r * 0.16f, p)
-        c.drawCircle(mx - r * 0.18f, my + r * 0.55f, r * 0.10f, p)
-        c.drawCircle(mx - r * 0.55f, my - r * 0.38f, r * 0.08f, p)
-        // a sombra que forma o crescente
         p.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-        c.drawCircle(mx + r * 0.62f, my - r * 0.42f, r * 0.92f, p)
+        c.drawCircle(mx + r * 0.58f, my - r * 0.40f, r * 0.86f, p)
         p.xfermode = null
         c.restoreToCount(camada)
 
@@ -121,16 +105,16 @@ class IconeLua(ctx: Context) : View(ctx) {
         val estrelas = arrayOf(floatArrayOf(0.74f, 0.24f, 1f, 0f), floatArrayOf(0.86f, 0.46f, 0.62f, 0.33f), floatArrayOf(0.58f, 0.13f, 0.5f, 0.66f))
         estrelas.forEachIndexed { i, e ->
             val (fx, fy, tam, atraso) = e.toList()
-            if (!ativo) { if (i == 0) desenharEstrela(c, width * fx, height * fy, base * tam * 0.9f, 150); return@forEachIndexed }
+            if (!ativo) { if (i < 2) desenharEstrela(c, width * fx, height * fy, base * tam * 0.85f, 235); return@forEachIndexed }
             val t = if (animacoesLigadas()) ((fase + atraso) % 1f) else 0.5f
             val brilho = (0.5f - 0.5f * kotlin.math.cos(t * 2 * Math.PI.toFloat()))   // 0 → 1 → 0
-            desenharEstrela(c, width * fx, height * fy, base * tam * (0.55f + 0.55f * brilho), (40 + 215 * brilho).toInt())
+            desenharEstrela(c, width * fx, height * fy, base * tam * (0.6f + 0.5f * brilho), (70 + 185 * brilho).toInt())
         }
     }
 }
 
 /**
- * Cadeado de metal: alça de aço escovado e corpo de latão com brilho, sombra e fechadura.
+ * Cadeado em estilo ícone (branco, liso, fechadura vazada).
  * Abre (a alça sobe e gira) e fecha com um balanço curto; [abrir]/[fechar] animam.
  */
 class IconeCadeado(ctx: Context) : View(ctx) {
@@ -175,59 +159,37 @@ class IconeCadeado(ctx: Context) : View(ctx) {
         val a = abertura.coerceIn(-0.2f, 1.25f)
 
         // corpo
-        corpo.set(ox + s * 0.17f, oy + s * 0.44f, ox + s * 0.83f, oy + s * 0.92f)
-        val raio = s * 0.11f
+        corpo.set(ox + s * 0.20f, oy + s * 0.46f, ox + s * 0.80f, oy + s * 0.90f)
+        val raio = s * 0.10f
 
-        // alça (aço): U invertido; aberta, sobe e gira em torno da perna direita
-        val esp = s * 0.105f
-        val xe = ox + s * 0.32f; val xd = ox + s * 0.68f
-        val topo = oy + s * 0.10f
-        val baseY = corpo.top + s * 0.06f
+        // alça: U invertido em traço branco; aberta, sobe e gira em torno da perna direita
+        val esp = s * 0.10f
+        val xe = ox + s * 0.34f; val xd = ox + s * 0.66f
+        val topo = oy + s * 0.12f
+        val baseY = corpo.top + s * 0.04f
         alca.reset()
         alca.moveTo(xe, baseY)
         alca.lineTo(xe, oy + s * 0.30f)
         alca.cubicTo(xe, topo - s * 0.02f, xd, topo - s * 0.02f, xd, oy + s * 0.30f)
         alca.lineTo(xd, baseY)
         c.save()
-        c.translate(0f, -s * 0.13f * a)
+        c.translate(0f, -s * 0.12f * a)
         c.rotate(-24f * a, xd, baseY)
+        p.shader = null; p.xfermode = null
         p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = esp
-        p.shader = LinearGradient(xe - esp, 0f, xd + esp, 0f,
-            intArrayOf(Color.rgb(130, 138, 148), Color.rgb(244, 246, 249), Color.rgb(160, 168, 178), Color.rgb(232, 236, 240), Color.rgb(120, 128, 138)),
-            floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f), Shader.TileMode.CLAMP)
+        p.color = Color.WHITE
         c.drawPath(alca, p)
-        // reflexo fino na alça
-        p.shader = null; p.strokeWidth = esp * 0.22f; p.color = Color.argb(150, 255, 255, 255)
-        c.save(); c.translate(-esp * 0.18f, -esp * 0.1f); c.drawPath(alca, p); c.restore()
         c.restore()
 
-        // sombra do corpo
-        p.style = Paint.Style.FILL; p.shader = null
-        p.color = Color.argb(70, 0, 0, 0)
-        c.drawRoundRect(corpo.left + s * 0.02f, corpo.top + s * 0.04f, corpo.right + s * 0.02f, corpo.bottom + s * 0.04f, raio, raio, p)
-        // latão: claro em cima, escuro embaixo
-        p.shader = LinearGradient(0f, corpo.top, 0f, corpo.bottom,
-            intArrayOf(Color.rgb(255, 236, 150), Color.rgb(236, 190, 70), Color.rgb(196, 140, 26), Color.rgb(150, 100, 10)),
-            floatArrayOf(0f, 0.35f, 0.75f, 1f), Shader.TileMode.CLAMP)
+        // corpo branco liso com a fechadura vazada
+        val camada = c.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
+        p.style = Paint.Style.FILL; p.color = Color.WHITE
         c.drawRoundRect(corpo, raio, raio, p)
-        // brilho no topo e borda escura embaixo (relevo)
-        p.shader = LinearGradient(0f, corpo.top, 0f, corpo.top + (corpo.height() * 0.45f),
-            intArrayOf(Color.argb(150, 255, 255, 255), Color.argb(0, 255, 255, 255)), null, Shader.TileMode.CLAMP)
-        c.drawRoundRect(corpo.left + s * 0.04f, corpo.top + s * 0.02f, corpo.right - s * 0.04f, corpo.top + corpo.height() * 0.45f, raio * 0.8f, raio * 0.8f, p)
-        p.shader = null; p.style = Paint.Style.STROKE; p.strokeWidth = s * 0.025f; p.color = Color.argb(110, 90, 55, 0)
-        c.drawRoundRect(corpo, raio, raio, p)
-
-        // fechadura
-        p.style = Paint.Style.FILL
+        p.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
         val kx = corpo.centerX(); val ky = corpo.top + corpo.height() * 0.42f
-        p.color = Color.rgb(66, 42, 6)
-        c.drawCircle(kx, ky, s * 0.065f, p)
-        val fenda = Path().apply {
-            moveTo(kx - s * 0.035f, ky); lineTo(kx + s * 0.035f, ky)
-            lineTo(kx + s * 0.05f, ky + s * 0.17f); lineTo(kx - s * 0.05f, ky + s * 0.17f); close()
-        }
-        c.drawPath(fenda, p)
-        p.color = Color.argb(90, 255, 240, 200)
-        c.drawCircle(kx - s * 0.02f, ky - s * 0.025f, s * 0.018f, p)
+        c.drawCircle(kx, ky, s * 0.06f, p)
+        c.drawRoundRect(kx - s * 0.025f, ky, kx + s * 0.025f, ky + s * 0.14f, s * 0.02f, s * 0.02f, p)
+        p.xfermode = null
+        c.restoreToCount(camada)
     }
 }

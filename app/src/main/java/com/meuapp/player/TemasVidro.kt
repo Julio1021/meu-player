@@ -391,6 +391,37 @@ object TemasVidro {
         heroi = HEROI_BRANCO
     )
 
+
+    /** Constância — vidro branco sobre degradê verde-lima (claro), da imagem de metas:
+     *  o cartão da imagem é branco embaixo/à esquerda e sobe em degradê diagonal
+     *  para o verde-lima claro e vivo no canto superior direito. A base clara e os
+     *  brilhos radiais reproduzem esse degradê: lima forte no topo à direita,
+     *  verde suave embaixo à esquerda e branco no centro para o efeito vidro.
+     *  O lima vivo (#C2FF47 amostrado) não lê com texto branco: o destaque de
+     *  texto/ícone é um verde escuro legível (#3F7A00), o lima aparece no degradê
+     *  do cartão de destaque e nos brilhos, e o conteúdo desse cartão é preto,
+     *  como os títulos e a pílula "Constância" da imagem. */
+    val CONSTANCIA = TemaVidro(
+        escuro = false, estilo = R.style.Theme_MeuPlayer_T_Constancia, estiloVideo = R.style.Theme_MeuPlayer_T_Constancia_Video,
+        solido = c("EFFFD0"), superficieSolida = Color.WHITE,
+        cores = claro(c("3F7A00"), c("101408"), c("5A6650"), 0xCCE9F7C8.toInt(), 0x243F7A00,
+            c("E3F5BE"), c("A3E635"), c("5FA300"), c("1D8752"), c("C73A2E"), c("A65F00")),
+        base = intArrayOf(c("F7FEEB"), c("EFFFD0"), c("E2F9B8")),
+        brilhos = listOf(
+            TemaVidro.Luz(0xCCBFFF3C.toInt(), 1.0f, 0.0f, 0.62f),
+            TemaVidro.Luz(0x99D9F99D.toInt(), 0.92f, 0.28f, 0.52f),
+            TemaVidro.Luz(0x66A3E635, 0.0f, 0.95f, 0.55f),
+            TemaVidro.Luz(0x99FFFFFF.toInt(), 0.35f, 0.45f, 0.42f)
+        ),
+        vidro = VIDRO_AZUL_CEU, bordaVidro = 0xFFFFFFFF.toInt(),
+        destaque = intArrayOf(c("C6FF4D"), c("8FE000"), c("5FA300")), bordaDestaque = 0x66FFFFFF,
+        heroi = Brilho.Heroi(
+            texto = c("101408"), texto2 = 0xB8101408.toInt(), barra = c("101408"), trilho = 0x2E000000,
+            quadro = 0x40FFFFFF, quadroBorda = 0x66FFFFFF,
+            icone = c("C2FF47"), iconeFundo1 = 0xF0101408.toInt(), iconeFundo2 = 0xF0101408.toInt()
+        )
+    )
+
     /** Conteúdo do cartão de destaque nos temas da coruja: texto claro, ouro na barra e nos ícones. */
     private val HEROI_CORUJA = Brilho.Heroi(
         texto = 0xFFF6F1E3.toInt(), texto2 = 0xC2F6F1E3.toInt(),
@@ -504,6 +535,7 @@ object TemasVidro {
         App.TEMA_ESTRATEGIA -> ESTRATEGIA
         App.TEMA_AZUL_CEU -> AZUL_CEU
         App.TEMA_TURQUESA -> TURQUESA
+        App.TEMA_CONSTANCIA -> CONSTANCIA
         App.TEMA_VIDRO -> VIDRO
         App.TEMA_SAFIRA -> SAFIRA
         App.TEMA_ESMERALDA -> ESMERALDA

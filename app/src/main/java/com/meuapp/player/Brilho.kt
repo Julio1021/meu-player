@@ -30,4 +30,12 @@ interface Brilho {
         val icone: Int, val iconeFundo1: Int, val iconeFundo2: Int
     )
     val heroi: Heroi
+
+    /** Contorno fino próprio do tema nos cartões de lista (normal e o atual) e na barra de
+     *  baixo, e a pílula do item ativo da barra. null = o padrão (cor de destaque),
+     *  que é o que todos os temas usam, menos o Constância. */
+    val contornoLista: Int? get() = null
+    val contornoListaAtual: Int? get() = null
+    val contornoNav: Int? get() = null
+    val indicadorNav: Int? get() = null
 }

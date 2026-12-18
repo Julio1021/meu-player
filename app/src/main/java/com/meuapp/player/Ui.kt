@@ -125,6 +125,12 @@ object Ui {
 
     fun contornoLista(ctx: Context, g: GradientDrawable, destacado: Boolean) {
         val d = cor(ctx, R.color.mp_destaque)
+        // tema com contorno próprio (Constância): fio fino neutro; o atual, fio escuro um pouco mais firme
+        App.brilho.contornoLista?.let { fino ->
+            if (destacado) g.setStroke(dp(ctx, 1.5f).coerceAtLeast(2), App.brilho.contornoListaAtual ?: d)
+            else g.setStroke(dp(ctx, 1f).coerceAtLeast(1), fino)
+            return
+        }
         if (destacado) g.setStroke(dp(ctx, 2.5f), d) else g.setStroke(dp(ctx, 2f), (d and 0x00FFFFFF) or 0x4D000000)
     }
 
@@ -298,7 +304,7 @@ class BarraNavegacao(
             setStroke(dp(1f), borda())
         }
         view.elevation = dp(8f).toFloat()
-        view.itemActiveIndicatorColor = android.content.res.ColorStateList.valueOf(Ui.cor(act, R.color.mp_destaque_suave))
+        view.itemActiveIndicatorColor = android.content.res.ColorStateList.valueOf(App.brilho.indicadorNav ?: Ui.cor(act, R.color.mp_destaque_suave))
         // cores: ativo em destaque, inativos discretos
         val estados = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
         val cores = android.content.res.ColorStateList(estados, intArrayOf(Ui.cor(act, R.color.mp_destaque), Ui.cor(act, R.color.mp_texto2)))
@@ -348,7 +354,7 @@ class BarraNavegacao(
         }
     }
 
-    private fun borda() = if (App.brilho.escuro) 0x38FFFFFF else ((Ui.cor(act, R.color.mp_destaque) and 0x00FFFFFF) or 0x4D000000)
+    private fun borda() = App.brilho.contornoNav ?: if (App.brilho.escuro) 0x38FFFFFF else ((Ui.cor(act, R.color.mp_destaque) and 0x00FFFFFF) or 0x4D000000)
 
     private fun tocarSiteDeNovo() { if (act is MainActivity) act.menuSite() }
 

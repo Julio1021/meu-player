@@ -41,7 +41,16 @@ class TemaVidro(
     /** Temas da coruja: moldura dourada do cartão de destaque (degradê, como o ícone). */
     private val molduraOuro: IntArray? = null,
     /** Temas da coruja: cor da trama de losangos (a textura do fundo do ícone). */
-    private val trama: Int = 0
+    private val trama: Int = 0,
+    /** Direção do degradê do vidro dos cartões (o padrão é de cima para baixo). */
+    private val direcaoVidro: GradientDrawable.Orientation = GradientDrawable.Orientation.TOP_BOTTOM,
+    /** Constância: cartão de destaque branco com o brilho verde-lima no canto (ver [CartaoLima]);
+     *  as cores são o lima do canto, o lima do meio e o fio cinza de fora. */
+    private val limaDestaque: IntArray? = null,
+    override val contornoLista: Int? = null,
+    override val contornoListaAtual: Int? = null,
+    override val contornoNav: Int? = null,
+    override val indicadorNav: Int? = null
 ) : Brilho {
 
     companion object {
@@ -54,10 +63,11 @@ class TemaVidro(
 
     override fun cor(id: Int): Int? = cores[id]
 
-    override fun cartao(raio: Float, borda: Int) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, vidro)
+    override fun cartao(raio: Float, borda: Int) = GradientDrawable(direcaoVidro, vidro)
         .apply { cornerRadius = raio; setStroke(borda, bordaVidro) }
 
     override fun cartaoDestaque(raio: Float, borda: Int): Drawable {
+        limaDestaque?.let { l -> return CartaoLima(raio, borda.toFloat(), destaque, l[0], l[1], l[2], bordaDestaque) }
         val moldura = molduraOuro
             ?: return GradientDrawable(GradientDrawable.Orientation.TL_BR, destaque).apply { cornerRadius = raio; setStroke(borda, bordaDestaque) }
         // como o ícone: azul-marinho com a trama de losangos, dentro de uma moldura de ouro
@@ -88,6 +98,57 @@ class TemaVidro(
         if (trama != 0) camadas += Losangos(trama, passo = dm.density * 26f, traco = dm.density * 1f)
         return LayerDrawable(camadas.toTypedArray())
     }
+}
+
+/**
+ * Cartão de destaque do Constância, como o cartão da imagem de metas: branco que
+ * desce para um branco-gelo, com um brilho verde-lima suave que nasce no canto
+ * superior direito e some em direção ao centro. O contorno é duplo e bem fino:
+ * um fio cinza quase invisível por fora (separa o cartão do fundo cinza-claro)
+ * e um reflexo branco por dentro (o "vidro"), com os cantos bem arredondados.
+ */
+class CartaoLima(
+    private val raio: Float, private val fio: Float, private val base: IntArray,
+    private val limaCanto: Int, private val limaMeio: Int, private val fora: Int, private val dentro: Int
+) : Drawable() {
+    private val tintaBase = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tintaLima = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tintaFora = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = fio; color = fora }
+    private val tintaDentro = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = fio; color = dentro }
+    private val r = RectF()
+    private val rFora = RectF()
+    private val rDentro = RectF()
+
+    override fun onBoundsChange(b: Rect) {
+        super.onBoundsChange(b)
+        r.set(b)
+        if (r.width() <= 0f || r.height() <= 0f) return
+        rFora.set(r); rFora.inset(fio / 2f, fio / 2f)
+        rDentro.set(r); rDentro.inset(fio * 1.5f, fio * 1.5f)
+        tintaBase.shader = LinearGradient(0f, r.top, 0f, r.bottom, base, null, Shader.TileMode.CLAMP)
+        // brilho lima: cheio no canto superior direito, se espalhando em diagonal até sumir
+        val alcance = maxOf(r.width() * 0.85f, r.height() * 1.1f)
+        tintaLima.shader = android.graphics.RadialGradient(r.right, r.top, alcance,
+            intArrayOf(limaCanto, limaMeio, limaMeio and 0x00FFFFFF), floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP)
+    }
+
+    override fun draw(c: Canvas) {
+        if (r.isEmpty) return
+        c.drawRoundRect(r, raio, raio, tintaBase)
+        c.drawRoundRect(r, raio, raio, tintaLima)
+        c.drawRoundRect(rDentro, raio - fio * 1.5f, raio - fio * 1.5f, tintaDentro)
+        c.drawRoundRect(rFora, raio - fio / 2f, raio - fio / 2f, tintaFora)
+    }
+
+    override fun getOutline(outline: android.graphics.Outline) { outline.setRoundRect(bounds, raio) }
+    override fun setAlpha(alpha: Int) {
+        listOf(tintaBase, tintaLima, tintaFora, tintaDentro).forEach { it.alpha = alpha }; invalidateSelf()
+    }
+    override fun setColorFilter(cf: ColorFilter?) {
+        listOf(tintaBase, tintaLima, tintaFora, tintaDentro).forEach { it.colorFilter = cf }; invalidateSelf()
+    }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
 /**
@@ -392,34 +453,50 @@ object TemasVidro {
     )
 
 
-    /** Constância — vidro branco sobre degradê verde-lima (claro), da imagem de metas:
-     *  o cartão da imagem é branco embaixo/à esquerda e sobe em degradê diagonal
-     *  para o verde-lima claro e vivo no canto superior direito. A base clara e os
-     *  brilhos radiais reproduzem esse degradê: lima forte no topo à direita,
-     *  verde suave embaixo à esquerda e branco no centro para o efeito vidro.
-     *  O lima vivo (#C2FF47 amostrado) não lê com texto branco: o destaque de
-     *  texto/ícone é um verde escuro legível (#3F7A00), o lima aparece no degradê
-     *  do cartão de destaque e nos brilhos, e o conteúdo desse cartão é preto,
-     *  como os títulos e a pílula "Constância" da imagem. */
+    /** Constância — fiel à imagem de metas (claro). Medido na imagem: o fundo é
+     *  cinza-claro neutro (#E8E8EA no alto, #D8D8DA embaixo), sem verde; o verde-lima
+     *  vive só dentro do cartão principal, num brilho suave no canto superior direito
+     *  (#D8FCA2 no canto, #E4FCBA no meio, sumindo no branco); os cartões são branco
+     *  quase opaco com fio fino; o texto é quase preto (#0C0C0C) e o secundário
+     *  cinza (#666); o destaque é o preto (#0E0E10), e sobre ele vai o limão
+     *  fluorescente (#B6FF3E), como a pílula "Constância" e o ícone da imagem;
+     *  pílulas e trilhos em cinza bem claro (#ECECEA / #E7E7E5); a barra de baixo é
+     *  vidro branco com o item ativo numa pílula branca. */
+    private val LIMA = 0xFFB6FF3E.toInt()
+    private val PRETO = 0xFF0E0E10.toInt()
     val CONSTANCIA = TemaVidro(
         escuro = false, estilo = R.style.Theme_MeuPlayer_T_Constancia, estiloVideo = R.style.Theme_MeuPlayer_T_Constancia_Video,
-        solido = c("EFFFD0"), superficieSolida = Color.WHITE,
-        cores = claro(c("3F7A00"), c("101408"), c("5A6650"), 0xCCE9F7C8.toInt(), 0x243F7A00,
-            c("E3F5BE"), c("A3E635"), c("5FA300"), c("1D8752"), c("C73A2E"), c("A65F00")),
-        base = intArrayOf(c("F7FEEB"), c("EFFFD0"), c("E2F9B8")),
-        brilhos = listOf(
-            TemaVidro.Luz(0xCCBFFF3C.toInt(), 1.0f, 0.0f, 0.62f),
-            TemaVidro.Luz(0x99D9F99D.toInt(), 0.92f, 0.28f, 0.52f),
-            TemaVidro.Luz(0x66A3E635, 0.0f, 0.95f, 0.55f),
-            TemaVidro.Luz(0x99FFFFFF.toInt(), 0.35f, 0.45f, 0.42f)
+        solido = c("ECECEE"), superficieSolida = Color.WHITE,
+        cores = claro(PRETO, c("0C0C0E"), c("66676B"), 0x10000000, 0x14000000,
+            c("E9E9E7"), c("343A28"), c("0E0E10"), c("1D8752"), c("D23C50"), c("A65F00")) + mapOf(
+            // pílulas suaves (filtro, item atual, selos): verde-limão translúcido, texto preto
+            R.color.mp_destaque_suave to 0x4DB6FF3E,
+            // texto e ícone sobre os botões pretos: o limão da pílula "Constância"
+            R.color.mp_sobre_destaque to LIMA,
+            // ícones como os botões redondos da imagem: preto sobre cinza bem claro
+            R.color.mp_icone to c("141416"), R.color.mp_icone_fundo to 0x0F000000,
+            R.color.mp_superficie to 0xF5FFFFFF.toInt(),
+            R.color.mp_nav to 0xF0F3F3F1.toInt()
         ),
-        vidro = VIDRO_AZUL_CEU, bordaVidro = 0xFFFFFFFF.toInt(),
-        destaque = intArrayOf(c("C6FF4D"), c("8FE000"), c("5FA300")), bordaDestaque = 0x66FFFFFF,
+        base = intArrayOf(c("EDEDEF"), c("E5E5E7"), c("DADADC")),
+        brilhos = listOf(
+            // reflexo branco macio no alto (o "vidro" da tela), sem cor
+            TemaVidro.Luz(0x99FFFFFF.toInt(), 0.12f, 0.0f, 0.55f),
+            TemaVidro.Luz(0x4DFFFFFF, 0.95f, 0.35f, 0.40f)
+        ),
+        // cartões: branco quase opaco, com um toque de lima só no canto superior direito
+        vidro = intArrayOf(0xFAF1FADF.toInt(), 0xFAFFFFFF.toInt(), 0xFAF9F9F6.toInt()), bordaVidro = 0xFFFFFFFF.toInt(),
+        direcaoVidro = GradientDrawable.Orientation.TR_BL,
+        // cartão principal: branco descendo para o branco-gelo da imagem, reflexo branco por dentro
+        destaque = intArrayOf(c("FFFFFF"), c("FAFAF8"), c("F2F3EC")), bordaDestaque = 0xFFFFFFFF.toInt(),
+        limaDestaque = intArrayOf(0xFFD6FB9C.toInt(), 0xCCE2FCB8.toInt(), 0x1A000000),
         heroi = Brilho.Heroi(
-            texto = c("101408"), texto2 = 0xB8101408.toInt(), barra = c("101408"), trilho = 0x2E000000,
-            quadro = 0x40FFFFFF, quadroBorda = 0x66FFFFFF,
-            icone = c("C2FF47"), iconeFundo1 = 0xF0101408.toInt(), iconeFundo2 = 0xF0101408.toInt()
-        )
+            texto = c("0C0C0E"), texto2 = c("66676B"), barra = PRETO, trilho = 0x17000000,
+            quadro = 0xB8FFFFFF.toInt(), quadroBorda = 0xFFFFFFFF.toInt(),
+            icone = LIMA, iconeFundo1 = PRETO, iconeFundo2 = PRETO
+        ),
+        contornoLista = 0x14000000, contornoListaAtual = PRETO,
+        contornoNav = 0xFFFFFFFF.toInt(), indicadorNav = 0xFFFFFFFF.toInt()
     )
 
     /** Conteúdo do cartão de destaque nos temas da coruja: texto claro, ouro na barra e nos ícones. */

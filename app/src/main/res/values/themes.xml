@@ -403,7 +403,7 @@
         <item name="colorPrimary">#0E0E10</item>
         <item name="colorOnPrimary">#B6FF3E</item>
         <item name="colorSecondary">#0E0E10</item>
-        <item name="colorSecondaryContainer">#4DB6FF3E</item>
+        <item name="colorSecondaryContainer">#33B6FF3E</item>
         <item name="colorOnSecondaryContainer">#0E0E10</item>
         <item name="colorSurface">#FFFFFF</item>
         <item name="colorOnSurface">#0C0C0E</item>

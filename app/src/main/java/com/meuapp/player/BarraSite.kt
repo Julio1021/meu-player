@@ -623,7 +623,8 @@ class BarraSite(
         // seta "↖": põe o endereço no campo para editar antes de abrir
         if (preencher != null) l.addView(botao(R.drawable.ms_preencher, "Editar este endereço") {
             campo.setText(preencher); campo.setSelection(campo.text.length)
-        }.apply { imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2)) }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }.apply { imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2)); setPadding(dp(12), dp(12), dp(12), dp(12)) },
+            LinearLayout.LayoutParams(dp(44), dp(44)))
         else l.addView(View(act), LinearLayout.LayoutParams(dp(12), 1))
         card.addView(l)
     }

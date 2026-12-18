@@ -4,7 +4,7 @@
 set -x
 P=com.meuapp.player
 OUT=prints
-TEMAS="${TEMAS_SITE:-24 20 2 23}"
+TEMAS="${TEMAS_SITE:-24 20 1}"
 mkdir -p $OUT
 adb install -r -g app/build/outputs/apk/debug/*.apk
 adb root; sleep 4; adb wait-for-device
@@ -47,16 +47,17 @@ for T in $TEMAS; do
     | adb shell "run-as $P sh -c 'cat > shared_prefs/site.xml'"
   adb shell am start -W -n $P/.MainActivity; ESPERA=14 foto "site_t${T}_1_pagina"
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml "$OUT/site_t${T}_1_ui.xml" >/dev/null 2>&1
-  tocar_texto "Endereço ou pesquisa"; ESPERA=4 foto "site_t${T}_2_painel_teclado"
-  adb shell input keyevent 4; foto "site_t${T}_3_painel"
-  adb shell input swipe 540 1700 540 900 300; foto "site_t${T}_3b_painel_rolado"
-  adb shell input text "estr"; foto "site_t${T}_4_digitando"
-  adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 1
-  tocar_texto "Menu do site"; foto "site_t${T}_5_menu"
-  adb shell input swipe 540 1800 540 600 300; foto "site_t${T}_6_menu_rolado"
+  tocar_texto "Endereço ou pesquisa"; ESPERA=4 foto "site_t${T}_2_painel"
+  adb shell input swipe 540 1800 540 700 300; foto "site_t${T}_3_painel_rolado"
+  adb shell input swipe 540 700 540 1800 300; sleep 1
+  adb shell input swipe 180 800 180 800 900; foto "site_t${T}_4_segurar_favorito"
   adb shell input keyevent 4; sleep 1
-  tocar_texto "Menu do site"; sleep 2; tocar_texto "Localizar na página"; sleep 2; adb shell input text "a"; foto "site_t${T}_7_localizar"
-  adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 1
+  adb shell input text "estr"; foto "site_t${T}_5_digitando"
+  tocar_texto "Limpar"; sleep 1
+  adb shell input text "naoexiste.invalid"; adb shell input keyevent 66; ESPERA=6 foto "site_t${T}_6_pagina_erro"
+  adb shell input keyevent 4; sleep 2
+  tocar_texto "Menu do site"; foto "site_t${T}_7_menu"
+  adb shell input keyevent 4; sleep 1
 done
 adb logcat -d -b crash > $OUT/erros.txt 2>&1
 adb logcat -d | grep -iE "meuapp|AndroidRuntime|FATAL" | tail -400 > $OUT/logcat.txt 2>&1

@@ -4,7 +4,7 @@ name: Prints das telas
 # para conferir o visual sem precisar instalar o APK. Roda só neste ramo.
 on:
   push:
-    branches: [repaginada]
+    branches: [site-prints-antes, site-prints-depois]
   workflow_dispatch:
 
 permissions:
@@ -41,21 +41,21 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/prints/tirar.sh
+          script: bash .github/prints/site.sh
       - name: Enviar prints
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: prints
+          name: prints-site
           path: prints/
-      - name: Guardar prints no ramo prints-telas
+      - name: Guardar prints no ramo prints-site-telas
         if: always()
         run: |
           [ -d prints ] || exit 0
           cd prints
-          git init -q -b prints-telas
+          git init -q -b prints-site-telas
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add -A
           git commit -q -m "Prints de ${GITHUB_SHA::7}"
-          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" prints-telas
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" prints-site-telas

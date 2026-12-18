@@ -1790,7 +1790,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(8), dp(7), dp(14), dp(7))
-                background = if (atual) Ui.fundo(Ui.corAtivo(this), 0f) else fundoToque(false)
+                background = if (atual) Ui.fundo(Ui.corAtivo(this@PlaylistPlayerActivity), 0f) else fundoToque(false)
             }
             val marca = ImageButton(this).apply {
                 setImageResource(if (e.concluido) R.drawable.ms_check_circulo else R.drawable.ms_circulo)

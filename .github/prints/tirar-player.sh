@@ -60,11 +60,9 @@ if [ -n "$T" ]; then
   adb shell settings put system user_rotation 1; sleep 3; adb shell input tap 300 1500; sleep 0.8; foto p09_girou_travada; xml p09
   adb shell settings put system user_rotation 0; sleep 3
   # destravar
-  for i in 1 2 3; do
-    adb shell input tap 300 1500; sleep 0.3
-    D=$(centro1 "Toque para destravar"); echo "destravar: $D"
-    [ -n "$D" ] && { adb shell input tap $D; break; }
-  done
+  # o cadeado fica no meio da tela em pé e some em 2,5 s: tocar e logo tocar nele
+  adb shell input tap 300 1700; sleep 0.6; foto p09b_cadeado_meio
+  adb shell input tap 300 1700; sleep 0.4; adb shell input tap 540 1200
   sleep 3; foto p10_destravada; xml p10
   # 3) toque rápido: sobe ao topo
   adb shell input swipe 540 2000 540 900 300; sleep 1; adb shell input swipe 540 2000 540 900 300; sleep 2

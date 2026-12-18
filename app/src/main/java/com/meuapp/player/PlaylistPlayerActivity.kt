@@ -1993,13 +1993,13 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             })
             setOnClickListener { irParaAtual() }
         }
-        // voltar ao topo: tocar sobe a lista; segurar 3 s fecha um anel em volta e trava a tela
+        // voltar ao topo: tocar sobe a lista; segurar 1,8 s fecha um anel em volta e trava a tela
         atalhoTopo = BotaoSegurar(this, R.drawable.ms_topo, cor(R.color.mp_sobre_destaque)).apply {
             background = Ui.fundo(destaque or 0xFF000000.toInt(), dp(24).toFloat())
             foreground = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), null, Ui.fundo(Color.WHITE, dp(24).toFloat()))
             elevation = dp(6).toFloat()
             contentDescription = "Voltar ao topo. Segure para travar a tela"
-            duracaoMs = 3000L
+            duracaoMs = 1800L
             // anel na cor dos itens ligados do tema (limão no Constância); trilho bem suave
             corAnel = (App.brilho.ativo ?: destaque) or 0xFF000000.toInt()
             corTrilho = (destaque and 0x00FFFFFF) or 0x2E000000

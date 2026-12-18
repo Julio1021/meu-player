@@ -31,7 +31,7 @@ import kotlin.math.min
 class BotaoSegurar(ctx: Context, icone: Int, corIcone: Int) : FrameLayout(ctx) {
 
     /** Tempo total, do toque até travar. */
-    var duracaoMs = 3000L
+    var duracaoMs = 1800L
     /** Até aqui ainda é um toque rápido; depois disso o anel aparece. */
     var inicioMs = 300L
     var corAnel = corIcone
@@ -41,7 +41,7 @@ class BotaoSegurar(ctx: Context, icone: Int, corIcone: Int) : FrameLayout(ctx) {
 
     /** O anel começou a aparecer (vibração leve). */
     var aoComecar: (() -> Unit)? = null
-    /** Passou mais um segundo segurando (1, 2...). */
+    /** O anel passou de mais um terço (1, 2): vibração de marca, qualquer que seja o tempo. */
     var aoMarcar: ((Int) -> Unit)? = null
     /** O anel completou. Chame [reiniciar] quando o botão puder voltar ao normal. */
     var aoCompletar: (() -> Unit)? = null
@@ -156,8 +156,8 @@ class BotaoSegurar(ctx: Context, icone: Int, corIcone: Int) : FrameLayout(ctx) {
                 progresso = ((t - inicioMs).toFloat() / (duracaoMs - inicioMs)).coerceIn(0f, 1f)
                 trilho = min(1f, dentro / 160f)
                 troca = min(1f, dentro / 200f)
-                val s = (t / 1000L).toInt()
-                if (s > marcas && t < duracaoMs) { marcas = s; aoMarcar?.invoke(s) }
+                val s = (progresso * 3f).toInt()
+                if (s > marcas && s < 3) { marcas = s; aoMarcar?.invoke(s) }
                 if (t >= duracaoMs) { completar(); return }
             }
             Estado.VOLTANDO -> {

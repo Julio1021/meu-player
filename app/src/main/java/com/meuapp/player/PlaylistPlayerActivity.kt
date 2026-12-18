@@ -405,7 +405,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         // ações: todas à vista, num cartão de vidro do tema; ícone grande num círculo e nome curto
         val acoes = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(4), dp(14), dp(4), dp(12))
+            setPadding(dp(6), dp(14), dp(6), dp(12))
             background = Ui.cartao(this@PlaylistPlayerActivity, 26f)
             elevation = dp(2).toFloat()
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
@@ -428,13 +428,13 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             }
             // ícone num círculo: suave quando desligado, preenchido na cor do tema quando ligado
             val circulo = FrameLayout(this).apply {
-                background = Ui.fundo(circuloInativo(), dp(26).toFloat())
+                background = Ui.fundo(circuloInativo(), dp(23).toFloat())
                 foreground = android.graphics.drawable.RippleDrawable(
                     ColorStateList.valueOf((cor(R.color.mp_destaque) and 0x00FFFFFF) or 0x33000000), null,
-                    Ui.fundo(Color.WHITE, dp(26).toFloat()))
+                    Ui.fundo(Color.WHITE, dp(23).toFloat()))
             }
-            circulo.addView(i, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
-            cx.addView(circulo, LinearLayout.LayoutParams(dp(52), dp(52)))
+            circulo.addView(i, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            cx.addView(circulo, LinearLayout.LayoutParams(dp(46), dp(46)))
             cx.addView(r, LinearLayout.LayoutParams(-1, dp(20)).apply { topMargin = dp(7) })
             // toque: o círculo afunda de leve e volta
             cx.setOnTouchListener { _, ev ->
@@ -494,6 +494,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         val moldura = FrameLayout(this)
         moldura.addView(raiz, FrameLayout.LayoutParams(-1, -1))
         setContentView(moldura)
+        montarAtalhosLista(moldura)
         // voltar em tela cheia: sai da tela cheia; em retrato: fecha
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = voltar()
@@ -534,6 +535,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         }
         painel.visibility = if (cheia) View.GONE else View.VISIBLE
         painel.setPadding(0, 0, 0, insetBase)
+        painel.post { atualizarAtalhos() }
         // em retrato o título fica no painel; no vídeo, só voltar
         textosTopo.visibility = if (cheia) View.VISIBLE else View.INVISIBLE
         concluida.visibility = if (cheia) View.VISIBLE else View.GONE
@@ -1017,7 +1019,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         a.rotulo.setTextColor(cor(if (ativa) corAtiva else R.color.mp_texto2))
         a.rotulo.setTypeface(Typeface.create(a.rotulo.typeface, if (ativa) Typeface.BOLD else Typeface.NORMAL))
         (a.icone.parent as? View)?.background = Ui.fundo(
-            if (ativa) (cor(corAtiva) and 0x00FFFFFF) or 0x38000000 else circuloInativo(), dp(26).toFloat())
+            if (ativa) (cor(corAtiva) and 0x00FFFFFF) or 0x38000000 else circuloInativo(), dp(23).toFloat())
     }
 
     /** Círculo de uma ação desligada: um véu leve da cor do tema (aparece no claro e no escuro). */
@@ -1906,6 +1908,98 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         d.show()
     }
 
+    // ---- atalhos da lista (retrato): voltar ao topo e ir à aula que está tocando
+    private var linhaAtualInline: View? = null
+    private lateinit var atalhos: LinearLayout
+    private lateinit var atalhoTopo: FrameLayout
+    private lateinit var atalhoAtual: LinearLayout
+
+    private fun montarAtalhosLista(moldura: FrameLayout) {
+        val destaque = cor(R.color.mp_destaque)
+        atalhoAtual = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, dp(16), 0)
+            background = Ui.fundo(cor(R.color.mp_fundo), dp(22).toFloat(), dp(1), (destaque and 0x00FFFFFF) or 0x40000000)
+            foreground = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf((destaque and 0x00FFFFFF) or 0x26000000), null,
+                Ui.fundo(Color.WHITE, dp(22).toFloat()))
+            elevation = dp(6).toFloat()
+            contentDescription = "Ir para a aula que está tocando"
+            addView(ImageView(this@PlaylistPlayerActivity).apply {
+                setImageResource(R.drawable.ms_play); imageTintList = ColorStateList.valueOf(destaque)
+            }, LinearLayout.LayoutParams(dp(18), dp(18)))
+            addView(TextView(this@PlaylistPlayerActivity).apply {
+                text = "Tocando agora"; textSize = 13.5f; setTextColor(destaque); setTypeface(typeface, Typeface.BOLD)
+                setPadding(dp(6), 0, 0, 0)
+            })
+            setOnClickListener { irParaAtual() }
+        }
+        atalhoTopo = FrameLayout(this).apply {
+            background = Ui.fundo(destaque, dp(24).toFloat())
+            foreground = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), null, Ui.fundo(Color.WHITE, dp(24).toFloat()))
+            elevation = dp(6).toFloat()
+            contentDescription = "Voltar ao topo"
+            addView(ImageView(this@PlaylistPlayerActivity).apply {
+                setImageResource(R.drawable.ms_topo); imageTintList = ColorStateList.valueOf(cor(R.color.mp_sobre_destaque))
+            }, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            setOnClickListener {
+                performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                painel.smoothScrollTo(0, 0)
+            }
+        }
+        atalhos = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false; clipToPadding = false
+            setPadding(dp(8), dp(8), dp(8), dp(8))   // espaço para a sombra
+        }
+        atalhos.addView(atalhoAtual, LinearLayout.LayoutParams(-2, dp(44)).apply { rightMargin = dp(10) })
+        atalhos.addView(atalhoTopo, LinearLayout.LayoutParams(dp(48), dp(48)))
+        listOf(atalhoAtual, atalhoTopo).forEach { it.visibility = View.GONE; it.alpha = 0f }
+        moldura.addView(atalhos, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END))
+        painel.setOnScrollChangeListener { _, _, _, _, _ -> atualizarAtalhos() }
+    }
+
+    /** Mostra/esconde os atalhos conforme a rolagem da lista. */
+    private fun atualizarAtalhos() {
+        if (!::atalhos.isInitialized) return
+        (atalhos.layoutParams as FrameLayout.LayoutParams).let { lp ->
+            val m = dp(10) + insetBase
+            if (lp.bottomMargin != m || lp.rightMargin != dp(10)) { lp.bottomMargin = m; lp.rightMargin = dp(10); atalhos.layoutParams = lp }
+        }
+        val visivel = painel.visibility == View.VISIBLE
+        val y = painel.scrollY
+        // topo: depois que os botões de ação saem da tela
+        mostrarAtalho(atalhoTopo, visivel && y > dp(360))
+        // tocando agora: só quando a aula atual não está à vista
+        val l = linhaAtualInline
+        val foraDaTela = l != null && l.isAttachedToWindow && run {
+            val topo = topoNaLista(l, listaInline) + listaInline.top
+            topo + l.height < y + dp(8) || topo > y + painel.height - painel.paddingBottom - dp(8)
+        }
+        mostrarAtalho(atalhoAtual, visivel && foraDaTela)
+    }
+
+    private fun mostrarAtalho(v: View, mostrar: Boolean) {
+        val agora = v.visibility == View.VISIBLE && v.tag != "saindo"
+        if (mostrar == agora) return
+        v.animate().cancel()
+        if (mostrar) {
+            v.tag = null; v.visibility = View.VISIBLE
+            v.translationY = dp(16).toFloat(); v.scaleX = 0.85f; v.scaleY = 0.85f
+            v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(220)
+                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        } else {
+            v.tag = "saindo"
+            v.animate().alpha(0f).translationY(dp(16).toFloat()).scaleX(0.85f).scaleY(0.85f).setDuration(160)
+                .withEndAction { if (v.tag == "saindo") { v.visibility = View.GONE; v.tag = null } }.start()
+        }
+    }
+
+    private fun irParaAtual() {
+        val l = linhaAtualInline ?: return
+        atalhoAtual.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+        painel.smoothScrollTo(0, (topoNaLista(l, listaInline) + listaInline.top - dp(140)).coerceAtLeast(0))
+    }
+
     private fun montarListaInline() {
         val c = controle ?: return
         listaMontadaPara = c.currentMediaItemIndex
@@ -1916,6 +2010,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             setPadding(dp(20), dp(8), dp(20), 0)
         })
         val atual = montarLinhas(listaInline) { }
+        linhaAtualInline = atual
+        painel.post { atualizarAtalhos() }
         atual?.let { l -> painel.post { painel.smoothScrollTo(0, (topoNaLista(l, listaInline) + listaInline.top - dp(140)).coerceAtLeast(0)) } }
     }
 

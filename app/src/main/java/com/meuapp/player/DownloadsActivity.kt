@@ -363,7 +363,7 @@ class DownloadsActivity : AppCompatActivity() {
                 chipCornerRadius = dp(18).toFloat()
                 chipBackgroundColor = android.content.res.ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(cor(R.color.mp_destaque_suave), cor(R.color.mp_superficie))
+                    intArrayOf(Ui.corAtivo(this@DownloadsActivity), cor(R.color.mp_superficie))
                 )
                 setTextColor(android.content.res.ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),

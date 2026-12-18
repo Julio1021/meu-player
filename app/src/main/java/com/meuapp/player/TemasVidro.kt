@@ -50,7 +50,9 @@ class TemaVidro(
     override val contornoLista: Int? = null,
     override val contornoListaAtual: Int? = null,
     override val contornoNav: Int? = null,
-    override val indicadorNav: Int? = null
+    override val indicadorNav: Int? = null,
+    override val ativo: Int? = null,
+    override val sobreAtivo: Int? = null
 ) : Brilho {
 
     companion object {
@@ -461,7 +463,8 @@ object TemasVidro {
      *  cinza (#666); o destaque é o preto (#0E0E10), e sobre ele vai o limão
      *  fluorescente (#B6FF3E), como a pílula "Constância" e o ícone da imagem;
      *  pílulas e trilhos em cinza bem claro (#ECECEA / #E7E7E5); a barra de baixo é
-     *  vidro branco com o item ativo numa pílula branca. */
+     *  vidro branco. O limão forte (#B6FF3E) é reservado para o que está ligado ou
+     *  selecionado: botões ligados, aba aberta, item atual, interruptores. */
     private val LIMA = 0xFFB6FF3E.toInt()
     private val PRETO = 0xFF0E0E10.toInt()
     val CONSTANCIA = TemaVidro(
@@ -469,8 +472,9 @@ object TemasVidro {
         solido = c("ECECEE"), superficieSolida = Color.WHITE,
         cores = claro(PRETO, c("0C0C0E"), c("66676B"), 0x10000000, 0x14000000,
             c("E9E9E7"), c("343A28"), c("0E0E10"), c("1D8752"), c("D23C50"), c("A65F00")) + mapOf(
-            // pílulas suaves (filtro, item atual, selos): verde-limão translúcido, texto preto
-            R.color.mp_destaque_suave to 0x33B6FF3E,
+            // pílulas suaves (selos, contadores, números, "Expandir tudo"): cinza bem claro,
+            // como as pílulas da imagem; o limão forte fica só no que está ligado (ativo)
+            R.color.mp_destaque_suave to 0x12000000,
             // texto e ícone sobre os botões pretos: o limão da pílula "Constância"
             R.color.mp_sobre_destaque to LIMA,
             // ícones como os botões redondos da imagem: preto sobre cinza bem claro
@@ -484,9 +488,9 @@ object TemasVidro {
             TemaVidro.Luz(0x99FFFFFF.toInt(), 0.12f, 0.0f, 0.55f),
             TemaVidro.Luz(0x4DFFFFFF, 0.95f, 0.35f, 0.40f)
         ),
-        // cartões: branco quase opaco, com um sopro de lima só no canto superior direito
-        // (o lima forte fica no cartão principal, como na imagem)
-        vidro = intArrayOf(0xFAF3FBE6.toInt(), 0xFAFDFEFA.toInt(), 0xFAFFFFFF.toInt(), 0xFAFFFFFF.toInt(), 0xFAF9F9F6.toInt()),
+        // cartões: branco quase opaco, sem verde (o lima fica no cartão principal, como na
+        // imagem, e no limão forte do que está ligado)
+        vidro = intArrayOf(0xFAFFFFFF.toInt(), 0xFAFEFEFD.toInt(), 0xFAFFFFFF.toInt(), 0xFAFFFFFF.toInt(), 0xFAF9F9F7.toInt()),
         bordaVidro = 0xFFFFFFFF.toInt(),
         direcaoVidro = GradientDrawable.Orientation.TR_BL,
         // cartão principal: branco descendo para o branco-gelo da imagem, reflexo branco por dentro
@@ -498,7 +502,10 @@ object TemasVidro {
             icone = LIMA, iconeFundo1 = PRETO, iconeFundo2 = PRETO
         ),
         contornoLista = 0x14000000, contornoListaAtual = PRETO,
-        contornoNav = 0xFFFFFFFF.toInt(), indicadorNav = 0xFFFFFFFF.toInt()
+        // a aba aberta da barra de baixo e tudo que está ligado/selecionado: limão forte,
+        // com preto por cima (botões ligados do player, item atual, tema escolhido, filtro)
+        contornoNav = 0xFFFFFFFF.toInt(), indicadorNav = LIMA,
+        ativo = LIMA, sobreAtivo = PRETO
     )
 
     /** Conteúdo do cartão de destaque nos temas da coruja: texto claro, ouro na barra e nos ícones. */

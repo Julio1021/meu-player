@@ -122,6 +122,10 @@ class IconeCadeado(ctx: Context) : View(ctx) {
     var abertura = 0f
         set(v) { field = v; invalidate() }
 
+    /** Cor do cadeado (branco por padrão, como nos botões sobre o vídeo). */
+    var cor = Color.WHITE
+        set(v) { field = v; invalidate() }
+
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val corpo = RectF()
     private val alca = Path()
@@ -172,13 +176,13 @@ class IconeCadeado(ctx: Context) : View(ctx) {
         c.save()
         c.translate(0f, -3.5f * u * a)
         p.shader = null; p.xfermode = null
-        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.BUTT; p.strokeWidth = esp; p.color = Color.WHITE
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.BUTT; p.strokeWidth = esp; p.color = cor
         c.drawPath(alca, p)
         c.restore()
 
         // corpo com a fechadura vazada
         val camada = c.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
-        p.style = Paint.Style.FILL; p.color = Color.WHITE
+        p.style = Paint.Style.FILL; p.color = cor
         corpo.set(x(4f), y(9.5f), x(20f), y(22f))
         c.drawRoundRect(corpo, 2.2f * u, 2.2f * u, p)
         p.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)

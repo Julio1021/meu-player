@@ -248,6 +248,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         runCatching { sensor.disable() }
+        if (::atalhoTopo.isInitialized) atalhoTopo.cancelar()
     }
 
     private fun dp(v: Int) = Ui.dp(this, v.toFloat())
@@ -491,7 +492,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             aplicarLayout(); ins
         }
         // moldura: o conteúdo e, por cima, a alça do menu (só com a tela em pé, abaixo do vídeo)
-        val moldura = FrameLayout(this)
+        moldura = FrameLayout(this)
         moldura.addView(raiz, FrameLayout.LayoutParams(-1, -1))
         setContentView(moldura)
         montarAtalhosLista(moldura)
@@ -543,8 +544,11 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         chipTimer.visibility = if (cheia) View.VISIBLE else View.GONE
         chipVelocidade.visibility = if (cheia) View.VISIBLE else View.GONE
         botaoTravar.visibility = if (cheia) View.VISIBLE else View.GONE
-        // a trava só existe em tela cheia: virou para retrato ou janela flutuante, destrava
-        if (travado && (!cheia || emPip)) destravarDeVez()
+        // trava da tela cheia: virou para retrato ou janela flutuante, destrava.
+        // trava feita em pé (botão de topo): só a janela flutuante destrava
+        if (travado && (emPip || (!travaRetrato && !cheia))) destravarDeVez()
+        // a lista sumiu (tela cheia ou janela flutuante): o segurar do botão de topo para
+        if (cheia && ::atalhoTopo.isInitialized) atalhoTopo.cancelar()
         botaoListaTopo.visibility = if (cheia) View.VISIBLE else View.GONE
         topo.visibility = if (emPip || travado) View.GONE else View.VISIBLE
         vista.useController = !emPip && !travado
@@ -1409,6 +1413,11 @@ class PlaylistPlayerActivity : AppCompatActivity() {
 
     // ---- trava de toque (tela cheia): ignora toques; o cadeado aparece ao tocar e destrava
     private var travado = false
+    /** A trava foi ligada com o celular em pé (pelo botão de topo): cobre a tela inteira. */
+    private var travaRetrato = false
+    private var orientacaoAntesDaTrava = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private var giroTravadoAntes = false
+    private lateinit var moldura: FrameLayout
     private lateinit var trava: FrameLayout
     private lateinit var cadeado: LinearLayout
     private lateinit var cadeadoMeio: IconeCadeado
@@ -1439,7 +1448,16 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     }
 
     private fun travar() {
-        if (!paisagem || emPip) return
+        if (emPip || travado) return
+        travaRetrato = !paisagem
+        encaixarTrava()
+        if (travaRetrato) {
+            // em pé, o celular fica em pé enquanto a trava estiver ligada (girar não destrava nem deixa toque passar)
+            orientacaoAntesDaTrava = requestedOrientation
+            giroTravadoAntes = travada
+            travada = false
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
+        }
         travado = true
         barra?.bloqueada = true
         vista.hideController()
@@ -1447,11 +1465,29 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         topo.visibility = View.GONE
         trava.visibility = View.VISIBLE
         sobreBloqueio(true)
+        if (travaRetrato) atualizarAtalhos()
         Ui.aviso(this, "Tela travada: toques ignorados · o botão do fone acende a tela")
         mostrarCadeado()
         // o cadeado do meio chega aberto e fecha com o clique
         cadeadoMeio.abertura = 1f
         cadeadoMeio.postDelayed({ if (travado) { cadeadoMeio.fechar(); cadeadoMeio.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) } }, 120)
+    }
+
+    /**
+     * Tela cheia: a trava cobre o vídeo (como sempre foi). Em pé: cobre a tela inteira
+     * (vídeo, lista e botões), por cima de tudo, com o cadeado acima da barra do sistema.
+     */
+    private fun encaixarTrava() {
+        val alvo: android.view.ViewGroup = if (travaRetrato) moldura else areaVideo
+        if (trava.parent !== alvo) {
+            (trava.parent as? android.view.ViewGroup)?.removeView(trava)
+            alvo.addView(trava, FrameLayout.LayoutParams(-1, -1))
+        } else if (travaRetrato) trava.bringToFront()
+        trava.translationZ = if (travaRetrato) dp(24).toFloat() else 0f
+        (cadeado.layoutParams as FrameLayout.LayoutParams).let { lp ->
+            lp.bottomMargin = dp(36) + if (travaRetrato) insetBase else 0
+            cadeado.layoutParams = lp
+        }
     }
 
     private fun mostrarCadeado() {
@@ -1481,6 +1517,15 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         cadeado.removeCallbacks(esconderCadeado)
         cadeado.visibility = View.GONE
         trava.visibility = View.GONE
+        if (travaRetrato) {
+            travaRetrato = false
+            travada = giroTravadoAntes
+            requestedOrientation = orientacaoAntesDaTrava
+            encaixarTrava()
+        }
+        barra?.bloqueada = paisagem || emPip
+        if (::atalhoTopo.isInitialized) atalhoTopo.reiniciar()
+        painel.post { atualizarAtalhos() }
         if (!emPip) {
             topo.visibility = View.VISIBLE
             vista.useController = !(::aSeguir.isInitialized && aSeguir.visibility == View.VISIBLE)
@@ -1920,7 +1965,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     // ---- atalhos da lista (retrato): voltar ao topo e ir à aula que está tocando
     private var linhaAtualInline: View? = null
     private lateinit var atalhos: LinearLayout
-    private lateinit var atalhoTopo: FrameLayout
+    private lateinit var atalhoTopo: BotaoSegurar
     private lateinit var atalhoAtual: LinearLayout
 
     private fun montarAtalhosLista(moldura: FrameLayout) {
@@ -1943,19 +1988,33 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             })
             setOnClickListener { irParaAtual() }
         }
-        atalhoTopo = FrameLayout(this).apply {
+        // voltar ao topo: tocar sobe a lista; segurar 3 s fecha um anel em volta e trava a tela
+        atalhoTopo = BotaoSegurar(this, R.drawable.ms_topo, cor(R.color.mp_sobre_destaque)).apply {
             background = Ui.fundo(destaque or 0xFF000000.toInt(), dp(24).toFloat())
             foreground = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), null, Ui.fundo(Color.WHITE, dp(24).toFloat()))
             elevation = dp(6).toFloat()
-            contentDescription = "Voltar ao topo"
-            addView(ImageView(this@PlaylistPlayerActivity).apply {
-                setImageResource(R.drawable.ms_topo); imageTintList = ColorStateList.valueOf(cor(R.color.mp_sobre_destaque))
-            }, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            contentDescription = "Voltar ao topo. Segure para travar a tela"
+            duracaoMs = 3000L
+            // anel na cor dos itens ligados do tema (limão no Constância); trilho bem suave
+            corAnel = (App.brilho.ativo ?: destaque) or 0xFF000000.toInt()
+            corTrilho = (destaque and 0x00FFFFFF) or 0x2E000000
             setOnClickListener {
                 performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                 painel.smoothScrollTo(0, 0)
             }
+            aoComecar = { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
+            aoMarcar = { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) }
+            aoCompletar = {
+                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                travar()
+                if (!travado) reiniciar()
+            }
         }
+        // leitor de tela: tocar duas vezes sobe; tocar duas vezes e segurar trava
+        ViewCompat.replaceAccessibilityAction(atalhoTopo, androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+            "voltar ao topo") { _, _ -> atalhoTopo.performClick(); true }
+        ViewCompat.replaceAccessibilityAction(atalhoTopo, androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
+            "travar a tela") { _, _ -> travar(); true }
         atalhos = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             clipChildren = false; clipToPadding = false
@@ -1975,10 +2034,10 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             val m = dp(10) + insetBase
             if (lp.bottomMargin != m || lp.rightMargin != dp(10)) { lp.bottomMargin = m; lp.rightMargin = dp(10); atalhos.layoutParams = lp }
         }
-        val visivel = painel.visibility == View.VISIBLE
+        val visivel = painel.visibility == View.VISIBLE && !travado
         val y = painel.scrollY
-        // topo: depois que os botões de ação saem da tela
-        mostrarAtalho(atalhoTopo, visivel && y > dp(360))
+        // topo: depois que os botões de ação saem da tela; enquanto o dedo o segura, não some
+        mostrarAtalho(atalhoTopo, atalhoTopo.segurando || (visivel && y > dp(360)))
         // tocando agora: só quando a aula atual não está à vista
         val l = linhaAtualInline
         val foraDaTela = l != null && l.isAttachedToWindow && run {

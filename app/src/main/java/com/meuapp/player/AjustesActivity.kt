@@ -436,7 +436,7 @@ class AjustesActivity : AppCompatActivity() {
                 setPadding(dp(22), dp(12), dp(18), dp(12))
                 // o tema escolhido fica marcado com o destaque do tema, não só com o ✓
                 if (t.id == atual) {
-                    background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(14).toFloat())
+                    background = Ui.fundo(Ui.corAtivo(this@AjustesActivity), dp(14).toFloat())
                     foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
                 } else {
                     background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }

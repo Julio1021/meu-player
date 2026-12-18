@@ -212,7 +212,7 @@ class PlaylistsActivity : AppCompatActivity() {
         linhaCap.addView(Ui.rotulo(this, "Capítulos").apply { setPadding(dp(4), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
         if (caps.size > 1) linhaCap.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = Ui.fundo(if (cfg.modo == OrdemCaps.ORIGINAL) cor(R.color.mp_superficie2) else cor(R.color.mp_destaque_suave), dp(16).toFloat())
+            background = Ui.fundo(if (cfg.modo == OrdemCaps.ORIGINAL) cor(R.color.mp_superficie2) else Ui.corAtivo(this@PlaylistsActivity), dp(16).toFloat())
             setPadding(dp(10), dp(6), dp(12), dp(6))
             isClickable = true; foreground = ripple()
             contentDescription = "Ordem dos capítulos: ${OrdemCaps.nome(cfg.modo)}. Toque para mudar"
@@ -1216,7 +1216,7 @@ class PlaylistsActivity : AppCompatActivity() {
                     val sel = c.slug == atual
                     val linha = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
-                        if (sel) { setBackgroundColor(cor(R.color.mp_destaque_suave)); foreground = ripple() } else background = ripple()
+                        if (sel) { setBackgroundColor(Ui.corAtivo(this@PlaylistsActivity)); foreground = ripple() } else background = ripple()
                         isClickable = true; isLongClickable = true
                         contentDescription = c.nome + if (sel) ", aberto agora" else ""
                     }

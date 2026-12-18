@@ -700,7 +700,7 @@ class CapituloActivity : AppCompatActivity() {
             setPadding(dp(6), dp(9), dp(14), dp(9))
             isClickable = true
             val toque = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
-            if (ultimo) { setBackgroundColor(cor(R.color.mp_destaque_suave)); foreground = toque } else background = toque
+            if (ultimo) { setBackgroundColor(Ui.corAtivo(this@CapituloActivity)); foreground = toque } else background = toque
             setOnClickListener { tocar(v.id) }
         }
         // botão "aula concluída"

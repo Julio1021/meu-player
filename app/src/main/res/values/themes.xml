@@ -403,7 +403,7 @@
         <item name="colorPrimary">#0E0E10</item>
         <item name="colorOnPrimary">#B6FF3E</item>
         <item name="colorSecondary">#0E0E10</item>
-        <item name="colorSecondaryContainer">#33B6FF3E</item>
+        <item name="colorSecondaryContainer">#B6FF3E</item>
         <item name="colorOnSecondaryContainer">#0E0E10</item>
         <item name="colorSurface">#FFFFFF</item>
         <item name="colorOnSurface">#0C0C0E</item>
@@ -420,6 +420,18 @@
         <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
         <item name="materialAlertDialogTheme">@style/Sobreposicao.Dialogo</item>
         <item name="bottomSheetDialogTheme">@style/Sobreposicao.Folha</item>
+        <!-- interruptor ligado: trilho no limão forte e bolinha preta -->
+        <item name="materialSwitchStyle">@style/Constancia.Interruptor</item>
+    </style>
+
+    <style name="Constancia.Interruptor" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="materialThemeOverlay">@style/Constancia.Interruptor.Cores</item>
+    </style>
+    <style name="Constancia.Interruptor.Cores" parent="">
+        <item name="colorPrimary">#B6FF3E</item>
+        <item name="colorOnPrimary">#0E0E10</item>
+        <item name="colorPrimaryContainer">#0E0E10</item>
+        <item name="colorOnPrimaryContainer">#B6FF3E</item>
     </style>
 
     <style name="Theme.MeuPlayer.T.Constancia.Video" parent="Theme.MeuPlayer.T.Constancia">

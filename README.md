@@ -98,6 +98,20 @@ cinza (`#66676B`); pílulas suaves em limão translúcido; a barra de baixo
 é vidro branco com o item ativo numa pílula branca. Os outros temas não
 mudam.
 
+### Limão só no que está ligado (v11.63)
+
+O limão fluorescente (`#B6FF3E`) passa a marcar só o que está ligado ou
+selecionado: os botões ligados do player (velocidade fora de 1x,
+qualidade fixa, timer, download, aula concluída) ficam com o círculo em
+limão e o ícone preto; a aba aberta da barra de baixo e do menu lateral,
+a aula que está tocando, o curso aberto, a última aula vista, o tema
+escolhido, o filtro dos downloads e a ordem dos capítulos fora da
+original também. Os interruptores ligados ganham trilho em limão e
+bolinha preta. O resto fica neutro: cartões comuns brancos, sem verde, e
+pílulas, selos e contadores em cinza bem claro. O cartão principal
+continua com o brilho lima no canto, como na imagem. Falha de download
+segue em vermelho. Os outros temas não mudam.
+
 ```bash
 gradle testDebugUnitTest  # testes da extração, sem emulador
 gradle assembleDebug      # APK em app/build/outputs/apk/debug/

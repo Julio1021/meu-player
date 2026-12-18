@@ -410,6 +410,19 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
      * Desligado: só o contorno, ícone e texto apagados. Não tem como confundir.
      */
     private fun pinte(a: Acao, texto: String, ativa: Boolean, corAtiva: Int = R.color.mp_destaque) {
+        // tema com cor própria para "ligado" (Constância): círculo no limão forte, ícone preto
+        val forte = App.brilho.ativo
+        if (forte != null && ativa && corAtiva != R.color.mp_erro) {
+            a.rotulo.text = texto
+            a.rotulo.setTextColor(cor(R.color.mp_texto))
+            a.rotulo.setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            a.icone.imageTintList = ColorStateList.valueOf(App.brilho.sobreAtivo ?: cor(R.color.mp_texto))
+            a.circulo.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(forte)
+            }
+            (a.circulo.parent as? View)?.contentDescription = "${a.nome}: $texto, ligado"
+            return
+        }
         val c = cor(corAtiva)
         a.rotulo.text = texto
         a.rotulo.setTextColor(if (ativa) c else cor(R.color.mp_texto2))
@@ -502,7 +515,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(7), dp(14), dp(7))
-            if (eAtual) { setBackgroundColor(cor(R.color.mp_destaque_suave)); foreground = toque() } else background = toque()
+            if (eAtual) { setBackgroundColor(Ui.corAtivo(this@YtPlayerActivity)); foreground = toque() } else background = toque()
             isClickable = true
             setOnClickListener { m.irPara(i) }
         }

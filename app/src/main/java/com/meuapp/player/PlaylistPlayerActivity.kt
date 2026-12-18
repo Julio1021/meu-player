@@ -1015,6 +1015,15 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private fun pinte(a: Acao, texto: String, icone: Int, ativa: Boolean, corAtiva: Int = R.color.mp_destaque) {
         a.rotulo.text = texto
         a.icone.setImageResource(icone)
+        // tema com cor própria para "ligado" (Constância): círculo no limão forte, ícone preto
+        val forte = App.brilho.ativo
+        if (forte != null && ativa && corAtiva != R.color.mp_erro) {
+            a.icone.imageTintList = ColorStateList.valueOf(App.brilho.sobreAtivo ?: cor(R.color.mp_texto))
+            a.rotulo.setTextColor(cor(R.color.mp_texto))
+            a.rotulo.setTypeface(Typeface.create(a.rotulo.typeface, Typeface.BOLD))
+            (a.icone.parent as? View)?.background = Ui.fundo(forte, dp(23).toFloat())
+            return
+        }
         a.icone.imageTintList = ColorStateList.valueOf(cor(if (ativa) corAtiva else R.color.mp_icone))
         a.rotulo.setTextColor(cor(if (ativa) corAtiva else R.color.mp_texto2))
         a.rotulo.setTypeface(Typeface.create(a.rotulo.typeface, if (ativa) Typeface.BOLD else Typeface.NORMAL))
@@ -1781,7 +1790,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(8), dp(7), dp(14), dp(7))
-                background = if (atual) Ui.fundo(cor(R.color.mp_destaque_suave), 0f) else fundoToque(false)
+                background = if (atual) Ui.fundo(Ui.corAtivo(this), 0f) else fundoToque(false)
             }
             val marca = ImageButton(this).apply {
                 setImageResource(if (e.concluido) R.drawable.ms_check_circulo else R.drawable.ms_circulo)

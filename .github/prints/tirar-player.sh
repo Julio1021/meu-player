@@ -39,9 +39,12 @@ adb shell "run-as $P sh -c 'cat > files/cursos/ec-999/itens2/501.json'" < .githu
 printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><int name=\"tema\" value=\"24\" /><boolean name=\"dica_alca\" value=\"true\" /><boolean name=\"repaginada_vista\" value=\"true\" /><boolean name=\"repaginada_aviso\" value=\"true\" /><boolean name=\"barra_baixo\" value=\"true\" /></map>" \
   | adb shell "run-as $P sh -c 'cat > shared_prefs/ui.xml'"
 
-adb shell am start -W -n $P/.CapituloActivity --es slug ec-999 --es capitulo 501; sleep 8; foto p01_capitulo
+# fecha um eventual aviso de "isn't responding" do emulador
+semAnr() { local w; w=$(centro1 "Wait"); [ -n "$w" ] && adb shell input tap $w; true; }
+sleep 20; semAnr
+adb shell am start -W -n $P/.CapituloActivity --es slug ec-999 --es capitulo 501; sleep 8; semAnr; sleep 1; foto p01_capitulo
 B=$(centro "Parte 01 - Princ"); echo "parte 01: $B"; [ -n "$B" ] && adb shell input tap $B
-sleep 8; foto p02_player
+sleep 8; semAnr; sleep 1; foto p02_player
 # rola a lista até o botão de topo aparecer
 adb shell input swipe 540 2000 540 900 300; sleep 1
 adb shell input swipe 540 2000 540 900 300; sleep 3; foto p03_lista_rolada; xml p03

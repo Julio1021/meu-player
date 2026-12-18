@@ -70,6 +70,33 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
         fun atalhos() = ATALHOS
         fun desfavoritar(ctx: Context, url: String) =
             gravarLista(ctx, "favoritos", lerLista(ctx, "favoritos").filterNot { it.first.trimEnd('/') == url.trimEnd('/') })
+        fun renomearFavorito(ctx: Context, url: String, nome: String) =
+            gravarLista(ctx, "favoritos", lerLista(ctx, "favoritos").map { if (it.first.trimEnd('/') == url.trimEnd('/')) it.first to nome else it })
+        fun tirarRecente(ctx: Context, url: String) =
+            gravarLista(ctx, "recentes", lerLista(ctx, "recentes").filterNot { it.first.trimEnd('/') == url.trimEnd('/') })
+
+        /** Caixa para dar outro nome a um favorito; [depois] roda depois de salvar. */
+        fun renomearComDialogo(act: AppCompatActivity, url: String, nome: String, depois: () -> Unit) {
+            val dp = { v: Int -> Ui.dp(act, v.toFloat()) }
+            val caixa = EditText(act).apply {
+                setText(nome); setSelection(text.length); isSingleLine = true
+                setTextColor(Ui.cor(act, R.color.mp_texto)); hint = "Nome do favorito"
+                imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            }
+            val moldura = android.widget.FrameLayout(act).apply { setPadding(dp(22), dp(6), dp(22), 0); addView(caixa) }
+            val d = com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
+                .setTitle("Renomear favorito").setView(moldura)
+                .setPositiveButton("Salvar") { _, _ ->
+                    val novo = caixa.text.toString().trim()
+                    if (novo.isNotEmpty() && novo != nome) { renomearFavorito(act, url, novo); depois() }
+                }
+                .setNegativeButton("Cancelar", null).show()
+            caixa.setOnEditorActionListener { _, _, _ -> d.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.performClick(); true }
+            caixa.requestFocus()
+            caixa.postDelayed({ act.getSystemService(InputMethodManager::class.java)?.showSoftInput(caixa, InputMethodManager.SHOW_IMPLICIT) }, 150)
+        }
+
         fun favoritar(ctx: Context, url: String, titulo: String?) {
             val l = lerLista(ctx, "favoritos")
             if (l.none { it.first.trimEnd('/') == url.trimEnd('/') }) { l.add(0, url to (titulo ?: hostDe(url))); gravarLista(ctx, "favoritos", l) }
@@ -271,12 +298,19 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
         val corpo = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(18)) }
         cabecalho(corpo, "Favoritos", null)
         val favs = lerLista(act, "favoritos")
-        if (favs.isEmpty()) corpo.addView(Ui.texto(act, "Nenhum favorito ainda. Abra o menu numa página e toque na ☆.", 14f, R.color.mp_texto2).apply {
+        if (favs.isEmpty()) corpo.addView(Ui.texto(act, "Nenhum favorito ainda. Numa página, toque na barra de endereço e depois na ☆ (ou use a ☆ deste menu).", 14f, R.color.mp_texto2).apply {
             setPadding(dp(22), dp(8), dp(22), dp(8))
         })
-        else corpo.addView(listaPaginas(favs, R.drawable.ms_estrela) { u ->
-            desfavoritar(act, u); folha.dismiss(); MenuSite(act, web).mostrarFavoritos()
-        })
+        else {
+            corpo.addView(Ui.texto(act, "Toque no lápis para mudar o nome que aparece no painel de endereço.", 12.5f, R.color.mp_texto2).apply {
+                setPadding(dp(22), 0, dp(22), dp(10))
+            })
+            corpo.addView(listaPaginas(favs, R.drawable.ms_estrela, renomear = { u, t ->
+                MenuSite.renomearComDialogo(act, u, t) { folha.dismiss(); MenuSite(act, web).mostrarFavoritos() }
+            }) { u ->
+                desfavoritar(act, u); folha.dismiss(); MenuSite(act, web).mostrarFavoritos()
+            })
+        }
         abrirFolha(corpo)
     }
 
@@ -287,7 +321,12 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
         val rec = lerLista(act, "recentes")
         if (rec.isNotEmpty()) corpo.addView(Ui.texto(act, "Limpar tudo", 13.5f, R.color.mp_destaque, true).apply {
             setPadding(dp(22), dp(2), dp(22), dp(10)); background = toque(); isClickable = true
-            setOnClickListener { gravarLista(act, "recentes", emptyList()); Ui.aviso(act, "Histórico apagado"); folha.dismiss() }
+            setOnClickListener {
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
+                    .setTitle("Limpar o histórico?").setMessage("As ${rec.size} páginas recentes saem da lista. Os favoritos ficam.")
+                    .setPositiveButton("Limpar") { _, _ -> gravarLista(act, "recentes", emptyList()); Ui.aviso(act, "Histórico apagado"); folha.dismiss() }
+                    .setNegativeButton("Cancelar", null).show()
+            }
         })
         if (rec.isEmpty()) corpo.addView(Ui.texto(act, "Nenhuma página visitada ainda.", 14f, R.color.mp_texto2).apply { setPadding(dp(22), dp(8), dp(22), dp(8)) })
         else corpo.addView(listaPaginas(rec, R.drawable.ms_historico) { u ->
@@ -298,7 +337,10 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
     }
 
     /** Cartão com páginas (favoritos/recentes); [remover] mostra o "x" de cada uma. */
-    private fun listaPaginas(l: List<Pair<String, String>>, icone: Int, remover: ((String) -> Unit)?): View {
+    private fun listaPaginas(
+        l: List<Pair<String, String>>, icone: Int,
+        renomear: ((String, String) -> Unit)? = null, remover: ((String) -> Unit)?
+    ): View {
         val cartao = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cartaoLista(act); clipToOutline = true
@@ -316,6 +358,11 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
             tx.addView(Ui.texto(act, t.ifBlank { host(u) }, 13.5f, R.color.mp_texto).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
             tx.addView(Ui.texto(act, host(u), 11.5f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
             linha.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
+            if (renomear != null) linha.addView(ImageButton(act).apply {
+                setImageResource(R.drawable.ms_editar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+                background = toque(true); contentDescription = "Renomear"
+                setOnClickListener { renomear(u, t.ifBlank { host(u) }) }
+            }, LinearLayout.LayoutParams(dp(40), dp(40)))
             if (remover != null) linha.addView(ImageButton(act).apply {
                 setImageResource(R.drawable.ic_fechar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
                 background = toque(true); contentDescription = "Remover"

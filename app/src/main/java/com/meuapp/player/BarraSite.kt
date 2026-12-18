@@ -34,7 +34,9 @@ class BarraSite(
     private val web: WebView,
     private val topo: FrameLayout,
     private val areaWeb: FrameLayout,
-    private val abrirMenu: () -> Unit
+    private val abrirMenu: () -> Unit,
+    /** O painel de favoritos/atalhos abriu (true) ou fechou (false): a tela esconde a barra de baixo e o "Baixar". */
+    private val aoPainel: (Boolean) -> Unit = {}
 ) {
     private fun dp(v: Int) = Ui.dp(act, v.toFloat())
     private fun cor(id: Int) = Ui.cor(act, id)
@@ -87,10 +89,14 @@ class BarraSite(
         visibility = View.INVISIBLE
     }
 
-    // sugestões (por cima da página enquanto digita)
-    private val sugestoes = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(120)) }
+    // sugestões (por cima da página enquanto digita). O painel é opaco, com o fundo do tema:
+    // nos temas de vidro a cor de fundo é transparente, e a página aparecia por baixo do texto.
+    private var folgaTeclado = 0
+    private val sugestoes = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(32)) }
     private val painel = ScrollView(act).apply {
-        setBackgroundColor(cor(R.color.mp_fundo)); visibility = View.GONE; isFillViewport = true
+        background = App.brilho.fundo(act); visibility = View.GONE; isFillViewport = true
+        isClickable = true; isFocusable = false
+        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
         addView(sugestoes)
     }
 
@@ -126,6 +132,18 @@ class BarraSite(
         areaWeb.addView(painel, FrameLayout.LayoutParams(-1, -1))
         sugestoes.isClickable = true
         sugestoes.setOnClickListener { sairEdicao() }   // tocar fora das sugestões: volta à página
+        // o fim da lista fica acima do teclado (a tela não encolhe com ele)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(painel) { _, ins ->
+            val ime = ins.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom
+            val sis = ins.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).bottom
+            val f = (ime - sis).coerceAtLeast(0)
+            if (f != folgaTeclado) { folgaTeclado = f; sugestoes.setPadding(0, dp(4), 0, dp(32) + f) }
+            ins
+        }
+        // rolar a lista com o dedo baixa o teclado (como no Chrome); o campo continua aberto
+        painel.setOnScrollChangeListener { _, _, y, _, oy ->
+            if (y - oy > dp(12) && campo.hasFocus() && folgaTeclado > 0) esconderTeclado(campo)
+        }
 
         campo.setOnTouchListener { _, ev ->
             if (ev.action == android.view.MotionEvent.ACTION_UP && !campo.isFocusable) {
@@ -281,9 +299,15 @@ class BarraSite(
     private fun mostrarEndereco() {
         if (campo.hasFocus()) return
         val h = host(urlAtual)
-        campo.setText(if (h.isNotEmpty()) h else urlAtual)
+        campo.setText(pesquisaDe(urlAtual) ?: if (h.isNotEmpty()) h else urlAtual)
         mostrarIcone()
     }
+
+    /** O que foi pesquisado, numa página de resultados do Google (para mostrar na barra, como no Chrome). */
+    private fun pesquisaDe(u: String): String? = runCatching {
+        val uri = Uri.parse(u)
+        if (uri.host?.contains("google.") == true && uri.path == "/search") uri.getQueryParameter("q")?.takeIf { it.isNotBlank() } else null
+    }.getOrNull()
 
     private fun mostrarIcone() {
         val bmp = iconeDe(host(urlAtual))
@@ -310,13 +334,16 @@ class BarraSite(
 
     private fun comecarEdicao() {
         campo.setText(urlAtual)
-        campo.selectAll()
+        // tudo selecionado, mas mostrando o começo do endereço (o cursor fica no início)
+        campo.setSelection(campo.text.length, 0)
         icone.setImageResource(R.drawable.ms_buscar); icone.imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
         recarregar.setImageResource(R.drawable.ic_fechar); recarregar.contentDescription = "Limpar"
         menu.visibility = View.GONE
         montarSugestoes("")
         painel.visibility = View.VISIBLE
+        painel.alpha = 0f; painel.animate().alpha(1f).setDuration(120).start()
         painel.scrollTo(0, 0)
+        aoPainel(true)
         campo.post { act.getSystemService(InputMethodManager::class.java)?.showSoftInput(campo, InputMethodManager.SHOW_IMPLICIT) }
     }
 
@@ -328,7 +355,9 @@ class BarraSite(
     }
 
     private fun terminarEdicao() {
+        painel.animate().cancel(); painel.alpha = 1f
         painel.visibility = View.GONE
+        aoPainel(false)
         menu.visibility = View.VISIBLE
         esconderTeclado(campo)
         mostrarEndereco()
@@ -355,110 +384,248 @@ class BarraSite(
 
     private fun semAcento(t: String) = java.text.Normalizer.normalize(t.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
 
+    /** Primeira parte do título, sem o nome do site ("Aula 3 - Estratégia" → "Aula 3"), para os blocos. */
+    private fun nomeCurto(t: String, h: String): String {
+        val limpo = t.trim()
+        if (limpo.isEmpty()) return h
+        val parte = limpo.split(" - ", " | ", " – ", " — ", " · ").first().trim()
+        return if (parte.length >= 3) parte else limpo
+    }
+
+    /** Título da página aberta agora (sem os endereços que o WebView devolve quando não há título). */
+    private fun tituloAtual(): String? = web.title?.takeIf { it.isNotBlank() && !it.startsWith("http") && !it.startsWith("data:") && !it.startsWith("about:") }
+
+    /** Título de uma seção do painel, com uma ação opcional à direita ("Ver todos", "Histórico"). */
+    private fun secao(titulo: String, acao: String? = null, f: (() -> Unit)? = null) {
+        val l = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(22), dp(18), dp(10), dp(8))
+        }
+        l.addView(Ui.rotulo(act, titulo), LinearLayout.LayoutParams(0, -2, 1f))
+        if (acao != null && f != null) l.addView(Ui.texto(act, acao, 13.5f, R.color.mp_destaque, true).apply {
+            setPadding(dp(12), dp(6), dp(12), dp(6)); background = toque(false); isClickable = true
+            minHeight = dp(36); gravity = Gravity.CENTER_VERTICAL
+            setOnClickListener { f() }
+        })
+        sugestoes.addView(l)
+    }
+
+    /** Cartão do tema (o mesmo das listas do app) que agrupa os itens de uma seção. */
+    private fun cartao(): LinearLayout {
+        val c = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.cartaoLista(act); clipToOutline = true
+        }
+        sugestoes.addView(c, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), 0, dp(14), 0) })
+        return c
+    }
+
     /** Lista de sugestões: pesquisar/abrir o digitado, favoritos, recentes e atalhos que combinam. */
     private fun montarSugestoes(digitado: String) {
         sugestoes.removeAllViews()
         val q = digitado.trim()
         val vazio = q.isEmpty() || q == urlAtual
         val qn = semAcento(q)
-        if (!vazio) {
-            val destino = MenuSite.endereco(q)
-            val pesquisa = destino.startsWith("https://www.google.com/search")
-            linha(if (pesquisa) R.drawable.ms_buscar else R.drawable.ms_abrir_fora,
-                if (pesquisa) "Pesquisar “$q”" else "Abrir $q", if (pesquisa) "Google" else host(destino), null) { abrir(destino) }
-        }
         val favs = MenuSite.favoritos(act)
         val recs = MenuSite.recentes(act)
         val atalhos = MenuSite.atalhos().map { (n, u, _) -> u to n }
-        if (vazio) {
-            // página inicial: favoritos e atalhos em blocos com o ícone do site; depois as recentes
-            blocos(favs, atalhos)
-            val r = recs.filterNot { it.first.trimEnd('/') == urlAtual.trimEnd('/') }.take(6)
-            if (r.isNotEmpty()) {
-                sugestoes.addView(Ui.rotulo(act, "Recentes").apply { setPadding(dp(20), dp(14), dp(20), dp(4)) })
-                r.forEach { (u, t) -> linha(R.drawable.ms_historico, t.ifBlank { host(u) }, host(u), u) { abrir(u) } }
-            }
-            if (urlAtual.startsWith("http")) linha(R.drawable.ms_copiar, "Copiar endereço desta página", host(urlAtual), null) {
-                act.getSystemService(android.content.ClipboardManager::class.java)
-                    .setPrimaryClip(android.content.ClipData.newPlainText("Link", urlAtual))
-                Ui.aviso(act, "Link copiado"); sairEdicao()
-            }
-            return
-        }
-        fun combina(u: String, t: String) = vazio || semAcento(t).contains(qn) || u.lowercase().contains(qn)
+        if (vazio) { paginaInicial(favs, atalhos, recs); return }
+
+        // digitando: primeiro o que vai acontecer ao tocar em "ir"
+        val destino = MenuSite.endereco(q)
+        val pesquisa = destino.startsWith("https://www.google.com/search")
+        val topo = cartao().apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(10) }
+        linha(topo, if (pesquisa) R.drawable.ms_buscar else R.drawable.ms_abrir_fora,
+            if (pesquisa) "Pesquisar “$q”" else "Abrir $q", if (pesquisa) "Pesquisa Google" else host(destino), null) { abrir(destino) }
+
+        fun combina(u: String, t: String) = semAcento(t).contains(qn) || u.lowercase().contains(qn)
         val vistos = HashSet<String>()
         fun grupo(titulo: String, l: List<Pair<String, String>>, ic: Int) {
-            val f = l.filter { (u, t) -> combina(u, t) && vistos.add(u.trimEnd('/')) }.take(if (vazio) 8 else 5)
+            val f = l.filter { (u, t) -> combina(u, t) && vistos.add(u.trimEnd('/')) }.take(5)
             if (f.isEmpty()) return
-            sugestoes.addView(Ui.rotulo(act, titulo).apply { setPadding(dp(20), dp(14), dp(20), dp(4)) })
-            f.forEach { (u, t) -> linha(ic, t.ifBlank { host(u) }, host(u), u) { abrir(u) } }
+            secao(titulo)
+            val c = cartao()
+            f.forEachIndexed { i, (u, t) ->
+                if (i > 0) c.addView(Ui.divisorLista(act))
+                linha(c, ic, t.ifBlank { host(u) }, host(u), u, icone = iconeDe(host(u))) { abrir(u) }
+            }
         }
         grupo("Favoritos", favs, R.drawable.ms_estrela)
         grupo("Atalhos", atalhos, R.drawable.ms_inicio)
         grupo("Recentes", recs, R.drawable.ms_historico)
-
     }
 
-    /** Grade de blocos (4 por linha): favoritos primeiro, depois os atalhos. Segurar um favorito tira dos favoritos. */
-    private fun blocos(favs: List<Pair<String, String>>, atalhos: List<Pair<String, String>>) {
-        val itens = (favs.map { Triple(it.first, it.second, true) } + atalhos.map { Triple(it.first, it.second, false) })
-            .distinctBy { it.first.trimEnd('/') }.take(12)
-        if (itens.isEmpty()) return
-        sugestoes.addView(Ui.rotulo(act, if (favs.isEmpty()) "Atalhos" else "Favoritos e atalhos").apply { setPadding(dp(20), dp(10), dp(20), dp(8)) })
+    /** Painel sem nada digitado: esta página, favoritos, atalhos e recentes, cada um no seu cartão. */
+    private fun paginaInicial(favs: List<Pair<String, String>>, atalhos: List<Pair<String, String>>, recs: List<Pair<String, String>>) {
+        // ---- esta página: título, endereço e ações rápidas
+        if (urlAtual.startsWith("http")) {
+            val c = cartao().apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(10) }
+            val salvo = favs.any { it.first.trimEnd('/') == urlAtual.trimEnd('/') }
+            val l = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(10), dp(4), dp(10))
+            }
+            val h = host(urlAtual)
+            val bmp = iconeDe(h)
+            l.addView(ImageView(act).apply {
+                if (bmp != null) setImageBitmap(bmp)
+                else { setImageResource(R.drawable.ms_cadeado); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2)) }
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }, LinearLayout.LayoutParams(dp(20), dp(20)))
+            val tx = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(6), 0) }
+            tx.addView(Ui.texto(act, "Esta página", 11.5f, R.color.mp_texto2, true))
+            tx.addView(Ui.texto(act, tituloAtual() ?: h, 14.5f, R.color.mp_texto).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+            tx.addView(Ui.texto(act, h, 12f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+            l.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
+            l.addView(botao(R.drawable.ms_copiar, "Copiar link") {
+                act.getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("Link", urlAtual))
+                Ui.aviso(act, "Link copiado"); sairEdicao()
+            }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            l.addView(botao(R.drawable.ms_compartilhar, "Enviar link") {
+                val u = urlAtual; sairEdicao()
+                act.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND)
+                    .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, u), "Enviar link"))
+            }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            l.addView(botao(if (salvo) R.drawable.ms_estrela else R.drawable.ms_estrela_vazia,
+                if (salvo) "Tirar dos favoritos" else "Salvar nos favoritos") {
+                if (salvo) MenuSite.desfavoritar(act, urlAtual) else MenuSite.favoritar(act, urlAtual, tituloAtual())
+                Ui.aviso(act, if (salvo) "Tirada dos favoritos" else "Salva nos favoritos")
+                montarSugestoes("")
+            }.apply { if (salvo) imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque)) },
+                LinearLayout.LayoutParams(dp(44), dp(44)))
+            c.addView(l)
+        }
+
+        // ---- favoritos (segurar: renomear ou tirar)
+        val vistos = HashSet<String>()
+        val f = favs.filter { vistos.add(it.first.trimEnd('/')) }
+        if (f.isNotEmpty()) {
+            secao("Favoritos", if (f.size > 8) "Ver todos (${f.size})" else "Organizar") {
+                sairEdicao(); MenuSite(act, web).mostrarFavoritos()
+            }
+            grade(cartao(), f.take(8).map { Triple(it.first, it.second, true) })
+        }
+
+        // ---- atalhos (os que já estão nos favoritos não se repetem)
+        val a = atalhos.filter { vistos.add(it.first.trimEnd('/')) }
+        if (a.isNotEmpty()) {
+            secao("Atalhos")
+            val c = cartao()
+            grade(c, a.map { Triple(it.first, it.second, false) })
+            if (f.isEmpty()) c.addView(Ui.texto(act, "Para guardar uma página aqui, toque na ☆ do cartão “Esta página” (ou no menu ⋮).",
+                12f, R.color.mp_texto2).apply { setPadding(dp(16), 0, dp(16), dp(12)) })
+        }
+
+        // ---- recentes (segurar: copiar ou tirar do histórico)
+        val r = recs.filterNot { it.first.trimEnd('/') == urlAtual.trimEnd('/') }.take(8)
+        if (r.isNotEmpty()) {
+            secao("Recentes", "Histórico") { sairEdicao(); MenuSite(act, web).mostrarHistorico() }
+            val c = cartao()
+            r.forEachIndexed { i, (u, t) ->
+                if (i > 0) c.addView(Ui.divisorLista(act))
+                linha(c, R.drawable.ms_historico, t.ifBlank { host(u) }, host(u), u, icone = iconeDe(host(u)),
+                    segurar = { opcoesRecente(u, t) }) { abrir(u) }
+            }
+        }
+    }
+
+    /** Grade de blocos (4 por linha) com o ícone do site e o nome. Segurar um favorito: renomear ou tirar. */
+    private fun grade(card: LinearLayout, itens: List<Triple<String, String, Boolean>>) {
+        card.setPadding(dp(6), dp(8), dp(6), dp(6))
         itens.chunked(4).forEach { fila ->
-            val l = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), 0, dp(10), dp(6)) }
+            val l = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
             fila.forEach { (u, t, fav) ->
                 val h = host(u)
+                val nome = nomeCurto(t, h)
                 val bloco = LinearLayout(act).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-                    setPadding(dp(4), dp(8), dp(4), dp(6)); background = toque(false); isClickable = true
+                    setPadding(dp(4), dp(8), dp(4), dp(8)); background = toque(false); isClickable = true
                     contentDescription = t.ifBlank { h }
+                    tooltipText = t.ifBlank { h }
                     setOnClickListener { abrir(u) }
-                    if (fav) setOnLongClickListener {
-                        com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
-                            .setTitle(t.ifBlank { h }).setMessage("Tirar dos favoritos?")
-                            .setPositiveButton("Tirar") { _, _ -> MenuSite.desfavoritar(act, u); montarSugestoes("") }
-                            .setNegativeButton("Cancelar", null).show()
-                        true
-                    }
+                    if (fav) setOnLongClickListener { opcoesFavorito(u, t.ifBlank { h }); true }
                 }
-                val quadro = FrameLayout(act).apply { background = Ui.fundo(cor(R.color.mp_superficie2), dp(16).toFloat()) }
+                val quadro = FrameLayout(act).apply { background = Ui.fundo(cor(R.color.mp_icone_fundo), dp(14).toFloat()) }
                 val bmp = iconeDe(h)
                 if (bmp != null) quadro.addView(ImageView(act).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_CENTER },
                     FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
-                else quadro.addView(Ui.texto(act, (t.ifBlank { h }).trim().take(1).uppercase(), 20f, R.color.mp_destaque, true).apply { gravity = Gravity.CENTER },
+                else quadro.addView(Ui.texto(act, nome.trim().take(1).uppercase(), 19f, R.color.mp_icone, true).apply { gravity = Gravity.CENTER },
                     FrameLayout.LayoutParams(-1, -1))
-                if (fav) quadro.addView(ImageView(act).apply {
-                    setImageResource(R.drawable.ms_estrela); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
-                }, FrameLayout.LayoutParams(dp(12), dp(12), Gravity.END or Gravity.TOP).apply { setMargins(0, dp(4), dp(4), 0) })
-                bloco.addView(quadro, LinearLayout.LayoutParams(dp(52), dp(52)))
-                bloco.addView(Ui.texto(act, t.ifBlank { h }, 11.5f, R.color.mp_texto).apply {
-                    maxLines = 2; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER; setPadding(0, dp(5), 0, 0)
+                bloco.addView(quadro, LinearLayout.LayoutParams(dp(48), dp(48)))
+                bloco.addView(Ui.texto(act, nome, 12f, R.color.mp_texto).apply {
+                    maxLines = 2; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(0, dp(6), 0, 0); setLineSpacing(0f, 0.95f)
                 }, LinearLayout.LayoutParams(-1, -2))
                 l.addView(bloco, LinearLayout.LayoutParams(0, -2, 1f))
             }
             repeat(4 - fila.size) { l.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f)) }
-            sugestoes.addView(l)
+            card.addView(l)
         }
     }
 
-    private fun linha(ic: Int, titulo: String, sub: String, preencher: String?, f: () -> Unit) {
+    /** Segurar um favorito: abrir, renomear ou tirar dos favoritos. */
+    private fun opcoesFavorito(u: String, nome: String) {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
+            .setTitle(nome)
+            .setItems(arrayOf("Abrir", "Renomear", "Copiar link", "Tirar dos favoritos")) { _, i ->
+                when (i) {
+                    0 -> abrir(u)
+                    1 -> MenuSite.renomearComDialogo(act, u, nome) { if (campo.hasFocus()) montarSugestoes("") }
+                    2 -> {
+                        act.getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Link", u))
+                        Ui.aviso(act, "Link copiado")
+                    }
+                    else -> { MenuSite.desfavoritar(act, u); Ui.aviso(act, "Tirada dos favoritos"); if (campo.hasFocus()) montarSugestoes("") }
+                }
+            }.show()
+    }
+
+    /** Segurar uma página recente: copiar o link ou tirar do histórico. */
+    private fun opcoesRecente(u: String, t: String) {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
+            .setTitle(t.ifBlank { host(u) })
+            .setItems(arrayOf("Abrir", "Copiar link", "Tirar do histórico")) { _, i ->
+                when (i) {
+                    0 -> abrir(u)
+                    1 -> {
+                        act.getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("Link", u))
+                        Ui.aviso(act, "Link copiado")
+                    }
+                    else -> { MenuSite.tirarRecente(act, u); if (campo.hasFocus()) montarSugestoes("") }
+                }
+            }.show()
+    }
+
+    /** Uma linha de página: ícone do site (ou [ic]), título e site; a seta põe o endereço no campo para editar. */
+    private fun linha(
+        card: LinearLayout, ic: Int, titulo: String, sub: String, preencher: String?,
+        icone: Bitmap? = null, segurar: (() -> Unit)? = null, f: () -> Unit
+    ) {
         val l = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(10), dp(6), dp(10)); background = toque(false); isClickable = true
+            setPadding(dp(16), dp(10), dp(4), dp(10)); background = toque(false); isClickable = true
+            minimumHeight = dp(56)
             setOnClickListener { f() }
+            if (segurar != null) setOnLongClickListener { segurar(); true }
         }
-        l.addView(ImageView(act).apply { setImageResource(ic); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) },
-            LinearLayout.LayoutParams(dp(20), dp(20)))
-        val tx = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, dp(6), 0) }
+        l.addView(ImageView(act).apply {
+            if (icone != null) setImageBitmap(icone)
+            else { setImageResource(ic); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2)) }
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(dp(20), dp(20)))
+        val tx = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(6), 0) }
         tx.addView(Ui.texto(act, titulo, 14.5f, R.color.mp_texto).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         if (sub.isNotBlank()) tx.addView(Ui.texto(act, sub, 12f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         l.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
         // seta "↖": põe o endereço no campo para editar antes de abrir
-        if (preencher != null) l.addView(botao(R.drawable.ms_editar, "Editar este endereço") {
+        if (preencher != null) l.addView(botao(R.drawable.ms_preencher, "Editar este endereço") {
             campo.setText(preencher); campo.setSelection(campo.text.length)
-        }, LinearLayout.LayoutParams(dp(40), dp(40)))
-        sugestoes.addView(l)
+        }.apply { imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2)) }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        else l.addView(View(act), LinearLayout.LayoutParams(dp(12), 1))
+        card.addView(l)
     }
 
     // ---------------------------------------------------------------- localizar na página

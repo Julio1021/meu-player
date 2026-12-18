@@ -52,9 +52,8 @@ for T in $TEMAS; do
   adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 1
   tocar_texto "Menu do site"; foto "site_t${T}_5_menu"
   adb shell input swipe 540 1800 540 600 300; foto "site_t${T}_6_menu_rolado"
-  tocar_texto "Localizar na página" || true; sleep 1
-  adb shell input swipe 540 600 540 1800 300; sleep 1
-  tocar_texto "Localizar na página"; sleep 2; adb shell input text "a"; foto "site_t${T}_7_localizar"
+  adb shell input keyevent 4; sleep 1
+  tocar_texto "Menu do site"; sleep 2; tocar_texto "Localizar na página"; sleep 2; adb shell input text "a"; foto "site_t${T}_7_localizar"
   adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 1
 done
 ls -la $OUT

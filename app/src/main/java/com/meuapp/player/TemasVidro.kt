@@ -470,7 +470,7 @@ object TemasVidro {
         cores = claro(PRETO, c("0C0C0E"), c("66676B"), 0x10000000, 0x14000000,
             c("E9E9E7"), c("343A28"), c("0E0E10"), c("1D8752"), c("D23C50"), c("A65F00")) + mapOf(
             // pílulas suaves (filtro, item atual, selos): verde-limão translúcido, texto preto
-            R.color.mp_destaque_suave to 0x4DB6FF3E,
+            R.color.mp_destaque_suave to 0x33B6FF3E,
             // texto e ícone sobre os botões pretos: o limão da pílula "Constância"
             R.color.mp_sobre_destaque to LIMA,
             // ícones como os botões redondos da imagem: preto sobre cinza bem claro
@@ -484,8 +484,10 @@ object TemasVidro {
             TemaVidro.Luz(0x99FFFFFF.toInt(), 0.12f, 0.0f, 0.55f),
             TemaVidro.Luz(0x4DFFFFFF, 0.95f, 0.35f, 0.40f)
         ),
-        // cartões: branco quase opaco, com um toque de lima só no canto superior direito
-        vidro = intArrayOf(0xFAF1FADF.toInt(), 0xFAFFFFFF.toInt(), 0xFAF9F9F6.toInt()), bordaVidro = 0xFFFFFFFF.toInt(),
+        // cartões: branco quase opaco, com um sopro de lima só no canto superior direito
+        // (o lima forte fica no cartão principal, como na imagem)
+        vidro = intArrayOf(0xFAF3FBE6.toInt(), 0xFAFDFEFA.toInt(), 0xFAFFFFFF.toInt(), 0xFAFFFFFF.toInt(), 0xFAF9F9F6.toInt()),
+        bordaVidro = 0xFFFFFFFF.toInt(),
         direcaoVidro = GradientDrawable.Orientation.TR_BL,
         // cartão principal: branco descendo para o branco-gelo da imagem, reflexo branco por dentro
         destaque = intArrayOf(c("FFFFFF"), c("FAFAF8"), c("F2F3EC")), bordaDestaque = 0xFFFFFFFF.toInt(),

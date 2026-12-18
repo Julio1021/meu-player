@@ -11,12 +11,12 @@ adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 0
-adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher >/dev/null 2>&1 || true
 adb logcat -c
 
 foto() { adb exec-out screencap -p > "$OUT/$1.png"; }
 xml() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml "$OUT/$1.xml" >/dev/null 2>&1; }
-centro() {  # centro TEXTO  (do último xml em /tmp/ui.xml)
+centro() { local r i; for i in 1 2 3 4 5; do r=$(centro1 "$1"); [ -n "$r" ] && { echo "$r"; return; }; sleep 2; done; }
+centro1() {  # centro TEXTO
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
   adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
   python3 - "$1" <<'PY'
@@ -39,8 +39,8 @@ adb shell "run-as $P sh -c 'cat > files/cursos/ec-999/itens2/501.json'" < .githu
 printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><int name=\"tema\" value=\"24\" /><boolean name=\"dica_alca\" value=\"true\" /><boolean name=\"repaginada_vista\" value=\"true\" /><boolean name=\"repaginada_aviso\" value=\"true\" /><boolean name=\"barra_baixo\" value=\"true\" /></map>" \
   | adb shell "run-as $P sh -c 'cat > shared_prefs/ui.xml'"
 
-adb shell am start -W -n $P/.CapituloActivity --es slug ec-999 --es capitulo 501; sleep 6; foto p01_capitulo
-B=$(centro "Parte 01"); [ -n "$B" ] && adb shell input tap $B
+adb shell am start -W -n $P/.CapituloActivity --es slug ec-999 --es capitulo 501; sleep 8; foto p01_capitulo
+B=$(centro "Parte 01 - Princ"); echo "parte 01: $B"; [ -n "$B" ] && adb shell input tap $B
 sleep 8; foto p02_player
 # rola a lista até o botão de topo aparecer
 adb shell input swipe 540 2000 540 900 300; sleep 1

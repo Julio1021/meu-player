@@ -210,7 +210,7 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
                 setImageResource(ic)
                 imageTintList = ColorStateList.valueOf(cor(if (destaque) R.color.mp_destaque else R.color.mp_icone))
                 background = toque(true); contentDescription = nome; isEnabled = ativo; alpha = if (ativo) 1f else 0.3f
-                tooltipText = nome
+                if (android.os.Build.VERSION.SDK_INT >= 26) tooltipText = nome
                 setOnClickListener { f() }
             }, LinearLayout.LayoutParams(0, dp(52), 1f))
         }

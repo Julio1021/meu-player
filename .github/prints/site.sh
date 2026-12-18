@@ -4,19 +4,20 @@
 set -x
 P=com.meuapp.player
 OUT=prints
-TEMAS="${TEMAS_SITE:-24 20 2 1 23 21}"
+TEMAS="${TEMAS_SITE:-24 20 2 23}"
 mkdir -p $OUT
 adb install -r -g app/build/outputs/apk/debug/*.apk
 adb root; sleep 4; adb wait-for-device
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
+adb logcat -c; (adb logcat -v time > $OUT/logcat_vivo.txt 2>&1 &)
 
-foto() { sleep "${ESPERA:-3}"; adb exec-out screencap -p > "$OUT/$1.png"; }
+foto() { sleep "${ESPERA:-3}"; timeout 20 adb exec-out screencap -p > "$OUT/$1.png"; }
 
 tocar_texto() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
+  timeout 25 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  timeout 10 adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
   local b
   b=$(python3 - "$1" <<'PY'
 import re, sys

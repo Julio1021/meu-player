@@ -4,7 +4,7 @@ name: Prints das telas
 # para conferir o visual sem precisar instalar o APK. Roda só neste ramo.
 on:
   push:
-    branches: [repaginada]
+    branches: [prints-segurar]
   workflow_dispatch:
 
 permissions:
@@ -26,7 +26,7 @@ jobs:
       - name: Compilar APK
         run: gradle assembleDebug --no-daemon
       - name: Dados de exemplo
-        run: python3 .github/prints/dados.py .github/prints/saida
+        run: python3 .github/prints/player.py .github/prints/saida-player
       - name: Ativar KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -41,21 +41,21 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/prints/tirar.sh
+          script: bash .github/prints/tirar-player.sh
       - name: Enviar prints
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: prints
           path: prints/
-      - name: Guardar prints no ramo prints-telas
+      - name: Guardar prints no ramo prints-segurar-telas
         if: always()
         run: |
           [ -d prints ] || exit 0
           cd prints
-          git init -q -b prints-telas
+          git init -q -b prints-segurar-telas
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add -A
           git commit -q -m "Prints de ${GITHUB_SHA::7}"
-          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" prints-telas
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" prints-segurar-telas

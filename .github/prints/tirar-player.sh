@@ -1,0 +1,79 @@
+#!/bin/bash
+# Abre o player com um curso de exemplo e testa o segurar do botão "voltar ao topo".
+set -x
+P=com.meuapp.player
+OUT=prints
+mkdir -p $OUT
+adb install -r -g app/build/outputs/apk/debug/*.apk
+adb root; sleep 4; adb wait-for-device
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+adb shell settings put global animator_duration_scale 0
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 0
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher >/dev/null 2>&1 || true
+adb logcat -c
+
+foto() { adb exec-out screencap -p > "$OUT/$1.png"; }
+xml() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml "$OUT/$1.xml" >/dev/null 2>&1; }
+centro() {  # centro TEXTO  (do último xml em /tmp/ui.xml)
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
+  python3 - "$1" <<'PY'
+import re, sys
+t = sys.argv[1]
+x = open('/tmp/ui.xml', encoding='utf-8').read()
+for m in re.finditer(r'<node [^>]*>', x):
+    n = m.group(0)
+    tx = re.search(r' text="([^"]*)"', n); cd = re.search(r'content-desc="([^"]*)"', n)
+    if (tx and t in tx.group(1)) or (cd and t in cd.group(1)):
+        a = list(map(int, re.findall(r'\d+', re.search(r'bounds="([^"]*)"', n).group(1))))
+        print((a[0] + a[2]) // 2, (a[1] + a[3]) // 2); break
+PY
+}
+
+adb shell am force-stop $P
+adb shell "run-as $P sh -c 'mkdir -p files/cursos/ec-999/itens2 shared_prefs'"
+adb shell "run-as $P sh -c 'cat > files/cursos/ec-999/indice.json'" < .github/prints/saida-player/indice.json
+adb shell "run-as $P sh -c 'cat > files/cursos/ec-999/itens2/501.json'" < .github/prints/saida-player/itens2/501.json
+printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><int name=\"tema\" value=\"24\" /><boolean name=\"dica_alca\" value=\"true\" /><boolean name=\"repaginada_vista\" value=\"true\" /><boolean name=\"repaginada_aviso\" value=\"true\" /><boolean name=\"barra_baixo\" value=\"true\" /></map>" \
+  | adb shell "run-as $P sh -c 'cat > shared_prefs/ui.xml'"
+
+adb shell am start -W -n $P/.CapituloActivity --es slug ec-999 --es capitulo 501; sleep 6; foto p01_capitulo
+B=$(centro "Parte 01"); [ -n "$B" ] && adb shell input tap $B
+sleep 8; foto p02_player
+# rola a lista até o botão de topo aparecer
+adb shell input swipe 540 2000 540 900 300; sleep 1
+adb shell input swipe 540 2000 540 900 300; sleep 3; foto p03_lista_rolada; xml p03
+T=$(centro "Voltar ao topo"); echo "botao topo: $T"
+if [ -n "$T" ]; then
+  set -- $T; X=$1; Y=$2
+  # 1) segurar 1,6 s e soltar: o anel aparece e volta; nada acontece
+  adb shell input swipe $X $Y $X $Y 1600 & sleep 1.2; foto p04_segurando_1s; wait
+  sleep 1.5; foto p05_soltou_cedo; xml p05
+  # 2) segurar 3,6 s: o anel completa e trava
+  adb shell input swipe $X $Y $X $Y 3600 & sleep 2.4; foto p06_segurando_2s; wait
+  sleep 0.3; foto p07_travada; xml p07
+  # toque na lista com a trava: ignorado (só mostra o cadeado)
+  sleep 3; adb shell input tap 300 1500; sleep 0.8; foto p08_toque_travada; xml p08
+  # girar o celular com a trava: continua em pé e travada
+  adb shell settings put system user_rotation 1; sleep 3; adb shell input tap 300 1500; sleep 0.8; foto p09_girou_travada; xml p09
+  adb shell settings put system user_rotation 0; sleep 3
+  # destravar
+  adb shell input tap 300 1500; sleep 0.6
+  D=$(centro "Toque para destravar"); [ -n "$D" ] && adb shell input tap $D
+  sleep 3; foto p10_destravada; xml p10
+  # 3) toque rápido: sobe ao topo
+  adb shell input swipe 540 2000 540 900 300; sleep 1; adb shell input swipe 540 2000 540 900 300; sleep 2
+  T=$(centro "Voltar ao topo"); [ -n "$T" ] && adb shell input tap $T
+  sleep 2; foto p11_toque_topo
+fi
+# 4) a trava da tela cheia continua como antes
+adb shell settings put system user_rotation 1; sleep 4
+adb shell input tap 1200 500; sleep 1
+L=$(centro "Travar a tela"); echo "travar paisagem: $L"; [ -n "$L" ] && adb shell input tap $L
+sleep 1.5; foto p12_paisagem_travada; xml p12
+adb shell settings put system user_rotation 0; sleep 4; foto p13_paisagem_virou_pe; xml p13
+adb logcat -d > $OUT/logcat.txt
+grep -n -A30 "FATAL EXCEPTION" $OUT/logcat.txt | head -80 || true
+ls -la $OUT

@@ -68,6 +68,21 @@ o Esmeralda (verde-folha), calmo para estudo longo. O player, o 2º plano
 do YouTube, a qualidade automática, o VK/pCloud, o progresso e os
 downloads não mudam.
 
+
+## Tema Constância (v11.61)
+
+Tema claro novo em Ajustes > Aparência > Tema, baseado na imagem de
+metas que o Júlio enviou: vidro branco nítido sobre um degradê
+verde-lima — branco/verde bem clarinho embaixo e à esquerda, subindo
+em degradê diagonal para o verde-lima claro e vivo no canto superior
+direito (`#F7FEEB` → `#EFFFD0` → `#E2F9B8`, com brilhos lima
+`#BFFF3C`/`#D9F99D`). Texto preto esverdeado (`#101408`), destaque
+verde escuro legível (`#3F7A00`) e o lima vivo (`#C2FF47` amostrado da
+imagem) no degradê do cartão de destaque (`#C6FF4D` → `#8FE000` →
+`#5FA300`), cujo conteúdo é preto, como os títulos e a pílula
+"Constância" da imagem. O player, o 2º plano do YouTube, a qualidade
+automática, o VK/pCloud, o progresso e os downloads não mudam.
+
 ```bash
 gradle testDebugUnitTest  # testes da extração, sem emulador
 gradle assembleDebug      # APK em app/build/outputs/apk/debug/

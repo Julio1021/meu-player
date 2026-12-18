@@ -396,6 +396,36 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
     </style>
+
+    <!-- Constância: vidro branco sobre degradê verde-lima, da imagem de metas -->
+    <style name="Theme.MeuPlayer.T.Constancia" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#3F7A00</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#3F7A00</item>
+        <item name="colorSecondaryContainer">#243F7A00</item>
+        <item name="colorOnSecondaryContainer">#2E5A00</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#101408</item>
+        <item name="colorOnSurfaceVariant">#5A6650</item>
+        <item name="colorSurfaceContainer">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#FFFFFF</item>
+        <item name="colorSurfaceContainerHigh">#F7FEEB</item>
+        <item name="colorSurfaceContainerHighest">#E9F7C8</item>
+        <item name="colorOutline">#C4E39A</item>
+        <item name="colorOutlineVariant">#E2F9B8</item>
+        <item name="android:colorBackground">#EFFFD0</item>
+        <item name="android:windowBackground">#EFFFD0</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="materialAlertDialogTheme">@style/Sobreposicao.Dialogo</item>
+        <item name="bottomSheetDialogTheme">@style/Sobreposicao.Folha</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.T.Constancia.Video" parent="Theme.MeuPlayer.T.Constancia">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+    </style>
     <!-- ===== Os temas da coruja (das cores dos dois ícones do app) ===== -->
     <!-- Coruja Noite: azul-marinho e ouro, como o ícone azul -->
     <style name="Theme.MeuPlayer.T.Coruja" parent="Theme.MeuPlayer">

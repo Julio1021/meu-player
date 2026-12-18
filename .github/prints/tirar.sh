@@ -11,8 +11,10 @@ adb root; sleep 4; adb wait-for-device
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
+adb shell settings put global anr_show_background 0; adb shell settings put secure show_first_crash_dialog_dev_option 0; adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher >/dev/null 2>&1 || true
 
 foto() {  # foto NOME
+  adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1
   sleep "${ESPERA:-4}"
   adb exec-out screencap -p > "$OUT/$1.png"
 }

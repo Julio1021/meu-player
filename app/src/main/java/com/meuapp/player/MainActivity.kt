@@ -108,6 +108,36 @@ class MainActivity : AppCompatActivity() {
                 else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
 
+        /** Qconcursos, materiais de apoio: vídeos lidos da página (vira playlist em Meus cursos). */
+        @JavascriptInterface
+        fun materiaisQc(json: String) {
+            val o = runCatching { JSONObject(json) }.getOrNull() ?: return
+            val a = o.optJSONArray("videos") ?: return
+            val videos = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+                .map { it.optString("id").lowercase() to it.optString("t").trim() }.filter { it.first.length == 36 }
+            if (videos.isEmpty()) return
+            val autorId = o.optString("autorId").filter { it.isDigit() }
+            val chave = when {
+                autorId.isNotBlank() -> "autor-$autorId"
+                o.optBoolean("lista") -> "busca-" + Integer.toHexString(o.optString("busca").hashCode())
+                else -> "avulsos"
+            }
+            // nome: o do professor (visto na página de um vídeo); sem ele, mantém o que já havia
+            val nome = when {
+                o.optString("autorNome").isNotBlank() -> "Materiais de apoio · " + o.optString("autorNome").take(60)
+                chave == "avulsos" -> "Materiais de apoio · avulsos"
+                autorId.isNotBlank() -> ""
+                else -> o.optString("nome").take(80)
+            }
+            val padrao = if (autorId.isNotBlank()) "Materiais de apoio · professor $autorId" else "Materiais de apoio"
+            runCatching {
+                val (slug, novos) = Qc.guardarMateriais(applicationContext, chave, nome, videos, padrao)
+                CursoApi.selecionar(applicationContext, slug)
+                CursoApi.salvarCabecalhos(applicationContext, emptyMap(), SiteOpcoes.uaCelular(applicationContext))
+                if (novos > 0) runOnUiThread { aviso(if (novos == 1) "Videoaula adicionada em Meus cursos" else "$novos videoaulas adicionadas em Meus cursos") }
+            }.onFailure { Registro.erro(applicationContext, "Qconcursos", "não guardou os materiais de apoio", it) }
+        }
+
         /** Chamado pelo botão de download do player. */
         @JavascriptInterface
         fun baixarVideo(src: String, titulo: String) = runOnUiThread { this@MainActivity.baixarVideo(src, titulo) }
@@ -1647,6 +1677,7 @@ class MainActivity : AppCompatActivity() {
                 principal.postDelayed({ MenuSite.registrar(this@MainActivity, webView.url, webView.title) }, 1500)
                 if (SiteOpcoes.computador(this@MainActivity)) view?.evaluateJavascript("window.__mpComputador=true", null)
                 view?.evaluateJavascript(injectJs, null)
+                if ((url ?: "").contains("qconcursos.com", true)) view?.evaluateJavascript(JS_MATERIAIS_QC, null)
                 if (::puxar.isInitialized) puxar.isRefreshing = false
             }
 
@@ -2261,3 +2292,67 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 }
+
+
+/**
+ * Qconcursos, materiais de apoio: lê da página os vídeos (id do Proteus + título) e manda ao app.
+ * Lista (filtro por professor etc.): todos os cartões, inclusive os que aparecem ao rolar.
+ * Página de um vídeo: só o vídeo principal, guardado na playlist do professor dele.
+ */
+private const val JS_MATERIAIS_QC = """
+(function(){
+  if (window.__mpMaQc) return; window.__mpMaQc = 1;
+  var RX = /proteus\.grupoq\.io\/videos\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//i;
+  function txt(e){ return ((e && (e.innerText || e.textContent)) || '').replace(/\s+/g,' ').trim(); }
+  function idDe(el){
+    var s = [el.currentSrc, el.src, el.getAttribute('data-src'), el.getAttribute('srcset'), el.getAttribute('style'), el.getAttribute('poster')].join(' ');
+    var m = RX.exec(s); return m ? m[1].toLowerCase() : null;
+  }
+  var ultimo = '';
+  function coletar(){
+    var p = location.pathname;
+    if (p.indexOf('/materiais-de-apoio') < 0) return;
+    var unico = /\/materiais-de-apoio\/[^\/?#]+/.test(p);
+    var autor = null, autorNome = '';
+    var q = new URLSearchParams(location.search);
+    q.forEach(function(v, k){ if (/by_author/.test(k) && !autor) autor = v; });
+    var vids = [];
+    if (unico) {
+      var v = document.querySelector('video');
+      var id = v && idDe(v);
+      if (!id) return;
+      var a = document.querySelector('a[href*="by_author"]');
+      if (a) { var m = /by_author(?:%5B%5D|\[\])?=(\d+)/.exec(a.getAttribute('href')); if (m) { autor = m[1]; autorNome = txt(a); } }
+      var t = txt(document.querySelector('h1')) || document.title.split('|')[0].trim();
+      vids.push({id: id, t: t});
+    } else {
+      var vistos = {};
+      document.querySelectorAll('img, source, [data-src], [style*="proteus"]').forEach(function(el){
+        var id = idDe(el); if (!id || vistos[id]) return;
+        var card = el.closest('a[href*="materiais-de-apoio/"]'), p2 = el;
+        for (var i = 0; !card && i < 7 && p2; i++) { p2 = p2.parentElement; if (p2 && p2.querySelector('a[href*="materiais-de-apoio/"]')) card = p2; }
+        var t = '';
+        if (card) {
+          var h = card.querySelector('h1,h2,h3,h4,h5,[class*="title" i]');
+          t = txt(h) || (card.getAttribute && card.getAttribute('title')) || '';
+          if (!t) { var l = card.matches && card.matches('a') ? card : card.querySelector('a[href*="materiais-de-apoio/"]'); t = (l && (l.getAttribute('title') || txt(l))) || ''; }
+        }
+        if (!t) t = el.getAttribute('alt') || '';
+        vistos[id] = 1; vids.push({id: id, t: t.split('\n')[0].slice(0, 200)});
+      });
+      if (autor) { var f = document.querySelector('h1'); autorNome = ''; }
+    }
+    if (!vids.length) return;
+    var nome = txt(document.querySelector('h1')) || document.title.split('|')[0].trim();
+    var dados = JSON.stringify({videos: vids, autorId: autor || '', autorNome: autorNome, lista: !unico, busca: location.search, nome: nome});
+    if (dados === ultimo) return; ultimo = dados;
+    try { MeuPlayerApp.materiaisQc(dados); } catch (e) {}
+  }
+  var t = null;
+  function depois(){ clearTimeout(t); t = setTimeout(coletar, 1500); }
+  depois();
+  try { new MutationObserver(depois).observe(document.documentElement, {childList: true, subtree: true}); } catch (e) {}
+  var href = location.href;
+  setInterval(function(){ if (location.href !== href) { href = location.href; ultimo = ''; depois(); } }, 1500);
+})();
+"""

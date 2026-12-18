@@ -160,6 +160,7 @@ object CursoApi {
 
     /** Endereço do curso no site (para "Abrir no site"). */
     fun urlDoCurso(slug: String): String = when {
+        Qc.ehMaterial(slug) -> Qc.urlMaterial(slug)
         Qc.eh(slug) -> "${Qc.SITE}/cursos/${Qc.curso(slug)}/central-de-preparacao"
         Gran.eh(slug) -> Gran.urlDoCurso(slug)
         Focus.eh(slug) -> Focus.urlDoCurso(slug)

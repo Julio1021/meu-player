@@ -267,6 +267,57 @@ object Qc {
     fun eh(slug: String) = slug.startsWith("qc-")
     fun curso(slug: String) = slug.removePrefix("qc-")
 
+    // ---------------------------------------------------------------- materiais de apoio
+    // Videoaulas avulsas de www.qconcursos.com/questoes-de-concursos/materiais-de-apoio.
+    // O servidor recusa o app (HTTP 403), então a lista vem da própria página aberta na aba
+    // Site (lida pelo app) e o vídeo é a lista HLS pública do Proteus: /videos/{id}/levels.m3u8.
+    const val SITE_WWW = "https://www.qconcursos.com"
+    private const val PROTEUS = "https://proteus.grupoq.io/videos"
+    fun ehMaterial(slug: String) = slug.startsWith("qc-ma-")
+    fun linkMaterial(id: String) = "$PROTEUS/$id/levels.m3u8"
+
+    /** Página do site com esses materiais (para "Abrir no site"). */
+    fun urlMaterial(slug: String): String {
+        val chave = slug.removePrefix("qc-ma-")
+        val base = "$SITE_WWW/questoes-de-concursos/materiais-de-apoio"
+        return Regex("^autor-(\\d+)$").find(chave)?.let { "$base?by_author%5B%5D=${it.groupValues[1]}" } ?: base
+    }
+
+    /**
+     * Junta à playlist [chave] os vídeos lidos da página (na ordem do site; os já guardados
+     * continuam onde estavam). Devolve o slug e quantos vídeos eram novos.
+     */
+    @Synchronized
+    fun guardarMateriais(ctx: Context, chave: String, nome: String, videos: List<Pair<String, String>>,
+                         padrao: String = "Materiais de apoio"): Pair<String, Int> {
+        val slug = "qc-ma-$chave"
+        val f = java.io.File(pasta(ctx, slug), "indice_qc3.json")
+        val atual = lerJson(f)
+        val antigos = atual.optJSONArray("caps")?.optJSONObject(0)?.optJSONArray("s")?.optJSONObject(0)?.optJSONArray("v") ?: JSONArray()
+        val lista = (0 until antigos.length()).mapNotNull { antigos.optJSONObject(it) }.toMutableList()
+        val ids = lista.map { it.optString("id") }.toMutableSet()
+        var novos = 0
+        videos.forEach { (id, t) ->
+            val ja = lista.firstOrNull { it.optString("id") == id }
+            if (ja != null) { if (ja.optString("t").isBlank() && t.isNotBlank()) ja.put("t", t); return@forEach }
+            if (ids.add(id)) { lista.add(JSONObject().put("id", id).put("t", t.ifBlank { "Videoaula ${lista.size + 1}" }).put("n", "")); novos++ }
+        }
+        val nomeFinal = nome.ifBlank { atual.optString("nome").ifBlank { padrao } }
+        val v = JSONArray().apply { lista.forEach { put(it) } }
+        val o = JSONObject().put("nome", nomeFinal).put("material", true)
+            .put("caps", JSONArray().put(JSONObject().put("id", "ma-$chave").put("t", nomeFinal).put("de", "Materiais de apoio")
+                .put("s", JSONArray().put(secao("ma-$chave", "Videoaulas", v)))))
+            .put("videos", JSONArray(lista.map { it.optString("id") }))
+        gravar(f, o.toString())
+        // o link de cada vídeo já é conhecido
+        val fc = cacheVideos(ctx, slug)
+        val cache = lerJson(fc)
+        lista.forEach { x -> val id = x.optString("id"); if (!cache.has(id)) cache.put(id, JSONObject().put("u", linkMaterial(id)).put("d", 0)) }
+        gravar(fc, cache.toString())
+        CursoApi.registrarCurso(ctx, slug, nomeFinal)
+        return slug to novos
+    }
+
     /** Cabeçalhos para o site e para o servidor de vídeo (login pelos cookies do app). */
     fun cabecalhos(ctx: Context, url: String, ua: String?): Map<String, String> {
         val m = LinkedHashMap<String, String>()
@@ -301,6 +352,8 @@ object Qc {
 
     private fun arvore(ctx: Context, slug: String, atualizar: Boolean): JSONObject {
         val f = java.io.File(pasta(ctx, slug), "indice_qc3.json")
+        // materiais de apoio: a lista vem só da página aberta no app (o servidor recusa o app)
+        if (ehMaterial(slug)) return lerJson(f)
         if (!atualizar && f.exists()) runCatching { return JSONObject(f.readText()) }
         val c = curso(slug)
         val dec = TurboStream.decodificar(get(ctx, "$SITE/cursos/$c/central-de-preparacao.data"))
@@ -525,7 +578,8 @@ object Qc {
             (0 until vs.length()).map { vs.getJSONObject(it).let { v -> Triple(v.getString("id"), v.optString("t"), v.optString("n")) } }
         }
         val cache = synchronized(this) { lerJson(cacheVideos(ctx, slug)) }
-        if (atualizar) alvo.forEach { (id, _) -> cache.remove(id) }
+        if (ehMaterial(slug)) alvo.forEach { (id, _) -> if (!cache.has(id)) cache.put(id, JSONObject().put("u", linkMaterial(id)).put("d", 0)) }
+        else if (atualizar) alvo.forEach { (id, _) -> cache.remove(id) }
         log.append("Qconcursos · ${alvo.size} vídeos · com link guardado: ${alvo.count { cache.has(it.first) }}\n")
         if (rede) {
             try {

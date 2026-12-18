@@ -397,24 +397,25 @@
         <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
     </style>
 
-    <!-- Constância: vidro branco sobre degradê verde-lima, da imagem de metas -->
+    <!-- Constância: fiel à imagem de metas. Fundo cinza-claro neutro, cartões brancos,
+         destaque preto com o limão fluorescente por cima (botões, interruptores) -->
     <style name="Theme.MeuPlayer.T.Constancia" parent="Theme.MeuPlayer">
-        <item name="colorPrimary">#3F7A00</item>
-        <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="colorSecondary">#3F7A00</item>
-        <item name="colorSecondaryContainer">#243F7A00</item>
-        <item name="colorOnSecondaryContainer">#2E5A00</item>
+        <item name="colorPrimary">#0E0E10</item>
+        <item name="colorOnPrimary">#B6FF3E</item>
+        <item name="colorSecondary">#0E0E10</item>
+        <item name="colorSecondaryContainer">#4DB6FF3E</item>
+        <item name="colorOnSecondaryContainer">#0E0E10</item>
         <item name="colorSurface">#FFFFFF</item>
-        <item name="colorOnSurface">#101408</item>
-        <item name="colorOnSurfaceVariant">#5A6650</item>
+        <item name="colorOnSurface">#0C0C0E</item>
+        <item name="colorOnSurfaceVariant">#66676B</item>
         <item name="colorSurfaceContainer">#FFFFFF</item>
         <item name="colorSurfaceContainerLow">#FFFFFF</item>
-        <item name="colorSurfaceContainerHigh">#F7FEEB</item>
-        <item name="colorSurfaceContainerHighest">#E9F7C8</item>
-        <item name="colorOutline">#C4E39A</item>
-        <item name="colorOutlineVariant">#E2F9B8</item>
-        <item name="android:colorBackground">#EFFFD0</item>
-        <item name="android:windowBackground">#EFFFD0</item>
+        <item name="colorSurfaceContainerHigh">#F4F4F2</item>
+        <item name="colorSurfaceContainerHighest">#ECECEA</item>
+        <item name="colorOutline">#C9C9C7</item>
+        <item name="colorOutlineVariant">#E7E7E5</item>
+        <item name="android:colorBackground">#E8E8EA</item>
+        <item name="android:windowBackground">#E8E8EA</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
         <item name="materialAlertDialogTheme">@style/Sobreposicao.Dialogo</item>

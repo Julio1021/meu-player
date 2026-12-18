@@ -83,6 +83,21 @@ imagem) no degradê do cartão de destaque (`#C6FF4D` → `#8FE000` →
 "Constância" da imagem. O player, o 2º plano do YouTube, a qualidade
 automática, o VK/pCloud, o progresso e os downloads não mudam.
 
+### Ajuste fino (v11.62)
+
+O Constância foi refeito medindo as cores na própria imagem: o fundo
+passa a ser cinza-claro neutro (`#EDEDEF` → `#DADADC`), sem verde; o
+verde-lima fica só dentro do cartão principal, num brilho suave que nasce
+no canto superior direito (`#D6FB9C` → `#E2FCB8` → branco). Os cartões
+são brancos quase opacos, com um toque de lima no canto, e o contorno é
+fino: fio cinza bem leve por fora e reflexo branco por dentro, cantos bem
+arredondados. O destaque é o preto (`#0E0E10`) com o limão fluorescente
+(`#B6FF3E`) por cima, como a pílula "Constância" (botões, interruptores,
+ícones do cartão principal); texto quase preto (`#0C0C0E`) e secundário
+cinza (`#66676B`); pílulas suaves em limão translúcido; a barra de baixo
+é vidro branco com o item ativo numa pílula branca. Os outros temas não
+mudam.
+
 ```bash
 gradle testDebugUnitTest  # testes da extração, sem emulador
 gradle assembleDebug      # APK em app/build/outputs/apk/debug/

@@ -542,7 +542,7 @@ class BarraSite(
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
                     setPadding(dp(4), dp(8), dp(4), dp(8)); background = toque(false); isClickable = true
                     contentDescription = t.ifBlank { h }
-                    tooltipText = t.ifBlank { h }
+                    if (android.os.Build.VERSION.SDK_INT >= 26) tooltipText = t.ifBlank { h }
                     setOnClickListener { abrir(u) }
                     if (fav) setOnLongClickListener { opcoesFavorito(u, t.ifBlank { h }); true }
                 }

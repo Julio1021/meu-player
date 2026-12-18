@@ -339,7 +339,8 @@ class BarraNavegacao(
             if (item.itemId != atual) ir(act, item.itemId)
             true
         }
-        view.setOnItemReselectedListener { item -> if (item.itemId == R.id.nav_aulas) tocarSiteDeNovo() }
+        // tocar de novo em "Site" abre o menu do site; marcar a aba ao voltar para a tela (ignorar) não abre
+        view.setOnItemReselectedListener { item -> if (!ignorar && item.itemId == R.id.nav_aulas) tocarSiteDeNovo() }
         // segurar "Site" (de qualquer tela): vai direto para a página inicial
         view.post { view.findViewById<View>(R.id.nav_aulas)?.setOnLongClickListener { segurarSite(); true } }
         // tocar na barra mantém ela visível

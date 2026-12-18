@@ -45,6 +45,7 @@ for T in $TEMAS; do
   printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"favoritos\">$(esc "$FAV")</string><string name=\"recentes\">$(esc "$REC")</string></map>" \
     | adb shell "run-as $P sh -c 'cat > shared_prefs/site.xml'"
   adb shell am start -W -n $P/.MainActivity; ESPERA=14 foto "site_t${T}_1_pagina"
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml "$OUT/site_t${T}_1_ui.xml" >/dev/null 2>&1
   tocar_texto "Endereço ou pesquisa"; ESPERA=4 foto "site_t${T}_2_painel_teclado"
   adb shell input keyevent 4; foto "site_t${T}_3_painel"
   adb shell input swipe 540 1700 540 900 300; foto "site_t${T}_3b_painel_rolado"
@@ -56,4 +57,6 @@ for T in $TEMAS; do
   tocar_texto "Menu do site"; sleep 2; tocar_texto "Localizar na página"; sleep 2; adb shell input text "a"; foto "site_t${T}_7_localizar"
   adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 1
 done
+adb logcat -d -b crash > $OUT/erros.txt 2>&1
+adb logcat -d | grep -iE "meuapp|AndroidRuntime|FATAL" | tail -400 > $OUT/logcat.txt 2>&1
 ls -la $OUT

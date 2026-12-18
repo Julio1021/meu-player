@@ -105,6 +105,9 @@ object Ui {
         if (id == R.color.mp_icone_fundo) return cor(ctx, R.color.mp_destaque_suave)
         return ContextCompat.getColor(ctx, id)
     }
+    /** Fundo de algo ligado/selecionado: o destaque suave, ou a cor própria do tema
+     *  (no Constância, o limão forte). */
+    fun corAtivo(ctx: Context): Int = App.brilho.ativo ?: cor(ctx, R.color.mp_destaque_suave)
     fun dp(ctx: Context, v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, ctx.resources.displayMetrics).toInt()
 
     fun fundo(cor: Int, raio: Float, borda: Int = 0, corBorda: Int = 0) = GradientDrawable().apply {
@@ -633,7 +636,7 @@ class BarraNavegacao(
             if (aoSegurar != null) setOnLongClickListener { aoSegurar(); true }
         }
         val pilula = FrameLayout(act).apply {
-            if (ativo) background = Ui.fundo(Ui.cor(act, R.color.mp_destaque_suave), dp(16f).toFloat())
+            if (ativo) background = Ui.fundo(Ui.corAtivo(act), dp(16f).toFloat())
         }
         pilula.addView(android.widget.ImageView(act).apply {
             setImageResource(icone)

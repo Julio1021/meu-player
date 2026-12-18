@@ -38,4 +38,10 @@ interface Brilho {
     val contornoListaAtual: Int? get() = null
     val contornoNav: Int? get() = null
     val indicadorNav: Int? get() = null
+
+    /** Fundo de um botão ligado ou de um item selecionado, e a cor do que vai por cima.
+     *  null = o padrão de cada tela (destaque suave), que todos os temas usam, menos o
+     *  Constância, onde ligado é o limão forte com preto por cima. */
+    val ativo: Int? get() = null
+    val sobreAtivo: Int? get() = null
 }

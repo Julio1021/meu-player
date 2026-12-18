@@ -1490,6 +1490,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             lp.bottomMargin = if (travaRetrato) 0 else dp(36)
             cadeado.layoutParams = lp
         }
+        // Sobre a lista clara, o fundo translúcido deixaria o texto de trás aparecer: em pé ele fica quase opaco.
+        cadeado.background = Ui.fundo(Color.parseColor(if (travaRetrato) "#F2161616" else "#B3000000"), dp(26).toFloat())
+        cadeado.elevation = if (travaRetrato) dp(8).toFloat() else 0f
     }
 
     private fun mostrarCadeado() {

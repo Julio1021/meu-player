@@ -1485,7 +1485,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         } else if (travaRetrato) trava.bringToFront()
         trava.translationZ = if (travaRetrato) dp(24).toFloat() else 0f
         (cadeado.layoutParams as FrameLayout.LayoutParams).let { lp ->
-            lp.bottomMargin = dp(36) + if (travaRetrato) insetBase else 0
+            // Em pé, o cadeado fica no meio da tela: o aviso de "Tela travada" aparece embaixo e não o cobre.
+            lp.gravity = if (travaRetrato) Gravity.CENTER else Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            lp.bottomMargin = if (travaRetrato) 0 else dp(36)
             cadeado.layoutParams = lp
         }
     }

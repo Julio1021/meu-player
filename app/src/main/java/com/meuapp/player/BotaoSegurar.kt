@@ -148,6 +148,7 @@ class BotaoSegurar(ctx: Context, icone: Int, corIcone: Int) : FrameLayout(ctx) {
         when (estado) {
             Estado.ESPERANDO -> if (t >= inicioMs) {
                 estado = Estado.SEGURANDO; segurandoDesde = agora
+                isPressed = false          // o anel passa a mostrar o toque; o botão não fica cinza
                 aoComecar?.invoke()
             }
             Estado.SEGURANDO -> {

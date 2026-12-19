@@ -68,6 +68,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var progress: ProgressBar
     private lateinit var barraSite: BarraSite
+    /** O painel de favoritos/atalhos da barra de endereço está aberto. */
+    private var painelSiteAberto = false
     private lateinit var chromeClient: WebChromeClient
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -1505,7 +1507,10 @@ class MainActivity : AppCompatActivity() {
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = claro; isAppearanceLightNavigationBars = claro
         }
-        barraSite = BarraSite(this, webView, findViewById(R.id.topoSite), findViewById(R.id.areaWeb)) { menuSite() }
+        barraSite = BarraSite(this, webView, findViewById(R.id.topoSite), findViewById(R.id.areaWeb), { menuSite() }) { aberto ->
+            // painel de favoritos/atalhos aberto: a barra de baixo e o "Baixar" saem da frente
+            painelSiteAberto = aberto; atualizarBarra()
+        }
         configurarToqueLongo()
         configurarVoltar()
         vigiarRede()
@@ -1723,23 +1728,45 @@ class MainActivity : AppCompatActivity() {
                     else -> "Não consegui abrir esta página" to "O site respondeu com um erro."
                 }
                 val esc = { t: String -> t.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;").replace("'", "&#39;") }
+                // nas cores do tema (antes era sempre preta, mesmo nos temas claros)
+                val css = { c: Int -> "rgba(${(c shr 16) and 255},${(c shr 8) and 255},${c and 255},${"%.3f".format(java.util.Locale.US, ((c ushr 24) and 255) / 255f)})" }
+                val fundo = css(App.brilho.solido)
+                val texto = css(Ui.cor(this@MainActivity, R.color.mp_texto))
+                val texto2 = css(Ui.cor(this@MainActivity, R.color.mp_texto2))
+                val destaque = css(Ui.cor(this@MainActivity, R.color.mp_destaque))
+                val sobre = css(Ui.cor(this@MainActivity, R.color.mp_sobre_destaque))
+                val botao = css(App.brilho.superficieSolida)
+                val linha = css(Ui.cor(this@MainActivity, R.color.mp_linha))
+                val icone = if (semRede) "&#x1F4F6;" else "&#x26A0;&#xFE0F;"
                 val html = """
-                    <html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8"></head>
-                    <body style="background:#111;color:#eee;font-family:sans-serif;text-align:center;padding:30% 24px 0">
-                    <h3 style="margin-bottom:8px">${esc(titulo)}</h3>
-                    <p style="color:#aaa;font-size:14px;margin:0 0 6px">${esc(explicacao)}</p>
-                    <p style="color:#777;font-size:12px;word-break:break-all;margin:0 0 22px">${esc(error?.description?.toString() ?: "")}<br>${esc(endereco)}</p>
-                    <button data-u="${esc(endereco)}" onclick="location.href=this.dataset.u"
-                      style="padding:12px 24px;font-size:16px;border:0;border-radius:22px;margin:6px">Tentar de novo</button><br>
-                    <button onclick="MeuPlayerApp.voltarPagina()"
-                      style="padding:12px 24px;font-size:16px;border:0;border-radius:22px;margin:6px;background:#2a2f38;color:#eee">Voltar</button>
-                    <button onclick="MeuPlayerApp.paginaInicial()"
-                      style="padding:12px 24px;font-size:16px;border:0;border-radius:22px;margin:6px;background:#2a2f38;color:#eee">Página inicial</button><br>
-                    <button data-u="${esc(endereco)}" onclick="MeuPlayerApp.abrirFora(this.dataset.u)"
-                      style="padding:12px 24px;font-size:16px;border:0;border-radius:22px;margin:6px;background:#2a2f38;color:#eee">Abrir no navegador</button>
-                    <button onclick="MeuPlayerApp.abrirDownloads()"
-                      style="padding:12px 24px;font-size:16px;border:0;border-radius:22px;margin:6px;background:#3ea6ff;color:#fff">Meus downloads</button>
-                    </body></html>
+                    <html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta charset="utf-8">
+                    <style>
+                      html,body{margin:0;background:$fundo;color:$texto;font-family:sans-serif;-webkit-tap-highlight-color:transparent}
+                      .c{max-width:420px;margin:0 auto;padding:22vh 24px 40px;text-align:center}
+                      .i{font-size:42px;margin-bottom:10px}
+                      h3{font-size:20px;margin:0 0 8px}
+                      p{color:$texto2;font-size:14.5px;line-height:1.45;margin:0 0 6px}
+                      .d{font-size:12px;word-break:break-all;margin:10px 0 24px;opacity:.85}
+                      button{display:block;width:100%;padding:13px 18px;font-size:15.5px;border-radius:24px;margin:8px 0;
+                        background:$botao;color:$texto;border:1px solid $linha;font-family:inherit}
+                      button.p{background:$destaque;color:$sobre;border:0;font-weight:bold}
+                      .g{display:flex;gap:8px}.g button{flex:1}
+                    </style></head>
+                    <body><div class="c">
+                    <div class="i">$icone</div>
+                    <h3>${esc(titulo)}</h3>
+                    <p>${esc(explicacao)}</p>
+                    <p class="d">${esc(error?.description?.toString() ?: "")}<br>${esc(endereco)}</p>
+                    <button class="p" data-u="${esc(endereco)}" onclick="location.href=this.dataset.u">Tentar de novo</button>
+                    <div class="g">
+                      <button onclick="MeuPlayerApp.voltarPagina()">Voltar</button>
+                      <button onclick="MeuPlayerApp.paginaInicial()">Página inicial</button>
+                    </div>
+                    <div class="g">
+                      <button data-u="${esc(endereco)}" onclick="MeuPlayerApp.abrirFora(this.dataset.u)">Abrir no navegador</button>
+                      <button onclick="MeuPlayerApp.abrirDownloads()">Meus downloads</button>
+                    </div>
+                    </div></body></html>
                 """
                 view?.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
             }
@@ -1858,7 +1885,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun atualizarBarra() {
         if (!::barra.isInitialized) return
-        barra.bloqueada = playerAberto || customView != null
+        barra.bloqueada = playerAberto || customView != null || painelSiteAberto
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -83,44 +83,159 @@ object BaixarCapitulo {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("player", Context.MODE_PRIVATE)
 
-    /** Ajuste "Nome do arquivo": só número e título ("01 - Princípios e Fontes"). Ligado por padrão. */
+    /** Ajuste "Nome do arquivo": só número e título ("001 - Princípios e Fontes"). Ligado por padrão. */
     fun nomeCurto(ctx: Context) = prefs(ctx).getBoolean("baixar_nome_curto", true)
     fun definirNomeCurto(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("baixar_nome_curto", v).apply()
 
-    /**
-     * Título que só faz sentido com o capítulo/seção junto: "Parte I", "Aula 2", "Vídeo 03",
-     * "Introdução", "Continuação", ou só um número.
-     */
-    private val GENERICO = Regex(
-        "^(?:(?:parte|aula|v[ií]deo|bloco|m[oó]dulo|cap[ií]tulo|introdu[cç][aã]o|continua[cç][aã]o|encerramento)(?:\\s*[-–.:]?\\s*(?:[0-9]+|[ivxlc]{1,6}))?|[0-9]+)$",
+    /** Tamanho máximo do nome do arquivo (sem a extensão); o mesmo corte de [BaixarService.nomeSeguro]. */
+    private const val MAX_NOME = 90
+
+    /** Título que é só "Parte I", "Aula 2", "Vídeo 03", "Bloco" ou só um número. */
+    private val PARTE = Regex(
+        "^(?:(?:parte|aula|videoaula|v[ií]deo|bloco|m[oó]dulo|cap[ií]tulo)(?:\\s*[-–.:ºª°]?\\s*(?:n[ºo°.]?\\s*)?([0-9]{1,3}|[ivxlc]{1,6}))?|([0-9]{1,3}))\\.?$",
         RegexOption.IGNORE_CASE)
 
-    /** Junta o contexto (capítulo ou seção) a um título genérico; senão, fica só o título. */
-    fun comContexto(nome: String, contexto: String): String {
-        val n = nome.trim(); val c = contexto.trim()
-        if (c.isBlank() || !GENERICO.matches(n) || n.contains(c, ignoreCase = true)) return n
-        return "${c.take(60)} - $n"
+    /** "Continuação", "Continuação 2". */
+    private val CONTINUACAO = Regex("^continua[cç][aã]o(?:\\s*[-–.:]?\\s*([0-9]{1,3}|[ivxlc]{1,6}))?\\.?$", RegexOption.IGNORE_CASE)
+
+    /** Só a fração: "1/5", "(2/5)", "3 / 5". */
+    private val FRACAO = Regex("^\\(?\\s*(\\d{1,3})\\s*/\\s*(\\d{1,3})\\s*\\)?\\.?$")
+
+    /** Palavra e fração no fim: "Questões 5/5", "Questões - (5/5)". Não pega "Lei 8.112/90". */
+    private val FRACAO_FIM = Regex("^(.*?)[\\s\\-–:,(]*(?<![\\d.,])(\\d{1,3})\\s*/\\s*(\\d{1,3})\\s*\\)?\\.?$")
+
+    /** Fração e palavra: "5/5 - Questões", "(5/5) Questões". */
+    private val FRACAO_INICIO = Regex("^\\(?\\s*(\\d{1,3})\\s*/\\s*(\\d{1,3})\\s*\\)?[\\s\\-–:.]+(.+)$")
+
+    /** Palavra que não diz nada junto da fração ("Parte 1/5", "Aula 2/3"). */
+    private val ROTULO_VAZIO = Regex("^(?:parte|aula|videoaula|v[ií]deo|bloco)$", RegexOption.IGNORE_CASE)
+
+    private fun romano(s: String): Int? {
+        val v = mapOf('i' to 1, 'v' to 5, 'x' to 10, 'l' to 50, 'c' to 100)
+        var total = 0; var antes = 0
+        for (ch in s.lowercase().reversed()) {
+            val n = v[ch] ?: return null
+            if (n < antes) total -= n else { total += n; antes = n }
+        }
+        return total.takeIf { it > 0 }
     }
 
-    /** Dígitos do número: 2 até 99 vídeos, 3 a partir de 100 (para ordenar certo na pasta e no VK). */
-    fun digitos(total: Int) = total.toString().length.coerceAtLeast(2)
+    private fun numero(s: String?): Int? = s?.takeIf { it.isNotBlank() }?.let { it.toIntOrNull() ?: romano(it) }
+
+    /** Vídeo sem nome próprio: o número da parte (se o nome diz) e a palavra que vai entre parênteses. */
+    class Generico(val parte: Int?, val rotulo: String?)
+
+    /** O nome do vídeo é genérico ("1/5", "Questões 5/5", "Parte II", "3")? */
+    fun generico(nome: String): Generico? {
+        val n = nome.trim().replace(Regex("\\s+"), " ")
+        if (n.isEmpty()) return null
+        PARTE.matchEntire(n)?.let { m -> return Generico(numero(m.groupValues[1]) ?: numero(m.groupValues[2]), null) }
+        CONTINUACAO.matchEntire(n)?.let { m -> return Generico(numero(m.groupValues[1]), "Continuação") }
+        fun fracao(num: String, den: String, palavra: String?): Generico? {
+            val a = num.toIntOrNull() ?: return null; val b = den.toIntOrNull() ?: return null
+            if (a < 1 || b < 2 || a > b) return null   // "112/90" (lei) não é parte
+            val p = palavra?.trim()?.trim('-', '–', ':', ',', '(', ')', '.')?.trim()
+            return Generico(a, p?.takeIf { it.isNotEmpty() && !ROTULO_VAZIO.matches(it) && it.any(Char::isLetter) }?.let { cortar(it, 30) })
+        }
+        FRACAO.matchEntire(n)?.let { m -> return fracao(m.groupValues[1], m.groupValues[2], null) }
+        FRACAO_INICIO.matchEntire(n)?.let { m -> fracao(m.groupValues[1], m.groupValues[2], m.groupValues[3])?.let { return it } }
+        FRACAO_FIM.matchEntire(n)?.let { m -> fracao(m.groupValues[2], m.groupValues[3], m.groupValues[1])?.let { return it } }
+        return null
+    }
+
+    /** Corta num espaço (sem deixar "-", "," ou "(" pendurado no fim). */
+    private fun cortar(s: String, max: Int): String {
+        val t = s.trim()
+        if (t.length <= max) return t
+        val c = t.take(max)
+        val espaco = c.lastIndexOf(' ')
+        val r = if (espaco >= max * 6 / 10) c.take(espaco) else c
+        return r.trimEnd(' ', '-', '–', ',', ';', ':', '.', '(', '|', '/').ifBlank { c }
+    }
+
+    /** Sem caracteres que o Android/Windows não aceitam em nome de arquivo, sem espaços repetidos. */
+    private fun limpo(s: String) = s.replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]"), " ").replace(Regex("\\s+"), " ").trim()
+
+    /** Assunto de um vídeo genérico: o título da seção; se ele também for genérico ("Aula 2"), com o capítulo na frente. */
+    fun assunto(capitulo: String, secao: String): String {
+        val s = secao.trim(); val c = capitulo.trim()
+        return when {
+            s.isBlank() -> c
+            (PARTE.matches(s) || generico(s) != null) && c.isNotBlank() && !c.equals(s, true) -> "$c - $s"
+            else -> s
+        }
+    }
+
+    /** Dígitos do número: 3 (001, 002…), ou mais a partir de 1000 vídeos — fica em ordem na pasta e no VK. */
+    fun digitos(total: Int) = total.toString().length.coerceAtLeast(3)
+
+    /** Nome de um vídeo dentro da seção: o próprio ou o assunto + "Parte NN" (com a palavra entre parênteses). */
+    private class NomeVideo(val corpo: String, val parte: String?)
 
     /**
-     * Nome do arquivo. Completo: capítulo, posição (01, 02…), seção e vídeo — fica em ordem na pasta.
-     * Curto: só posição e vídeo ("01 - Princípios e Fontes"); com várias seções, o nome do vídeo
-     * não perde o tema da seção, e um título genérico ("Parte I") ganha o capítulo/seção junto.
-     * A posição é a do capítulo inteiro, então não se repete.
+     * Nomes dos vídeos de uma seção. "1/5", "Parte 2", "3" viram "Assunto - Parte 01";
+     * "Questões 5/5" vira "Assunto - Parte 05 (Questões)". A parte é o número que o site
+     * dá (senão, a posição na seção). Vídeos com o mesmo nome na seção também ganham "Parte NN".
      */
-    fun tituloArquivo(capitulo: String, ordem: Int, total: Int, secao: String, video: String,
-                      variasSecoes: Boolean, curto: Boolean): String {
-        val n = ordem.toString().padStart(digitos(total), '0')
-        if (curto) {
-            val nome = comContexto(Nomes.curto(video, if (variasSecoes) "" else secao), if (variasSecoes) secao else capitulo)
-            return BaixarService.nomeSeguro("$n - $nome")
+    private fun nomesDaSecao(capitulo: String, secao: Secao, manterTema: Boolean): List<NomeVideo> {
+        val assunto = assunto(capitulo, secao.titulo)
+        val qtd = secao.videos.size
+        val digParte = maxOf(2, qtd.toString().length)
+        fun parte(n: Int, rotulo: String?) = "Parte ${n.toString().padStart(digParte, '0')}" + (rotulo?.let { " ($it)" } ?: "")
+        val base = secao.videos.mapIndexed { i, v ->
+            // sem o título da seção na frente (para achar "1/5") e, com várias seções no nome curto,
+            // o nome como vem (o tema da seção não se perde)
+            val semSecao = Nomes.curto(v.nome, secao.titulo)
+            val curto = if (manterTema) Nomes.curto(v.nome, "") else semSecao
+            // o nome era o próprio título da seção ("Introdução" saiu de Nomes.partes)
+            val eraOAssunto = semSecao == "Introdução" && !v.nome.contains("introdu", ignoreCase = true)
+            val g = if (eraOAssunto) null else generico(semSecao) ?: generico(curto)
+            when {
+                g != null -> NomeVideo(assunto, parte(g.parte ?: (i + 1), g.rotulo))
+                eraOAssunto -> NomeVideo(secao.titulo.trim().ifBlank { assunto }, null)
+                else -> NomeVideo(curto, null)
+            }
         }
-        val nome = Nomes.curto(video, secao)
-        val sec = if (variasSecoes) " - " + secao.trim().take(40) else ""
-        return BaixarService.nomeSeguro("${capitulo.trim().take(40)} - $n$sec - $nome")
+        // nomes repetidos na seção (sem parte): numera pela ordem
+        val repetidos = base.filter { it.parte == null }.groupBy { it.corpo.lowercase() }.filterValues { it.size > 1 }
+        val vistos = HashMap<String, Int>()
+        return base.map { nv ->
+            val k = nv.corpo.lowercase()
+            if (nv.parte != null || k !in repetidos) nv
+            else { val i = (vistos[k] ?: 0) + 1; vistos[k] = i; NomeVideo(nv.corpo, parte(i, null)) }
+        }
+    }
+
+    /** "NNN - corpo - Parte 05 (Questões)" em até 90 caracteres; corta o corpo, nunca o número nem a parte. */
+    private fun montar(prefixo: String, corpo: String, parte: String?): String {
+        val p = limpo(prefixo); val fim = parte?.let { " - " + limpo(it) } ?: ""
+        val cabe = (MAX_NOME - p.length - 3 - fim.length).coerceAtLeast(20)
+        val c = cortar(limpo(corpo), cabe).ifBlank { "videoaula" }
+        return BaixarService.nomeSeguro("$p - $c$fim")
+    }
+
+    /**
+     * Nomes dos arquivos de um capítulo, na ordem da lista, numerados a partir de [primeiro]
+     * até [total] sem recomeçar por seção: "006 - Principais Dispositivos Constitucionais - Parte 01".
+     * Curto (padrão): só número e nome. Completo: capítulo, número, seção (se houver várias) e nome.
+     */
+    fun titulos(capitulo: String, secoes: List<Secao>, primeiro: Int, total: Int, curto: Boolean): List<String> {
+        val dig = digitos(total)
+        val varias = secoes.size > 1
+        var n = primeiro - 1
+        return secoes.flatMap { sec ->
+            nomesDaSecao(capitulo, sec, manterTema = curto && varias).map { nv ->
+                val num = (++n).toString().padStart(dig, '0')
+                if (curto) montar(num, nv.corpo, nv.parte)
+                else {
+                    val cap = cortar(limpo(capitulo), 30)
+                    val secTxt = if (varias) " - " + cortar(limpo(sec.titulo), 30) else ""
+                    // com a seção no nome, o vídeo genérico fica só "Parte 01"
+                    if (varias && nv.parte != null && nv.corpo == assunto(capitulo, sec.titulo)) montar("$cap - $num$secTxt", nv.parte, null)
+                    else montar("$cap - $num$secTxt", nv.corpo, nv.parte)
+                }
+            }
+        }
     }
 
     /** Um vídeo a pôr na fila: de qual capítulo, a posição (para a ordem na tela) e o nome do arquivo. */
@@ -133,34 +248,25 @@ object BaixarCapitulo {
     fun enfileirar(ctx: Context, slug: String, cap: CapituloCurso, secoes: List<Secao>, nivelPedido: String, apenas: Set<String>? = null,
                    pelosDados: Boolean = false): Int {
         val todas = entradas(secoes)
-        val variasSecoes = secoes.size > 1
-        val curto = nomeCurto(ctx)
-        val pedidos = todas.filter { apenas == null || it.video.id in apenas }.map { e ->
-            Pedido(cap, e.video, e.ordem, todas.size, tituloArquivo(cap.nome, e.ordem, todas.size, e.secao.titulo, e.video.nome, variasSecoes, curto))
+        val nomes = titulos(cap.nome, secoes, 1, todas.size, nomeCurto(ctx))
+        val pedidos = todas.mapIndexedNotNull { i, e ->
+            if (apenas != null && e.video.id !in apenas) null
+            else Pedido(cap, e.video, e.ordem, todas.size, nomes[i])
         }
         return enfileirarPedidos(ctx, slug, pedidos, nivelPedido, pelosDados)
     }
 
     /**
      * A matéria inteira (vários capítulos), numerada em sequência do primeiro ao último vídeo:
-     * "01 - Apresentação da Disciplina", "02 - Princípios", "03 - Empregado | Empregador - Parte I"…
+     * "001 - Apresentação da Disciplina", "002 - Princípios", "003 - Empregado e Empregador - Parte 01"…
      * O número é a posição do vídeo na matéria — baixando de novo depois, não muda nem repete.
      */
     fun pedidosMateria(caps: List<Pair<CapituloCurso, List<Secao>>>): List<Pedido> {
         val total = caps.sumOf { (_, ss) -> ss.sumOf { it.videos.size } }
         var n = 0
         return caps.flatMap { (cap, ss) ->
-            val variasSecoes = ss.size > 1
-            ss.flatMap { sec ->
-                sec.videos.map { v ->
-                    n++
-                    val base = Nomes.curto(v.nome, if (variasSecoes) "" else sec.titulo)
-                    // título genérico: junta o capítulo (e a seção, se o capítulo tem várias)
-                    val ctxNome = if (variasSecoes && !sec.titulo.equals(cap.nome, true)) "${cap.nome.trim()} - ${sec.titulo.trim()}" else cap.nome
-                    val nome = comContexto(base, ctxNome)
-                    Pedido(cap, v, n, total, BaixarService.nomeSeguro("${n.toString().padStart(digitos(total), '0')} - $nome"))
-                }
-            }
+            val tit = titulos(cap.nome, ss, n + 1, total, curto = true)
+            ss.flatMap { it.videos }.mapIndexed { i, v -> Pedido(cap, v, ++n, total, tit[i]) }
         }
     }
 

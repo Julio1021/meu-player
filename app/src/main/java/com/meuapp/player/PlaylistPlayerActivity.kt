@@ -942,7 +942,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(20), dp(16), dp(20), dp(12))
-            background = Ui.fundo(Color.parseColor("#E6202833"), dp(18).toFloat())
+            // opaco e acima dos controles do vídeo: antes os botões apareciam por trás do texto
+            background = Ui.fundo(Color.parseColor("#FA1B2129"), dp(18).toFloat(), dp(1), 0x26FFFFFF)
+            elevation = dp(10).toFloat()
             visibility = View.GONE
         }
         erroPainel.addView(TextView(this).apply {
@@ -955,13 +957,15 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         }
         erroPainel.addView(erroTxt)
         val acoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        fun acao(txt: String, f: () -> Unit) = TextView(this).apply {
-            text = txt; setTextColor(Color.WHITE); textSize = 13.5f; setTypeface(typeface, Typeface.BOLD)
+        fun acao(txt: String, principal: Boolean = false, f: () -> Unit) = TextView(this).apply {
+            // "Tentar de novo" em destaque (branco); os outros, discretos
+            text = txt; setTextColor(if (principal) Color.parseColor("#14181F") else Color.WHITE); textSize = 13.5f; setTypeface(typeface, Typeface.BOLD)
             setPadding(dp(14), dp(9), dp(14), dp(9))
-            background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(18).toFloat())
+            background = Ui.fundo(if (principal) Color.WHITE else Color.parseColor("#2EFFFFFF"), dp(18).toFloat())
+            isClickable = true
             setOnClickListener { f() }
         }
-        acoes.addView(acao("Tentar de novo") { erroPainel.visibility = View.GONE; controle?.run { prepare(); play() } })
+        acoes.addView(acao("Tentar de novo", principal = true) { erroPainel.visibility = View.GONE; controle?.run { prepare(); play() } })
         acoes.addView(acao("Copiar detalhes") {
             getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
                 android.content.ClipData.newPlainText("Erro", "Meu Player ${versaoApp(this)}\n${erroTxt.text}\n${controle?.currentMediaItem?.localConfiguration?.uri}"))

@@ -152,8 +152,13 @@ class PlaylistsActivity : AppCompatActivity() {
             chip.addView(Plataforma.selo(this, slug, 36), LinearLayout.LayoutParams(dp(36), dp(36)))
             val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, dp(6), 0) }
             tx.addView(Ui.texto(this, nomeCurso, 14.5f, R.color.mp_texto, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-            tx.addView(Ui.texto(this, plat.nome.removePrefix("Estratégia ").let { if (plat == Plataforma.EC) "Estratégia Concursos" else if (plat == Plataforma.CJ) "Carreiras Jurídicas" else if (plat == Plataforma.EV) "Estratégia Vestibulares" else it } +
-                (if (conhecidos > 0) "  ·  ${feitos * 100 / conhecidos}% concluído" else ""), 12f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+            // site + vídeos concluídos (a porcentagem por tempo fica no cartão grande, sem dois números diferentes)
+            val nomeSite = plat.nome.removePrefix("Estratégia ").let { if (plat == Plataforma.EC) "Estratégia Concursos" else if (plat == Plataforma.CJ) "Carreiras Jurídicas" else if (plat == Plataforma.EV) "Estratégia Vestibulares" else it }
+            val subCurso = listOfNotNull(
+                nomeSite.takeIf { !it.equals(nomeCurso.trim(), ignoreCase = true) },
+                if (conhecidos > 0) "$feitos de $conhecidos ${if (conhecidos == 1) "vídeo" else "vídeos"}" else null
+            ).joinToString("  ·  ").ifEmpty { nomeSite }
+            tx.addView(Ui.texto(this, subCurso, 12f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
             chip.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
             if (cursos.size > 1) chip.addView(Ui.texto(this, "${cursos.size}", 12f, R.color.mp_destaque, true).apply {
                 background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(10).toFloat()); setPadding(dp(7), dp(2), dp(7), dp(2))
@@ -1023,7 +1028,8 @@ class PlaylistsActivity : AppCompatActivity() {
 
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
         t.addView(Ui.texto(this, cap.nome, 16f, if (completo) R.color.mp_texto2 else R.color.mp_texto, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
-        if (cap.descricao.isNotBlank()) t.addView(Ui.texto(this, cap.descricao, 13.5f, R.color.mp_texto2).apply {
+        val soContagem = qtd > 0 && Regex("^\\s*\\d+\\s+v[ií]deos?\\s*$", RegexOption.IGNORE_CASE).matches(cap.descricao)
+        if (cap.descricao.isNotBlank() && !soContagem) t.addView(Ui.texto(this, cap.descricao, 13.5f, R.color.mp_texto2).apply {
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(2), 0, 0)
         })
         val dur = resumo?.second?.takeIf { it > 0 } ?: cap.estimativa
@@ -1031,8 +1037,8 @@ class PlaylistsActivity : AppCompatActivity() {
         val meta = listOfNotNull(
             when {
                 completo -> "concluído"
-                qtd > 0 && feitos > 0 -> "$feitos/$qtd"
-                qtd > 0 -> "$qtd vídeos"
+                qtd > 0 && feitos > 0 -> "$feitos de $qtd vídeos"
+                qtd > 0 -> if (qtd == 1) "1 vídeo" else "$qtd vídeos"
                 CursoApi.ehConcursos(ind.slug) || Qc.eh(ind.slug) || Vk.eh(ind.slug) || Ok.eh(ind.slug) || YtSite.eh(ind.slug) || Gran.eh(ind.slug) || Focus.eh(ind.slug) || PcloudCurso.eh(ind.slug) -> "toque para ver os vídeos"
                 else -> "${cap.itensComVideo.size} seções"
             },

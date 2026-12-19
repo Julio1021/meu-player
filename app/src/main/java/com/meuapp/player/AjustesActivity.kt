@@ -103,11 +103,19 @@ class AjustesActivity : AppCompatActivity() {
                 setPadding(dp(8), dp(8), dp(8), dp(8))
             } else setPadding(dp(3), dp(3), dp(3), dp(3))
         }, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(14) })
+        else l.addView(View(this), LinearLayout.LayoutParams(dp(38), 1).apply { rightMargin = dp(14) })
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         t.addView(Ui.texto(this, titulo, 15.5f, R.color.mp_texto, true))
         if (sub != null) t.addView(Ui.texto(this, sub, 13f, R.color.mp_texto2).apply { setPadding(0, dp(2), 0, 0) })
         l.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
         if (direita != null) l.addView(direita, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(12) })
+        else if (aoTocar != null) l.addView(ImageView(this).apply {
+            // seta discreta: mostra que a linha abre algo
+            setImageResource(R.drawable.ms_chevron)
+            imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_texto2))
+            alpha = 0.6f
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { leftMargin = dp(8) })
         c.addView(l)
     }
 
@@ -284,7 +292,7 @@ class AjustesActivity : AppCompatActivity() {
             else Qualidade.descricoes(this)[Qualidade.modos.indexOf(modo)].substringBefore(" (")) { escolherQualidade() }
         if (modo == Qualidade.AUTO) {
             divisor(rep)
-            linha(rep, null, "Nos dados móveis", Qualidade.nome(Qualidade.nosDados(this)) +
+            linha(rep, R.drawable.ms_dados, "Nos dados móveis", Qualidade.nome(Qualidade.nosDados(this)) +
                 if (Qualidade.nosDados(this) == Qualidade.MIN) "  ·  144p" else "  ·  até 480p") {
                 Qualidade.escolherNosDados(this) { PlaylistService.instancia?.aplicarQualidade(); montar() }
             }
@@ -302,7 +310,7 @@ class AjustesActivity : AppCompatActivity() {
         divisor(rep)
         linha(rep, R.drawable.ms_play, "Botões da notificação", ControlesNotif.nomeConjunto(this) + "  ·  tela de bloqueio") { escolherControles() }
         divisor(rep)
-        linha(rep, null, "Anterior e próximo", "Sem eles, os botões extras ficam no lugar",
+        linha(rep, R.drawable.ms_proximo, "Anterior e próximo", "Sem eles, os botões extras ficam no lugar",
             interruptor(ControlesNotif.navegacao(this), true) { ControlesNotif.definir(this, nav = it) })
 
         // Downloads
@@ -315,10 +323,10 @@ class AjustesActivity : AppCompatActivity() {
             else escolherParaBaixar()
         }
         divisor(baixar)
-        linha(baixar, null, "Baixar só no Wi-Fi", "Nos dados móveis, as aulas esperam o Wi-Fi e baixam sozinhas quando conectar (também com o app fechado)",
+        linha(baixar, R.drawable.ms_wifi, "Baixar só no Wi-Fi", "Nos dados móveis, as aulas esperam o Wi-Fi e baixam sozinhas quando conectar (também com o app fechado)",
             interruptor(SoWifi.ligado(this), true) { SoWifi.definir(this, it) })
         divisor(baixar)
-        linha(baixar, null, "Nome do arquivo: só número e título", "Ex.: \"01 - Princípios e Fontes\"  ·  vale para os próximos downloads",
+        linha(baixar, R.drawable.ms_documento, "Nome do arquivo: só número e título", "Ex.: \"01 - Princípios e Fontes\"  ·  vale para os próximos downloads",
             interruptor(BaixarCapitulo.nomeCurto(this), true) { BaixarCapitulo.definirNomeCurto(this, it) })
         divisor(baixar)
         val itens = Downloads.lista(this)
@@ -330,9 +338,16 @@ class AjustesActivity : AppCompatActivity() {
         divisor(baixar)
         val pastaMini = File(filesDir, "miniaturas")
         val miniBytes = pastaMini.listFiles()?.sumOf { it.length() } ?: 0L
-        linha(baixar, null, "Miniaturas", "${tamanho(miniBytes)}  ·  são refeitas quando preciso",
-            MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
-                text = "Limpar"; isAllCaps = false
+        linha(baixar, R.drawable.ms_imagem, "Miniaturas", "${tamanho(miniBytes)}  ·  são refeitas quando preciso",
+            Ui.texto(this, "Limpar", 13.5f, R.color.mp_texto, true).apply {
+                // botão em pílula, no mesmo tom dos ícones das linhas
+                background = Ui.fundo(cor(R.color.mp_icone_fundo), dp(18).toFloat())
+                foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+                isClickable = true
+                isEnabled = miniBytes > 0
+                alpha = if (miniBytes > 0) 1f else 0.45f
+                contentDescription = "Limpar as miniaturas"
                 setOnClickListener { pastaMini.deleteRecursively(); montar(); Ui.aviso(this@AjustesActivity, "Miniaturas apagadas") }
             })
 
@@ -372,7 +387,7 @@ class AjustesActivity : AppCompatActivity() {
 
         // Sobre
         val sobre = secao("Sobre")
-        linha(sobre, null, "Meu Player", "Versão ${versaoApp(this)}")
+        linha(sobre, R.drawable.ms_info, "Meu Player", "Versão ${versaoApp(this)}")
         divisor(sobre)
         val nErros = Registro.errosRecentes(this)
         linha(sobre, R.drawable.ms_video, "Diagnóstico",
@@ -380,7 +395,7 @@ class AjustesActivity : AppCompatActivity() {
             diagnostico()
         }
         divisor(sobre)
-        linha(sobre, null, "Projeto no GitHub", "github.com/Julio1021/meu-player") {
+        linha(sobre, R.drawable.ms_abrir_fora, "Projeto no GitHub", "github.com/Julio1021/meu-player") {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Julio1021/meu-player"))) }
         }
     }

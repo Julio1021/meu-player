@@ -307,8 +307,13 @@ class CapituloActivity : AppCompatActivity() {
         heroi.addView(anel, LinearLayout.LayoutParams(dp(66), dp(66)))
         val nomes = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
         nomes.addView(Ui.texto(this, c?.nome ?: "Capítulo", 22f, R.color.mp_texto, true).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END })
-        val sub = c?.descricao?.takeIf { it.isNotBlank() }
-            ?: if (s.size > 1) "${s.size} seções" else null
+        // descrição que é só "7 vídeos" repete o quadro de números: no lugar, quantos já foram vistos
+        val soContagem = c?.descricao?.let { Regex("^\\s*\\d+\\s+v[ií]deos?\\s*$", RegexOption.IGNORE_CASE).matches(it) } == true
+        val sub = c?.descricao?.takeIf { it.isNotBlank() && !soContagem }
+            ?: listOfNotNull(
+                if (s.size > 1) "${s.size} seções" else null,
+                if (videos.isNotEmpty()) (if (terminou) "tudo visto" else "$feitos de ${videos.size} concluídos") else null
+            ).joinToString("  ·  ").ifEmpty { null }
         sub?.let { nomes.addView(Ui.texto(this, it, 13.5f, R.color.mp_texto2).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(2), 0, 0) }) }
         heroi.addView(nomes, LinearLayout.LayoutParams(0, -2, 1f))
         corpo.addView(heroi)
@@ -318,8 +323,9 @@ class CapituloActivity : AppCompatActivity() {
         fun numero(valor: String, rotulo: String, destaque: Boolean = false) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(14).toFloat())
-            setPadding(dp(6), dp(10), dp(6), dp(10))
+            // mesmo cartão das outras telas (no Constância, branco como os quadros da tela de Playlists)
+            background = Ui.cartao(this@CapituloActivity, 16f)
+            setPadding(dp(6), dp(12), dp(6), dp(12))
             addView(Ui.texto(this@CapituloActivity, valor, 17f, R.color.mp_destaque, true).apply { gravity = Gravity.CENTER })
             addView(Ui.texto(this@CapituloActivity, rotulo, 12f, R.color.mp_texto2).apply { gravity = Gravity.CENTER })
         }

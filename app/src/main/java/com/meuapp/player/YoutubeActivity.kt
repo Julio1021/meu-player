@@ -170,7 +170,7 @@ class YoutubeActivity : AppCompatActivity() {
         isClickable = true
         contentDescription = "Adicionar playlist"
         addView(ImageView(this@YoutubeActivity).apply {
-            setImageResource(R.drawable.ms_mais); imageTintList = ColorStateList.valueOf(cor(R.color.mp_sobre_destaque))
+            setImageResource(R.drawable.ms_adicionar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_sobre_destaque))
         }, LinearLayout.LayoutParams(dp(20), dp(20)))
         addView(Ui.texto(this@YoutubeActivity, "Adicionar", 14f, R.color.mp_sobre_destaque, true).apply { setPadding(dp(6), 0, 0, 0) })
         setOnClickListener { pedirLink() }

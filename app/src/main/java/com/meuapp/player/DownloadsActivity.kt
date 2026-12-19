@@ -399,16 +399,13 @@ class DownloadsActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(40), 0, dp(40), dp(80))
-            addView(ImageView(this@DownloadsActivity).apply {
-                setImageResource(R.drawable.ms_biblioteca)
-                imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_texto2))
-                alpha = 0.6f
-            }, LinearLayout.LayoutParams(dp(56), dp(56)))
+            // mesmo desenho da tela vazia do YouTube: ícone num círculo na cor suave do tema
+            addView(Ui.iconeVazio(this@DownloadsActivity, R.drawable.ms_biblioteca), LinearLayout.LayoutParams(dp(80), dp(80)))
             addView(Ui.texto(this@DownloadsActivity, "Nada por aqui", 18f, R.color.mp_texto, true).apply {
-                gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4))
+                gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(6))
             })
             addView(Ui.texto(this@DownloadsActivity, "Abra uma aula e use a aba Baixar, ou o botão de download no player.",
-                14f, R.color.mp_texto2).apply { gravity = Gravity.CENTER })
+                14f, R.color.mp_texto2).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.15f) })
             visibility = View.GONE
         }
         area.addView(vazio, FrameLayout.LayoutParams(-1, -1))

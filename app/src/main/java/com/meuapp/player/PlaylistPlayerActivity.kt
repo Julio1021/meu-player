@@ -1805,7 +1805,11 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 clipToOutline = true
                 visibility = if (abre) View.VISIBLE else View.GONE
             }
-            if (secao.isNotBlank()) {
+            // seção única com nome genérico ("Vídeos" ou o próprio capítulo): o cabeçalho da lista já diz tudo
+            val nomeRepetido = grupos.size == 1 && (secao.trim().equals("Vídeos", ignoreCase = true) ||
+                secao.trim().equals(PlaylistAtual.nomeCapitulo.trim(), ignoreCase = true))
+            val mostraCab = secao.isNotBlank() && !nomeRepetido
+            if (mostraCab) {
                 val feitos = indices.count { Progresso.de(this, c.getMediaItemAt(it).mediaId).concluido }
                 val cab = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -1832,7 +1836,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 destino.addView(cab)
             }
             destino.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(dp(14), if (secao.isBlank()) dp(10) else 0, dp(14), 0)
+                setMargins(dp(14), if (!mostraCab) dp(10) else 0, dp(14), 0)
             })
           for ((pos, i) in indices.withIndex()) {
             val item = c.getMediaItemAt(i)
@@ -1875,10 +1879,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             if (dur > 0) linha.addView(Ui.texto(this, Nomes.tempo(dur), 12.5f, if (atual) R.color.mp_destaque else R.color.mp_texto2).apply {
                 setPadding(dp(8), 0, if (atual) dp(6) else 0, 0)
             })
-            if (atual) linha.addView(ImageView(this).apply {
-                setImageResource(R.drawable.ms_play)
-                imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
-            }, LinearLayout.LayoutParams(dp(20), dp(20)))
+            // o que está tocando: barrinhas que dançam (paradas quando pausado)
+            if (atual) linha.addView(Equalizador(this, cor(R.color.mp_destaque)) { controle?.isPlaying == true },
+                LinearLayout.LayoutParams(dp(16), dp(16)).apply { leftMargin = dp(2); rightMargin = dp(2) })
             linha.setOnClickListener {
                 val p = Progresso.de(this, item.mediaId)
                 val pos = if (!p.concluido && (p.duracao == 0L || p.posicao < p.duracao * 95 / 100)) p.posicao else 0L
@@ -2084,9 +2087,20 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         listaInline.removeAllViews()
         val ids = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
         val feitos = ids.count { Progresso.de(this, it).concluido }
-        listaInline.addView(Ui.texto(this, "Playlist do capítulo  ·  $feitos de ${ids.size} concluídas", 13f, R.color.mp_texto2, true).apply {
-            setPadding(dp(20), dp(8), dp(20), 0)
-        })
+        // cabeçalho: título, quantos já foram e uma barrinha do quanto falta
+        val tudo = ids.isNotEmpty() && feitos == ids.size
+        val cabLista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(10), dp(20), dp(2)) }
+        val linhaCab = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        linhaCab.addView(Ui.rotulo(this, "Playlist do capítulo"), LinearLayout.LayoutParams(0, -2, 1f))
+        linhaCab.addView(Ui.texto(this, if (tudo) "tudo visto" else "$feitos de ${ids.size} concluídas", 12.5f,
+            if (tudo) R.color.mp_ok else R.color.mp_texto2, true))
+        cabLista.addView(linhaCab)
+        if (ids.isNotEmpty()) cabLista.addView(com.google.android.material.progressindicator.LinearProgressIndicator(this).apply {
+            max = ids.size; progress = feitos
+            trackThickness = dp(4); trackCornerRadius = dp(2)
+            setIndicatorColor(cor(if (tudo) R.color.mp_ok else R.color.mp_destaque)); trackColor = cor(R.color.mp_superficie2)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        listaInline.addView(cabLista)
         val atual = montarLinhas(listaInline) { }
         linhaAtualInline = atual
         painel.post { atualizarAtalhos() }

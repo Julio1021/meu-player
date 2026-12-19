@@ -398,7 +398,11 @@ class AjustesActivity : AppCompatActivity() {
         linha(sobre, R.drawable.ms_abrir_fora, "Projeto no GitHub", "github.com/Julio1021/meu-player") {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Julio1021/meu-player"))) }
         }
+        // ao abrir a tela, as seções entram em cascata (só a primeira vez; mudar um ajuste não anima)
+        if (!animouEntrada) { animouEntrada = true; Ui.entrada(corpo, desde = 1) }
     }
+
+    private var animouEntrada = false
 
     /** Ferramentas de diagnóstico juntas numa folha (usadas só para investigar problemas). */
     private fun diagnostico() {

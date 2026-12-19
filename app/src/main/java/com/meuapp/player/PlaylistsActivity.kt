@@ -122,7 +122,11 @@ class PlaylistsActivity : AppCompatActivity() {
 
         // cabeçalho
         val cab = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        cab.addView(Ui.texto(this, "Playlists", 28f, R.color.mp_texto, true), LinearLayout.LayoutParams(0, -2, 1f))
+        val titulos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titulos.addView(Ui.texto(this, "Playlists", 28f, R.color.mp_texto, true))
+        // saudação da hora e a data de hoje, discreta
+        titulos.addView(Ui.texto(this, Ui.saudacao(), 13f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        cab.addView(titulos, LinearLayout.LayoutParams(0, -2, 1f))
         if (slug != null) cab.addView(if (carregando) CircularProgressIndicator(this).apply {
             isIndeterminate = true; indicatorSize = dp(22); trackThickness = dp(3)
         } else ImageButton(this).apply {
@@ -234,7 +238,12 @@ class PlaylistsActivity : AppCompatActivity() {
         capsDoCurso = caps
         listaCapitulos(ind, caps, dados, cfg, recencia)
         if (caps.isEmpty()) corpo.addView(Ui.texto(this, "Este curso não tem vídeos.", 14f, R.color.mp_texto2))
+        // primeira vez com o curso na tela: os blocos entram em cascata (o cabeçalho fica parado)
+        if (!animouEntrada) { animouEntrada = true; Ui.entrada(corpo, desde = 1) }
     }
+
+    /** A entrada em cascata e o número subindo acontecem uma vez por abertura da tela. */
+    private var animouEntrada = false
 
     /** Disciplinas abertas/fechadas pelo usuário (vale enquanto a tela estiver aberta). */
     private val gruposAbertos = HashMap<String, Boolean>()
@@ -676,7 +685,7 @@ class PlaylistsActivity : AppCompatActivity() {
      * O resumo do curso vira o cartão principal, na cor do tema — número
      * grande, barra de progresso e dois quadros de vidro (faltam / dias seguidos).
      */
-    private fun heroi(hc: Brilho.Heroi, pct: Int, total: Long, visto: Long, dias: Int) {
+    private fun heroi(hc: Brilho.Heroi, pct: Int, total: Long, visto: Long, dias: Int, animar: Boolean = false) {
         val branco = hc.texto
         val suave = hc.texto2
         fun txt(t: String, tam: Float, cor: Int, negrito: Boolean = false) = TextView(this).apply {
@@ -692,6 +701,8 @@ class PlaylistsActivity : AppCompatActivity() {
         val topoH = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
         topoH.addView(Ui.titulo(txt(if (total > 0) "$pct%" else "—", 52f, hc.barra)).apply {
             includeFontPadding = false; letterSpacing = -0.03f
+            // na primeira vez, o número sobe até o progresso
+            if (animar && total > 0) Ui.contar(this, pct, "%")
         })
         val ladoH = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, dp(6)) }
         ladoH.addView(txt("Progresso do curso", 13.5f, branco, true))
@@ -700,9 +711,11 @@ class PlaylistsActivity : AppCompatActivity() {
         topoH.addView(ladoH, LinearLayout.LayoutParams(0, -2, 1f))
         h.addView(topoH, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
         h.addView(LinearProgressIndicator(this).apply {
-            max = 100; progress = pct.coerceIn(0, 100)
+            max = 100
             trackThickness = dp(6); trackCornerRadius = dp(3)
             setIndicatorColor(hc.barra); trackColor = hc.trilho
+            val alvo = pct.coerceIn(0, 100)
+            if (animar && alvo > 0) { progress = 0; postDelayed({ setProgressCompat(alvo, true) }, 150) } else progress = alvo
         }, LinearLayout.LayoutParams(-1, -2))
         val quadros = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(14), 0, 0) }
         fun quadro(icone: Int, rotulo: String, valor: String, corIcone: Int) = LinearLayout(this).apply {
@@ -747,7 +760,7 @@ class PlaylistsActivity : AppCompatActivity() {
         }
         val pct = if (total > 0) (visto * 100 / total).toInt() else 0
         val dias = Progresso.diasSeguidos(this)
-        heroi(App.brilho.heroi, pct, total, visto, dias)
+        heroi(App.brilho.heroi, pct, total, visto, dias, animar = !animouEntrada)
     }
 
     private fun cartao(fundoId: Int = R.color.mp_superficie) = LinearLayout(this).apply {
@@ -1013,7 +1026,9 @@ class PlaylistsActivity : AppCompatActivity() {
         val anel = FrameLayout(this)
         anel.addView(CircularProgressIndicator(this).apply {
             isIndeterminate = false; max = 100
-            progress = if (completo) 100 else if (feitos > 0) pct.coerceAtLeast(3) else 0
+            val alvoAnel = if (completo) 100 else if (feitos > 0) pct.coerceAtLeast(3) else 0
+            // na primeira vez, os anéis enchem junto com a entrada da tela
+            if (!animouEntrada && alvoAnel > 0) { progress = 0; postDelayed({ setProgressCompat(alvoAnel, true) }, 260) } else progress = alvoAnel
             indicatorSize = dp(46); trackThickness = dp(4); trackCornerRadius = dp(2)
             setIndicatorColor(cor(if (completo) R.color.mp_ok else R.color.mp_destaque))
             trackColor = (cor(R.color.mp_destaque) and 0x00FFFFFF) or 0x2E000000

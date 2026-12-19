@@ -185,6 +185,59 @@ object Ui {
         return v
     }
 
+    /**
+     * Os blocos da tela entram em cascata (sobem de leve e aparecem). Para a primeira
+     * montagem de uma tela; com "remover animações" do Android, aparecem na hora.
+     */
+    fun entrada(grupo: ViewGroup, desde: Int = 0, maximo: Int = 9) {
+        val d = dp(grupo.context, 14f).toFloat()
+        var n = 0
+        for (i in desde until grupo.childCount) {
+            if (n >= maximo) break
+            val v = grupo.getChildAt(i) ?: continue
+            if (v.visibility != View.VISIBLE) continue
+            v.alpha = 0f; v.translationY = d
+            v.animate().alpha(1f).translationY(0f).setStartDelay(45L * n).setDuration(320)
+                .setInterpolator(DecelerateInterpolator(1.6f)).start()
+            n++
+        }
+    }
+
+    /** Número que sobe de 0 até o valor (ex.: "0%" → "42%"), sem a linha pular de largura. */
+    fun contar(tv: TextView, ate: Int, sufixo: String = "", ms: Long = 750) {
+        val final = "$ate$sufixo"
+        tv.text = final
+        if (ate <= 0) return
+        tv.minWidth = (tv.paint.measureText(final) + tv.paddingLeft + tv.paddingRight).toInt() + 1
+        tv.text = "0$sufixo"
+        android.animation.ValueAnimator.ofInt(0, ate).apply {
+            duration = ms; startDelay = 120
+            interpolator = DecelerateInterpolator(1.8f)
+            addUpdateListener { tv.text = "${it.animatedValue}$sufixo" }
+            start()
+        }
+    }
+
+    /** Saudação da hora + a data de hoje (ex.: "Boa noite · sábado, 19 de dezembro"). */
+    fun saudacao(): String {
+        val agora = java.util.Calendar.getInstance()
+        val h = agora.get(java.util.Calendar.HOUR_OF_DAY)
+        val oi = when (h) { in 5..11 -> "Bom dia"; in 12..17 -> "Boa tarde"; else -> "Boa noite" }
+        val data = runCatching {
+            java.text.SimpleDateFormat("EEEE, d 'de' MMMM", java.util.Locale("pt", "BR")).format(agora.time)
+        }.getOrDefault("")
+        return if (data.isBlank()) oi else "$oi  ·  $data"
+    }
+
+    /** Ícone de tela vazia: dentro de um círculo na cor suave do tema. */
+    fun iconeVazio(ctx: Context, icone: Int, tamanhoDp: Float = 80f): View = FrameLayout(ctx).apply {
+        background = fundo(cor(ctx, R.color.mp_icone_fundo), dp(ctx, tamanhoDp / 2).toFloat())
+        addView(android.widget.ImageView(ctx).apply {
+            setImageResource(icone)
+            imageTintList = android.content.res.ColorStateList.valueOf(cor(ctx, R.color.mp_icone))
+        }, FrameLayout.LayoutParams(dp(ctx, tamanhoDp * 0.47f), dp(ctx, tamanhoDp * 0.47f), Gravity.CENTER))
+    }
+
     /** Rótulo de seção: na letra dos títulos, na cor do tema (sem maiúsculas forçadas). */
     fun rotulo(ctx: Context, t: String) = titulo(texto(ctx, t, 15f, R.color.mp_destaque))
 

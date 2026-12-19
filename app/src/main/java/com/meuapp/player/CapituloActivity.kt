@@ -61,6 +61,8 @@ class CapituloActivity : AppCompatActivity() {
     }
 
     private lateinit var barra: BarraNavegacao
+    /** A entrada em cascata e o anel enchendo acontecem uma vez por abertura da tela. */
+    private var animouEntrada = false
 
     override fun onResume() {
         super.onResume()
@@ -295,8 +297,12 @@ class CapituloActivity : AppCompatActivity() {
         // anel de progresso + nome
         val heroi = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(14)) }
         val anel = FrameLayout(this)
+        val animarAnel = !animouEntrada
         anel.addView(com.google.android.material.progressindicator.CircularProgressIndicator(this).apply {
-            isIndeterminate = false; max = 100; progress = if (terminou) 100 else pct.coerceAtLeast(if (feitos > 0) 2 else 0)
+            isIndeterminate = false; max = 100
+            val alvoAnel = if (terminou) 100 else pct.coerceAtLeast(if (feitos > 0) 2 else 0)
+            // na primeira vez, o anel enche até o progresso
+            if (animarAnel && alvoAnel > 0) { progress = 0; postDelayed({ setProgressCompat(alvoAnel, true) }, 180) } else progress = alvoAnel
             indicatorSize = dp(66); trackThickness = dp(6); trackCornerRadius = dp(3)
             setIndicatorColor(cor(if (terminou) R.color.mp_ok else R.color.mp_destaque))
             trackColor = cor(R.color.mp_superficie2)
@@ -480,6 +486,9 @@ class CapituloActivity : AppCompatActivity() {
             corpo.addView(bloco)
             if (sec === secAlvo && comecou) cabecalhoAlvo = bloco
         }
+
+        // primeira vez com a lista: os blocos entram em cascata (a barra de cima fica parada)
+        if (!animouEntrada) { animouEntrada = true; Ui.entrada(corpo, desde = 1) }
 
         // primeira vez: rola até a seção atual, se ela estiver lá embaixo
         if (!rolouParaAtual) {
@@ -731,7 +740,12 @@ class CapituloActivity : AppCompatActivity() {
         l.addView(marca, LinearLayout.LayoutParams(dp(44), dp(44)))
 
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, dp(8), 0) }
-        t.addView(Ui.texto(this, (if (num.isNotEmpty()) "$num · " else "") + curto, 15f,
+        // o número da posição, discreto; some quando o nome já começa com ele ("1 · Parte 01" vira "Parte 01")
+        val repete = num.isNotEmpty() && Regex("^(parte|aula|v[ií]deo|bloco)?\\s*0*$num\\b", RegexOption.IGNORE_CASE).containsMatchIn(curto)
+        val rotuloVideo: CharSequence = if (num.isEmpty() || repete) curto else android.text.SpannableString("$num  ·  $curto").apply {
+            if (!ultimo) setSpan(android.text.style.ForegroundColorSpan(cor(R.color.mp_texto2)), 0, num.length + 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        t.addView(Ui.texto(this, rotuloVideo, 15f,
             if (ultimo) R.color.mp_destaque else if (e.concluido) R.color.mp_texto2 else R.color.mp_texto, ultimo).apply {
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         })

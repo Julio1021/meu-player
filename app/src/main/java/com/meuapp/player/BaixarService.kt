@@ -681,6 +681,12 @@ class BaixarService : Service() {
             src = Gran.resolver(this, src); t.p.put("src", src); t.anota("Link do Gran obtido")
             runCatching { t.anota(Gran.explicar(this, origem, src)) }
         }
+        // Direção Concursos: o endereço do app vira o link atual do vídeo (aula com cadeado não baixa)
+        if (Direcao.ehPseudo(src)) {
+            val hls = src.endsWith(".m3u8")
+            src = Direcao.resolver(this, src).let { if (hls) CursoApi.marcarHls(it) else it }
+            t.p.put("src", src).put("referer", "${Direcao.SITE}/"); t.anota("Link do Direção Concursos obtido")
+        }
         if (PcloudCurso.ehPseudo(src)) {
             src = try { PcloudCurso.resolver(this, src, paraBaixar = true) }
                 catch (e: PcloudCurso.TrocarParaArquivo) {
@@ -805,6 +811,7 @@ class BaixarService : Service() {
             Vk.ehPseudo(origem) -> { Vk.esquecer(origem); Vk.resolver(this, origem) }
             Gran.ehPseudo(origem) -> { Gran.esquecer(origem); Gran.resolver(this, origem) }
             Focus.ehPseudo(origem) -> { Focus.esquecer(origem); Focus.listaReal(this, origem) }
+            Direcao.ehPseudo(origem) -> { Direcao.esquecer(origem); Direcao.resolver(this, origem) }
             PcloudCurso.ehPseudo(origem) -> { PcloudCurso.esquecer(origem); PcloudCurso.resolver(this, PcloudCurso.semPartesUrl(origem), paraBaixar = true) }
             CursoApi.ehConcursos(t.p.optString("playlist_slug")) ->
                 CursoApi.renovarLink(this, t.p.optString("playlist_slug"), t.p.optString("playlist_capitulo"), origem)

@@ -17,6 +17,7 @@ enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val log
     QC("QC", "Qconcursos", 0xFFFF6512.toInt(), R.drawable.logo_qc),
     GR("GR", "Gran Cursos", 0xFF0E134D.toInt(), R.drawable.logo_gr),
     FC("FC", "Focus Concursos", 0xFF0A5BEA.toInt(), R.drawable.logo_fc),
+    DC("DC", "Direção Concursos", 0xFFD7262E.toInt(), R.drawable.logo_dc),
     PC("PC", "pCloud", 0xFF17A9C4.toInt(), R.drawable.logo_pc),
     VK("VK", "VK Vídeo", 0xFFFF2B42.toInt(), R.drawable.logo_vk),
     OK("OK", "OK.ru", 0xFFEE8208.toInt(), R.drawable.logo_ok),
@@ -27,6 +28,7 @@ enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val log
             Qc.eh(slug) -> QC
             Gran.eh(slug) -> GR
             Focus.eh(slug) -> FC
+            Direcao.eh(slug) -> DC
             PcloudCurso.eh(slug) -> PC
             Vk.eh(slug) -> VK
             Ok.eh(slug) -> OK

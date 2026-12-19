@@ -200,7 +200,7 @@ class CapituloActivity : AppCompatActivity() {
             return
         }
         montarLista(c, s, videos)
-        if ((PcloudCurso.eh(slug) || Focus.eh(slug)) && c != null) montarMateriais(c)
+        if ((PcloudCurso.eh(slug) || Focus.eh(slug) || Direcao.eh(slug)) && c != null) montarMateriais(c)
 
         // conferência: vídeos achados x tempo informado pelo site
         corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
@@ -211,7 +211,7 @@ class CapituloActivity : AppCompatActivity() {
                 Ui.aviso(this@CapituloActivity, "Diagnóstico copiado")
             }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
-        if (!CursoApi.ehConcursos(slug) && !Qc.eh(slug) && !Vk.eh(slug) && !Ok.eh(slug) && !YtSite.eh(slug) && !Gran.eh(slug) && !Focus.eh(slug) && !PcloudCurso.eh(slug)) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        if (!CursoApi.ehConcursos(slug) && !Qc.eh(slug) && !Vk.eh(slug) && !Ok.eh(slug) && !YtSite.eh(slug) && !Gran.eh(slug) && !Focus.eh(slug) && !Direcao.eh(slug) && !PcloudCurso.eh(slug)) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
             text = "Investigar os nomes dos vídeos"; isAllCaps = false; textSize = 13f
             setOnClickListener { investigarNomes() }
         }, LinearLayout.LayoutParams(-1, -2))
@@ -225,6 +225,8 @@ class CapituloActivity : AppCompatActivity() {
                 val arq = android.net.Uri.decode(u.substringBefore('?').substringAfterLast('/')).substringBeforeLast('.')
                 Triple("$aula · $arq", 0L, { u })
             }
+        else if (Direcao.eh(slug))
+            Direcao.materiais(this, slug, c).map { (nome, u) -> Triple(nome, 0L, { Direcao.linkSlide(this, u) }) }
         else PcloudCurso.materiais(this, slug, c.chapterId).map { (nome, id, bytes) -> Triple(nome, bytes, { PcloudCurso.linkMaterial(this, id) }) }
         if (lista.isEmpty()) return
         corpo.addView(Ui.texto(this, "Materiais  ·  ${lista.size}", 16f, R.color.mp_texto, true).apply {

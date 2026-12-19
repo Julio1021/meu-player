@@ -174,6 +174,34 @@
     } catch (e) {}
   }
 
+  // Direção Concursos: como o site pede a aula aberta (/learning/content) e o login usado,
+  // entregues ao app (só nesse site) para as playlists repetirem o mesmo pedido
+  function valoresCab(h) {
+    var o = {};
+    try {
+      if (!h) return o;
+      var poe = function (k, v) { if (/authorization|token|^x-|session|client|tenant|api|key|content-type/i.test(String(k))) o[String(k)] = String(v); };
+      if (typeof h.forEach === 'function' && !(h instanceof Array)) h.forEach(function (v, k) { poe(k, v); });
+      else if (h instanceof Array) h.forEach(function (p) { poe(p[0], p[1]); });
+      else Object.keys(h).forEach(function (k) { poe(k, h[k]); });
+    } catch (e) {}
+    return o;
+  }
+  function pedidoDirecao(metodo, url, corpo, cab, status) {
+    try {
+      if (!(status >= 200 && status < 300)) return;
+      var u = String(url || '');
+      try { u = new URL(u, location.href).href; } catch (e) {}
+      if (!/^https:\/\/prod-api\.direcaoconcursos\.com\.br\/learning\/content\/?(\?|$)/.test(u)) return;
+      var app = window.MeuPlayerApp;
+      if (!app || !app.direcaoPedido) return;
+      var c = cab || {}, tipo = '';
+      Object.keys(c).forEach(function (k) { if (/^content-type$/i.test(k)) { tipo = c[k]; delete c[k]; } });
+      app.direcaoPedido(JSON.stringify({ metodo: String(metodo || 'GET').toUpperCase(), url: u, corpo: corpoTexto(corpo),
+        tipo: tipo, cab: c, pagina: location.href }));
+    } catch (e) {}
+  }
+
   var vistos = {};
   var RX = /https?:\/\/[^\s"'<>\\]+/g;
   var INTERESSE = /\.(mp4|m4v|mov|webm|mkv|m3u8|mpd)(\?|$)|download|video|stream|media/i;
@@ -215,14 +243,16 @@
             else Object.keys(h).forEach(function (k) { guardarCabecalho(u, k, h[k]); });
           }
         } catch (e) {}
-        var metodo = 'GET', corpo = null, cab = [], u0 = '';
+        var metodo = 'GET', corpo = null, cab = [], u0 = '', cabV = {};
         try { u0 = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || ''; } catch (e) {}
         try {
           metodo = String((args[1] && args[1].method) || (args[0] && args[0].method) || 'GET').toUpperCase();
           corpo = args[1] && args[1].body;
           cab = nomesCab((args[1] && args[1].headers) || (args[0] && args[0].headers));
+          cabV = valoresCab((args[1] && args[1].headers) || (args[0] && args[0].headers));
         } catch (e) {}
         return of.apply(this, args).then(function (r) {
+          try { pedidoDirecao(metodo, r.url || u0, corpo, cabV, r.status); } catch (e) {}
           try {
             var ct = (r.headers && r.headers.get('content-type')) || '';
             var escrita = metodo !== 'GET' && metodo !== 'HEAD' && metodo !== 'OPTIONS';
@@ -244,7 +274,7 @@
 
   try {
     var P = XMLHttpRequest.prototype, abre = P.open, envia = P.send, poe = P.setRequestHeader;
-    P.setRequestHeader = function (k, v) { (this.__mpCab = this.__mpCab || []).push(k); guardarCabecalho(this.__mpUrl, k, v); return poe.apply(this, arguments); };
+    P.setRequestHeader = function (k, v) { (this.__mpCab = this.__mpCab || []).push(k); try { var cv = this.__mpCabV = this.__mpCabV || {}; var o1 = {}; o1[k] = v; var f1 = valoresCab(o1); Object.keys(f1).forEach(function (n) { cv[n] = f1[n]; }); } catch (e) {} guardarCabecalho(this.__mpUrl, k, v); return poe.apply(this, arguments); };
     P.open = function (m, u) { this.__mpUrl = u; this.__mpMetodo = String(m || 'GET').toUpperCase(); return abre.apply(this, arguments); };
     P.send = function (corpo) {
       var x = this;
@@ -256,6 +286,7 @@
             else if (x.responseType === 'json') t = JSON.stringify(x.response);
             if (t) { analisar(x.__mpUrl, t); anotarProgresso(x.__mpUrl, t); }
             var m = x.__mpMetodo || 'GET';
+            pedidoDirecao(m, x.responseURL || x.__mpUrl, corpo, x.__mpCabV, x.status);
             guardarVk(m, x.responseURL || x.__mpUrl, corpoTexto(corpo), x.status, t);
             guardarOk(m, x.responseURL || x.__mpUrl, corpoTexto(corpo), x.status, t, x.__mpCab);
             if (m !== 'GET' && m !== 'HEAD' && m !== 'OPTIONS') anotarEscrita(m, x.__mpUrl, corpoTexto(corpo), x.__mpCab || [], x.status, t);

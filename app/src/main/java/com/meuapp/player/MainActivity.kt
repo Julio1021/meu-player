@@ -110,6 +110,13 @@ class MainActivity : AppCompatActivity() {
                 else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
 
+        /** Direção Concursos: como o site pediu a aula aberta (o app repete o pedido nas playlists). */
+        @JavascriptInterface
+        fun direcaoPedido(json: String) {
+            if (!origemPagina.endsWith("direcaoconcursos.com.br")) return
+            Direcao.aprenderPedido(this@MainActivity, json)
+        }
+
         /** Qconcursos, materiais de apoio: vídeos lidos da página (vira playlist em Meus cursos). */
         @JavascriptInterface
         fun materiaisQc(json: String) {
@@ -299,6 +306,13 @@ class MainActivity : AppCompatActivity() {
             CursoApi.selecionar(this, slug)
             CursoApi.salvarCabecalhos(this, emptyMap(), SiteOpcoes.uaCelular(this))
         }
+        // Direção Concursos: aluno.direcaoconcursos.com.br/course/{curso}/...
+        Regex("aluno\\.direcaoconcursos\\.com\\.br/course/([0-9a-f]{24})").find(url ?: "")?.groupValues?.get(1)?.let { id ->
+            val slug = Direcao.slugDe(id)
+            CursoApi.registrarCurso(this, slug)
+            CursoApi.selecionar(this, slug)
+            CursoApi.salvarCabecalhos(this, emptyMap(), SiteOpcoes.uaCelular(this))
+        }
         // Estratégia Concursos: .../app/dashboard/cursos/{id}/...
         Regex("estrategiaconcursos\\.com\\.br/app/dashboard/cursos/(\\d+)").find(url ?: "")?.groupValues?.get(1)?.let { id ->
             CursoApi.registrarCurso(this, "ec-$id")
@@ -438,6 +452,14 @@ class MainActivity : AppCompatActivity() {
             if (chave != null && request.requestHeaders.isNotEmpty() && agora - (ultimoCabGr[chave] ?: 0L) > 15_000) {
                 ultimoCabGr[chave] = agora
                 runCatching { CursoApi.salvarCabecalhos(this, HashMap(request.requestHeaders), null, chave) }
+            }
+        }
+        // login do Direção Concursos: cabeçalhos que o site usa na API do aluno
+        if (hostGr == "prod-api.direcaoconcursos.com.br" && !request.isForMainFrame && request.method != "OPTIONS") {
+            val agora = System.currentTimeMillis()
+            if (request.requestHeaders.isNotEmpty() && agora - (ultimoCabGr["cab_dc"] ?: 0L) > 15_000) {
+                ultimoCabGr["cab_dc"] = agora
+                runCatching { Direcao.guardarCabecalhos(this, HashMap(request.requestHeaders)) }
             }
         }
         if (investigando) {

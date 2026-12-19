@@ -69,6 +69,7 @@ object Cena {
                     Vk.ehPseudo(url) -> Vk.resolver(ctx, url)
                     Ok.ehPseudo(url) -> Ok.resolver(ctx, url)
                     Gran.ehPseudo(url) -> Gran.resolver(ctx, url)
+                    Direcao.ehPseudo(url) -> Direcao.resolver(ctx, url)
                     PcloudCurso.ehPseudo(url) -> PcloudCurso.resolver(ctx, url)
                     else -> url
                 }

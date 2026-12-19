@@ -102,6 +102,7 @@ object ControlesNotif {
             Plataforma.PC -> Triple(0xFF4FD6E8.toInt(), 0xFF17A9C4.toInt(), 0xFF0A5F70.toInt())
             Plataforma.GR -> Triple(0xFF3A438F.toInt(), 0xFF1B2270.toInt(), 0xFF0A0E3A.toInt())
             Plataforma.FC -> Triple(0xFF3D86FF.toInt(), 0xFF0A5BEA.toInt(), 0xFF00296B.toInt())
+            Plataforma.DC -> Triple(0xFFFF5E5E.toInt(), 0xFFD7262E.toInt(), 0xFF6E0E12.toInt())
             Plataforma.CJ -> Triple(0xFFE6AE66.toInt(), 0xFFB7762F.toInt(), 0xFF5E3410.toInt())
             Plataforma.EV -> Triple(0xFF5A9BF0.toInt(), 0xFF1F5FBF.toInt(), 0xFF0C2E6B.toInt())
             Plataforma.EC -> Triple(0xFFA996F5.toInt(), 0xFF7A62E0.toInt(), 0xFF332A8F.toInt())
@@ -142,6 +143,7 @@ object ControlesNotif {
         Plataforma.QC -> "Qconcursos"
         Plataforma.GR -> "Gran Cursos"
         Plataforma.FC -> "Focus Concursos"
+        Plataforma.DC -> "Direção Concursos"
         Plataforma.PC -> "pCloud"
         Plataforma.CJ -> "Carreiras Jurídicas"
         Plataforma.EV -> "Estratégia Vestibulares"

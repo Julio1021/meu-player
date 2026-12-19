@@ -195,6 +195,7 @@ class PlaylistService : MediaSessionService() {
         if (tentativas >= 2 || servidorVkFora(p)) p.currentMediaItem?.let { Vk.esquecer(it.mediaId); Vk.esquecer(it.localConfiguration?.uri?.toString())
             Gran.esquecer(it.mediaId); Gran.esquecer(it.localConfiguration?.uri?.toString())
             Focus.esquecer(it.mediaId)
+            Direcao.esquecer(it.mediaId)
             Ok.esquecer(it.mediaId); Ok.esquecer(it.localConfiguration?.uri?.toString())
             PcloudCurso.esquecer(it.mediaId) }
         p.prepare()   // continua do mesmo ponto, tocando se estava tocando
@@ -355,6 +356,9 @@ class PlaylistService : MediaSessionService() {
                 Focus.ehPedaco(u) -> spec   // aberto e decifrado pela FocusFonte
                 Focus.ehPseudo(u) -> spec.withUri(android.net.Uri.parse(Focus.listaParaPlayer(this, u)))
                 Focus.ehHostVideo(spec.uri.host ?: "") -> spec.withAdditionalHeaders(Focus.cabecalhos(this, u))
+                // Direção Concursos: endereço fixo do app → link atual do vídeo (aula com cadeado não toca)
+                Direcao.ehPseudo(u) -> Direcao.resolver(this, u).let { f -> spec.withUri(android.net.Uri.parse(f)).withAdditionalHeaders(Direcao.cabecalhos(this, f)) }
+                Direcao.ehHost(spec.uri.host ?: "") -> spec.withAdditionalHeaders(Direcao.cabecalhos(this, u))
                 PcloudCurso.ehLista(u) -> spec.withUri(android.net.Uri.parse(PcloudCurso.listaParaPlayer(this, u)))
                 PcloudCurso.ehPseudo(u) -> spec.withUri(android.net.Uri.parse(PcloudCurso.resolver(this, u)))
                 (spec.uri.host ?: "").endsWith("grancursosonline.com.br") -> spec.withAdditionalHeaders(CursoApi.cabecalhosPara(this, u))
@@ -689,6 +693,7 @@ class PlaylistService : MediaSessionService() {
                         Ok.ehPseudo(u) -> Ok.resolver(this, u)
                         Gran.ehPseudo(u) -> Gran.resolver(this, u)
                         Focus.ehPseudo(u) -> Focus.listaReal(this, u)
+                        Direcao.ehPseudo(u) -> Direcao.resolver(this, u)
                         PcloudCurso.ehPseudo(u) -> try { PcloudCurso.resolver(this, u) } catch (e: PcloudCurso.TrocarParaPartes) {
                             // o próximo vídeo do pCloud não tem versão pronta: já deixa ele "em partes"
                             // (assim a troca de vídeo não passa por um erro)

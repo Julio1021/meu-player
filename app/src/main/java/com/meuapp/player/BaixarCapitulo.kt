@@ -175,6 +175,7 @@ object BaixarCapitulo {
             Qc.eh(slug) -> "${Qc.SITE}/"
             Gran.eh(slug) -> "${Gran.SITE}/"
             Focus.eh(slug) -> "${Focus.SITE}/"
+            Direcao.eh(slug) -> "${Direcao.SITE}/"
             PcloudCurso.eh(slug) -> "https://my.pcloud.com/"
             Vk.eh(slug) -> "${Vk.SITE}/"
             Ok.eh(slug) -> "${Ok.SITE}/"

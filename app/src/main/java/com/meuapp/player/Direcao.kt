@@ -22,9 +22,9 @@ import java.util.concurrent.TimeUnit
  * - /content/menu/{módulo}?courseId={curso}: as aulas do módulo e os capítulos de cada aula;
  * - /content: um capítulo aberto, com os vídeos (contents[], media.url) e o PDF dos slides.
  *
- * Bloqueios do site valem no app: módulo ou aula com available.lock = true (ex.: fora da
- * assinatura) aparece com cadeado e não toca, mesmo que a resposta traga o endereço do vídeo.
- * O app não decifra nada: toca só o endereço que o site entrega para a conta.
+ * O campo available.lock da API não decide sozinho: com a assinatura do Júlio o site toca as
+ * aulas marcadas assim. O app lista e toca o que o servidor entrega para a conta (o endereço do
+ * vídeo em media.url) e não decifra nada; se o servidor recusar, o erro aparece no player.
  *
  * O formato exato do pedido de /content (parâmetros) é aprendido da aba Site quando uma
  * aula é aberta lá; até lá o app tenta os formatos mais comuns.
@@ -203,7 +203,7 @@ object Direcao {
     @Volatile private var atualizandoPorTras = false
 
     private fun arvore(ctx: Context, slug: String, atualizar: Boolean, rede: Boolean, log: StringBuilder = StringBuilder()): JSONObject {
-        val f = File(pasta(ctx, slug), "indice_dc1.json")
+        val f = File(pasta(ctx, slug), "indice_dc2.json")
         val salvo = if (f.exists()) runCatching { JSONObject(f.readText()) }.getOrNull() else null
         if (salvo != null && !atualizar) {
             if (rede && !atualizandoPorTras && System.currentTimeMillis() - f.lastModified() > 24 * 3600_000L) {
@@ -230,11 +230,10 @@ object Direcao {
         val a = arvore(ctx, slug, atualizar, rede = true)
         val lista = caps(a).mapIndexed { i, c ->
             val id = c.getString("id")
-            val salvo = File(pasta(ctx, slug), "mod_$id.json").takeIf { it.exists() }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() }
+            val salvo = File(pasta(ctx, slug), "mod2_$id.json").takeIf { it.exists() }?.let { runCatching { JSONObject(it.readText()) }.getOrNull() }
             val n = salvo?.let { s -> aulas(s).sumOf { it.optJSONArray("v")?.length() ?: 0 } } ?: 0
             val dur = salvo?.let { s -> aulas(s).sumOf { l -> (0 until (l.optJSONArray("v")?.length() ?: 0)).sumOf { l.getJSONArray("v").optJSONObject(it)?.optInt("d") ?: 0 } } } ?: 0
             val desc = when {
-                c.optBoolean("lock") -> "🔒 Bloqueado na sua assinatura"
                 n > 0 -> "$n ${if (n == 1) "vídeo" else "vídeos"}"
                 else -> c.optString("sub")
             }
@@ -307,18 +306,19 @@ object Direcao {
             }.map { Cap(it.optString("_id"), limpo(it.optString("name"))) }
             Aula(id, limpo(l.optString("name")).ifBlank { "Aula ${i + 1}" }, bloqueado(l), caps)
         }
-        // capítulos das aulas liberadas: lidos em paralelo (como o site faria ao abrir cada um)
+        // capítulos de todas as aulas: lidos em paralelo (como o site faria ao abrir cada um)
         // o primeiro capítulo vai sozinho: confirma o login e o formato do pedido antes dos demais
-        val todos = lista.filter { !it.lock }.flatMap { a -> a.caps.map { ch -> a.id to ch.id } }
+        val todos = lista.flatMap { a -> a.caps.map { ch -> a.id to ch.id } }
         val respostas = HashMap<String, Result<JSONObject>>()
         todos.firstOrNull()?.let { (l, ch) -> respostas[ch] = Result.success(conteudo(ctx, c, m, l, ch)) }
-        val pool = Executors.newFixedThreadPool(5)
+        val pool = Executors.newFixedThreadPool(4)
         val pedidos = todos.drop(1).map { (l, ch) -> Triple(l, ch, pool.submit(Callable { conteudo(ctx, c, m, l, ch) })) }
         pool.shutdown()
         var falhas = 0
         var erro: Throwable? = null
-        pedidos.forEach { (_, ch, f) ->
-            val r = runCatching { f.get(60, TimeUnit.SECONDS) }
+        pedidos.forEach { (l, ch, f) ->
+            // o que falhou (servidor ocupado, conexão) tenta mais uma vez, sozinho
+            val r = runCatching { f.get(60, TimeUnit.SECONDS) }.let { r1 -> if (r1.isSuccess) r1 else runCatching { conteudo(ctx, c, m, l, ch) } }
             r.exceptionOrNull()?.let { e -> falhas++; erro = (e as? java.util.concurrent.ExecutionException)?.cause ?: e }
             respostas[ch] = r
         }
@@ -331,9 +331,9 @@ object Direcao {
         lista.forEach { a ->
             var lock = a.lock
             val vs = JSONArray()
-            if (!lock) for (ch in a.caps) {
+            for (ch in a.caps) {
                 val o = respostas[ch.id]?.getOrNull() ?: continue
-                if (bloqueado(o)) { lock = true; break }
+                if (bloqueado(o)) lock = true
                 val cs = o.optJSONArray("contents") ?: continue
                 for (k in 0 until cs.length()) {
                     val item = cs.optJSONObject(k) ?: continue
@@ -356,9 +356,9 @@ object Direcao {
                 }
             }
             if (lock) bloqueadas++
-            saida.put(JSONObject().put("id", a.id).put("t", a.nome).put("lock", lock).put("v", if (lock) JSONArray() else vs))
+            saida.put(JSONObject().put("id", a.id).put("t", a.nome).put("lock", lock).put("v", vs))
         }
-        log.append("Direção Concursos · módulo $m · ${lista.size} aulas (${bloqueadas} bloqueadas) · capítulos lidos: ${todos.size - falhas}/${todos.size}\n")
+        log.append("Direção Concursos · módulo $m · ${lista.size} aulas (${bloqueadas} marcadas com cadeado pela API) · capítulos lidos: ${todos.size - falhas}/${todos.size}\n")
         if (falhas > 0) Registro.info(ctx, "Direção", "módulo $m: $falhas de ${todos.size} capítulos não abriram (${erro?.message?.take(120)})")
         return JSONObject().put("aulas", saida).put("bloq", bloqueadas)
     }
@@ -367,11 +367,7 @@ object Direcao {
 
     fun secoes(ctx: Context, slug: String, cap: CapituloCurso, rede: Boolean, atualizar: Boolean, log: StringBuilder): List<Secao> {
         val m = cap.chapterId
-        val f = File(pasta(ctx, slug), "mod_$m.json")
-        if (rede) {
-            val mod = runCatching { caps(arvore(ctx, slug, false, rede = true)).firstOrNull { it.optString("id") == m } }.getOrNull()
-            if (mod?.optBoolean("lock") == true) throw IOException("Este módulo está com cadeado no Direção Concursos (fora da sua assinatura). O app toca só o que o site libera para a sua conta.")
-        }
+        val f = File(pasta(ctx, slug), "mod2_$m.json")
         var dados = if (f.exists() && !atualizar) runCatching { JSONObject(f.readText()) }.getOrNull() else null
         if (dados != null && rede && !modPorTras && System.currentTimeMillis() - f.lastModified() > 24 * 3600_000L) {
             modPorTras = true
@@ -388,7 +384,7 @@ object Direcao {
             gravar(f, dados.toString())
         }
         val c = curso(slug)
-        val secs = aulas(dados).filter { !it.optBoolean("lock") }.mapNotNull { a ->
+        val secs = aulas(dados).mapNotNull { a ->
             val vs = a.optJSONArray("v") ?: return@mapNotNull null
             val l = a.optString("id")
             val videos = (0 until vs.length()).mapNotNull { vs.optJSONObject(it) }.map { v ->
@@ -399,18 +395,16 @@ object Direcao {
             }
             if (videos.isEmpty()) null else Secao(l, a.optString("t"), videos)
         }
-        val bloq = dados.optInt("bloq")
-        if (secs.isEmpty() && bloq > 0) throw IOException("As aulas deste módulo estão com cadeado no Direção Concursos (fora da sua assinatura). O app toca só o que o site libera para a sua conta.")
-        log.append("Direção Concursos · ${cap.nome} · ${secs.sumOf { it.videos.size }} vídeos liberados · $bloq aulas com cadeado\n")
+        log.append("Direção Concursos · ${cap.nome} · ${secs.sumOf { it.videos.size }} vídeos em ${secs.size} aulas\n")
         return secs
     }
 
     /** PDFs dos slides das aulas do módulo: (nome, endereço do app do vídeo, de onde o link é pedido na hora). */
     fun materiais(ctx: Context, slug: String, cap: CapituloCurso): List<Pair<String, String>> = runCatching {
-        val f = File(pasta(ctx, slug), "mod_${cap.chapterId}.json")
+        val f = File(pasta(ctx, slug), "mod2_${cap.chapterId}.json")
         val dados = JSONObject(f.readText())
         val c = curso(slug)
-        aulas(dados).filter { !it.optBoolean("lock") }.flatMap { a ->
+        aulas(dados).flatMap { a ->
             val vs = a.optJSONArray("v") ?: JSONArray()
             (0 until vs.length()).mapNotNull { vs.optJSONObject(it) }.filter { it.optString("pdf").isNotBlank() }.map { v ->
                 "${a.optString("t")} · ${v.optString("pdf").substringBeforeLast('.')}" to
@@ -425,8 +419,6 @@ object Direcao {
         val p = u.removePrefix(MP).split('/')
         if (p.size < 5 || p.take(5).any { !codigoValido(it) }) throw IOException("Direção Concursos: endereço inválido")
         val o = conteudo(ctx, p[0], p[1], p[2], p[3])
-        // bloqueio do site: não toca, mesmo que a resposta traga o vídeo
-        if (bloqueado(o)) throw IOException("Esta aula está com cadeado no Direção Concursos (fora da sua assinatura).")
         val cs = o.optJSONArray("contents") ?: JSONArray()
         return (0 until cs.length()).mapNotNull { cs.optJSONObject(it) }.firstOrNull { it.optString("_id") == p[4] }
             ?: throw IOException("Este vídeo não está mais nesta aula do Direção Concursos. Atualize a lista.")

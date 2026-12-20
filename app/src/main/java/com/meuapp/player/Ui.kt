@@ -385,14 +385,20 @@ class BarraNavegacao(
         var x = item.left.toFloat(); var y = item.top.toFloat()
         var p = item.parent as? View
         while (p != null && p !== view) { x += p.left; y += p.top; p = p.parent as? View }
-        // a pílula ocupa a aba inteira (centrada nela, sem invadir as vizinhas); os cantos são
-        // arredondados sem virar círculo, então o nome cabe dentro (ver VidroVivo)
-        val mx = dp(1f).toFloat(); val my = dp(5f).toFloat()
-        // folga das bordas da barra: nas abas das pontas a pílula não encosta no contorno arredondado
-        val folga = dp(6f).toFloat()
-        val alvo = android.graphics.RectF(
-            maxOf(x + mx, folga), maxOf(y + my, folga),
-            minOf(x + item.width - mx, view.width - folga), minOf(y + item.height - my, view.height - folga))
+        // pílula em cápsula só atrás do ícone (como nos outros temas): mesmo tamanho em todas as
+        // abas, centrada no ícone; o nome fica embaixo, fora dela
+        var icone: View? = null
+        fun acharIcone(g: View) { if (icone != null) return; if (g is android.widget.ImageView && g.visibility == View.VISIBLE && g.width > 0) icone = g else if (g is ViewGroup) for (i in 0 until g.childCount) acharIcone(g.getChildAt(i)) }
+        acharIcone(item)
+        val ic = icone ?: return
+        var cy = ic.top + ic.height / 2f
+        var q = ic.parent as? View
+        while (q != null && q !== item) { cy += q.top; q = q.parent as? View }
+        val cx = x + item.width / 2f
+        cy += y
+        val meiaL = dp(32f).toFloat()             // 64dp de largura
+        val meiaA = dp(16f).toFloat()             // 32dp de altura
+        val alvo = android.graphics.RectF(cx - meiaL, cy - meiaA, cx + meiaL, cy + meiaA)
         v.moverPilula(alvo, animar && pilulaPosta)
         pilulaPosta = true
     }

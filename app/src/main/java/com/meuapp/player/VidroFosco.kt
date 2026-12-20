@@ -282,13 +282,14 @@ class VidroVivo(
         c.drawPath(forma, tintaFundo)
         c.drawPath(forma, tintaReflexo)
         if (!pilula.isEmpty) {
-            // cantos bem arredondados, mas sem virar círculo (o nome da aba fica dentro)
-            val rp = minOf(pilula.height() / 2f, pilula.width() * 0.2f)
+            // cápsula atrás do ícone da aba aberta: grafite quase sólido (destaca do vidro da barra
+            // e do que passa por trás), um pouco mais claro no alto, com a borda fina de vidro
+            val rp = pilula.height() / 2f
             tintaPilula.shader = LinearGradient(0f, pilula.top, 0f, pilula.bottom,
-                intArrayOf(0x33FFFFFF, 0x1FFFFFFF, 0x26FFFFFF), null, Shader.TileMode.CLAMP)
+                intArrayOf(0xF0414147.toInt(), 0xF0333338.toInt(), 0xF02B2B30.toInt()), null, Shader.TileMode.CLAMP)
             c.drawRoundRect(pilula, rp, rp, tintaPilula)
             tintaPilulaBorda.shader = LinearGradient(0f, pilula.top, 0f, pilula.bottom,
-                intArrayOf(0x5CFFFFFF, 0x1AFFFFFF, 0x33FFFFFF), null, Shader.TileMode.CLAMP)
+                intArrayOf(0x66FFFFFF, 0x1FFFFFFF, 0x14FFFFFF), null, Shader.TileMode.CLAMP)
             val m = tintaPilulaBorda.strokeWidth / 2f
             c.drawRoundRect(pilula.left + m, pilula.top + m, pilula.right - m, pilula.bottom - m, rp - m, rp - m, tintaPilulaBorda)
         }

@@ -111,30 +111,137 @@ class DownloadsActivity : AppCompatActivity() {
             }
             if (!vkOk) append("\n\nO VK não está conectado: conecte para enviar.")
         }
+        val prefs = getSharedPreferences("arquivos", MODE_PRIVATE)
         // vários vídeos: ordem pelo nome (Aula 01, Aula 02… — números pelo valor: 2 antes de 10)
         val emOrdem = com.google.android.material.checkbox.MaterialCheckBox(this).apply {
             text = "Enviar em ordem pelo nome (Aula 01, Aula 02…)"
-            isChecked = getSharedPreferences("arquivos", MODE_PRIVATE).getBoolean("ordem_nome", true)
+            isChecked = prefs.getBoolean("ordem_nome", true)
         }
-        fun ordenados(): List<Arquivo> {
-            getSharedPreferences("arquivos", MODE_PRIVATE).edit().putBoolean("ordem_nome", emOrdem.isChecked).apply()
-            return if (n > 1 && emOrdem.isChecked) arqs.sortedWith(compareBy(PcloudCurso.ordemNatural) { it.nome }) else arqs
+        fun ordenados(): List<Arquivo> =
+            if (n > 1 && emOrdem.isChecked) arqs.sortedWith(compareBy(PcloudCurso.ordemNatural) { it.nome }) else arqs
+
+        // ---- renomear (em sequência, com vários): escreve o primeiro nome, o app completa o resto
+        val renomear = com.google.android.material.checkbox.MaterialCheckBox(this).apply {
+            text = if (n == 1) "Renomear o vídeo" else "Renomear em sequência"
+            isChecked = prefs.getBoolean("renomear", false)
+        }
+        val numerarFim = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+            text = "Numerar também a Parte (o número do fim)"
+            isChecked = prefs.getBoolean("numerar_fim", true)
+            setTextColor(cor(R.color.mp_texto2)); textSize = 13.5f
+        }
+        // sugestão: o nome seguinte ao último lote (ex.: depois de "008 - … - Parte 04" vem "009 - … - Parte 05")
+        val sugestao = prefs.getString("ultimo_nome", null)?.let { SequenciaNomes.seguinte(it, prefs.getBoolean("numerar_fim", true)) }.orEmpty()
+        val campo = com.google.android.material.textfield.TextInputEditText(this).apply {
+            setText(sugestao)
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        }
+        val moldura = com.google.android.material.textfield.TextInputLayout(this).apply {
+            hint = if (n == 1) "Novo nome" else "Nome do 1º vídeo"
+            helperText = if (n == 1) null else "Ex.: 005 - Organização Administrativa - Parte 01"
+            endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_CLEAR_TEXT
+            addView(campo)
+        }
+        /** Nomes trocados à mão na prévia (posição → nome). */
+        val trocados = HashMap<Int, String>()
+        val previa = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, 0) }
+        val areaNome = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, 0) }
+        areaNome.addView(moldura)
+        if (n > 1) areaNome.addView(numerarFim, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        areaNome.addView(previa)
+
+        fun nomesFinais(): List<String>? {
+            val primeiro = campo.text?.toString()?.trim().orEmpty()
+            if (!renomear.isChecked || primeiro.isEmpty()) return null
+            if (n == 1) return listOf(trocados[0] ?: primeiro)
+            return ordenados().indices.map { i -> trocados[i] ?: SequenciaNomes.nome(primeiro, i, numerarFim.isChecked) }
+        }
+        lateinit var montarPrevia: () -> Unit
+        montarPrevia = {
+            previa.removeAllViews()
+            areaNome.visibility = if (renomear.isChecked) View.VISIBLE else View.GONE
+            val nomes = nomesFinais()
+            if (nomes != null) {
+                previa.addView(Ui.texto(this, if (n == 1) "Vai ficar:" else "Como vai ficar (toque num nome para mudar só ele):", 12.5f, R.color.mp_texto2).apply {
+                    setPadding(0, dp(6), 0, dp(4))
+                })
+                ordenados().forEachIndexed { i, a ->
+                    val linha = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(10), dp(7), dp(10), dp(7))
+                        background = Ui.fundo(cor(R.color.mp_superficie2), dp(10).toFloat())
+                        isClickable = true
+                        foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+                        setOnClickListener {
+                            val ed = com.google.android.material.textfield.TextInputEditText(this@DownloadsActivity).apply { setText(nomes[i]); isSingleLine = true; setSelection(text?.length ?: 0) }
+                            val m = com.google.android.material.textfield.TextInputLayout(this@DownloadsActivity).apply {
+                                hint = "Nome deste vídeo"; setPadding(dp(20), dp(8), dp(20), 0); addView(ed)
+                            }
+                            com.google.android.material.dialog.MaterialAlertDialogBuilder(this@DownloadsActivity)
+                                .setTitle(PcloudCurso.limpar(a.nome)).setView(m)
+                                .setPositiveButton("OK") { _, _ ->
+                                    val t = ed.text?.toString()?.trim().orEmpty()
+                                    if (t.isEmpty()) trocados.remove(i) else trocados[i] = t
+                                    montarPrevia()
+                                }
+                                .apply { if (trocados.containsKey(i)) setNeutralButton("Voltar ao automático") { _, _ -> trocados.remove(i); montarPrevia() } }
+                                .setNegativeButton("Cancelar", null).show()
+                        }
+                    }
+                    linha.addView(Ui.texto(this, PcloudCurso.limpar(a.nome), 11.5f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.MIDDLE })
+                    linha.addView(Ui.texto(this, "→ " + nomes[i] + if (trocados.containsKey(i)) "  ✎" else "", 13.5f, R.color.mp_texto, true))
+                    previa.addView(linha, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                }
+                // nomes repetidos (ex.: sem número para aumentar): avisa
+                if (nomes.toSet().size < nomes.size)
+                    previa.addView(Ui.texto(this, "Há nomes repetidos: confira os números.", 12.5f, R.color.mp_alerta, true).apply { setPadding(0, dp(6), 0, 0) })
+            }
+        }
+        campo.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) { montarPrevia() }
+        })
+        renomear.setOnCheckedChangeListener { _, ligado ->
+            montarPrevia()
+            if (ligado) campo.post { campo.requestFocus(); campo.setSelection(campo.text?.length ?: 0)
+                (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(campo, 0) }
+        }
+        numerarFim.setOnCheckedChangeListener { _, _ -> montarPrevia() }
+        emOrdem.setOnCheckedChangeListener { _, _ -> trocados.clear(); montarPrevia() }
+        montarPrevia()
+
+        val corpo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), 0) }
+        if (n > 1) corpo.addView(emOrdem)
+        corpo.addView(renomear)
+        corpo.addView(areaNome)
+        val rolagem = android.widget.ScrollView(this).apply { addView(corpo) }
+
+        fun confirmar(enviarVk: Boolean) {
+            val lista = ordenados()
+            val nomes = nomesFinais()
+            prefs.edit().putBoolean("ordem_nome", emOrdem.isChecked).putBoolean("renomear", renomear.isChecked)
+                .putBoolean("numerar_fim", numerarFim.isChecked)
+                .apply { nomes?.lastOrNull()?.let { putString("ultimo_nome", it) } }.apply()
+            adicionarArquivos(lista, doDrive, enviarVk, nomes)
         }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle(if (n == 1) "Adicionar vídeo" else "Adicionar $n vídeos")
             .setMessage(msg)
-            .apply { if (n > 1) setView(FrameLayout(this@DownloadsActivity).apply { setPadding(dp(18), dp(4), dp(18), 0); addView(emOrdem) }) }
+            .setView(rolagem)
             .setPositiveButton(if (vkOk) "Copiar e enviar ao VK" else "Conectar o VK") { _, _ ->
-                if (vkOk) adicionarArquivos(ordenados(), doDrive, enviarVk = true)
+                if (vkOk) confirmar(enviarVk = true)
                 else PainelNuvem.vk(this) { if (VkEnvio.conectado(this)) perguntarEnvio(arqs) }
             }
-            .setNeutralButton("Só copiar") { _, _ -> adicionarArquivos(ordenados(), doDrive, enviarVk = false) }
+            .setNeutralButton("Só copiar") { _, _ -> confirmar(enviarVk = false) }
             .setNegativeButton("Cancelar", null)
             .show()
     }
 
     /** Põe os vídeos na fila (na ordem em que foram escolhidos), num grupo "Google Drive"/"Do celular". */
-    private fun adicionarArquivos(arqs: List<Arquivo>, doDrive: Boolean, enviarVk: Boolean) {
+    private fun adicionarArquivos(arqs: List<Arquivo>, doDrive: Boolean, enviarVk: Boolean, nomes: List<String>? = null) {
         val origem = if (doDrive) "Google Drive" else "Do celular"
         val slug = if (doDrive) "arquivo-drive" else "arquivo-celular"
         val base = System.currentTimeMillis()
@@ -144,10 +251,14 @@ class DownloadsActivity : AppCompatActivity() {
         arqs.forEachIndexed { i, a ->
             val ja = existentes[a.uri.toString()]
             if (ja != null && ja.status != Downloads.FALHOU && !ja.interrompido()) { repetidos++; return@forEachIndexed }
+            // renomeado: o novo nome vale para o título (VK, lista) e para o arquivo (mantém a extensão)
+            val novo = nomes?.getOrNull(i)?.takeIf { it.isNotBlank() }
+            val ext = a.nome.substringAfterLast('.', "").takeIf { it.isNotEmpty() && it.length <= 5 && novo != null && !novo.endsWith(".$it", true) }
+            val nomeArq = (if (novo != null) novo + (ext?.let { ".$it" } ?: "") else a.nome).replace(Regex("[\\\\/:*?\"<>|]"), "_")
             val pedido = JSONObject()
-                .put("titulo", PcloudCurso.limpar(a.nome))
+                .put("titulo", novo ?: PcloudCurso.limpar(a.nome))
                 .put("src", a.uri.toString())
-                .put("nome_arquivo", a.nome.replace(Regex("[\\\\/:*?\"<>|]"), "_"))
+                .put("nome_arquivo", nomeArq)
                 .put("tamanho", a.bytes)
                 .put("video_id", "arq-" + Integer.toHexString(a.uri.toString().hashCode()))
                 .put("playlist_slug", slug)

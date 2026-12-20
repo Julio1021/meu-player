@@ -626,7 +626,7 @@ object TemasVidro {
         fosco = TemaVidro.Fosco(
             // borda lapidada: fio de luz no alto que some embaixo; reflexo quase imperceptível
             bordaAlto = 0x66FFFFFF, bordaBaixo = 0x14FFFFFF, reflexo = 0x12FFFFFF,
-            bordaDestaqueAlto = 0x80FFFFFF, bordaDestaqueBaixo = 0x1FFFFFFF,
+            bordaDestaqueAlto = 0x80FFFFFF.toInt(), bordaDestaqueBaixo = 0x1FFFFFFF,
             luzesDestaque = listOf(
                 VidroFosco.Luz(0x59A6E68C, 1.02f, -0.06f, 0.90f),        // menta, canto de cima à direita
                 VidroFosco.Luz(0x403C8FD0, -0.05f, 1.08f, 0.65f)         // azul-celeste, embaixo à esquerda

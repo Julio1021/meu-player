@@ -161,7 +161,18 @@ object Direcao {
         for (t in tentativas) {
             val nome = t[0]!!
             val (code, texto) = try { pedir(ctx, t[1]!!, t[2]!!, t[3], t[4]) }
-                catch (e: IOException) { notas += "$nome: ${e.javaClass.simpleName}"; continue }
+                catch (e: IOException) {
+                    // o pedido que o site usa demorou demais: é lentidão do site/da internet, não formato
+                    // errado. Tenta de novo uma vez; os outros formatos (palpites) só dariam 400/404.
+                    if (nome == "site" && e is java.net.SocketTimeoutException) {
+                        Thread.sleep(1500)
+                        val r2 = runCatching { pedir(ctx, t[1]!!, t[2]!!, t[3], t[4]) }.getOrNull()
+                        val o2 = r2?.takeIf { it.first in 200..299 }?.let { runCatching { JSONObject(it.second) }.getOrNull() }
+                        if (o2 != null && (o2.has("contents") || o2.has("chapter"))) return o2
+                        if (r2 == null) throw IOException("O Direção Concursos demorou para responder (tempo esgotado). Toque em Atualizar para tentar de novo.")
+                    }
+                    notas += "$nome: ${e.javaClass.simpleName}"; continue
+                }
             if (code == 401 || code == 403) semLogin = true
             val o = if (code in 200..299) runCatching { JSONObject(texto) }.getOrNull() else null
             if (o != null && (o.has("contents") || o.has("chapter"))) {

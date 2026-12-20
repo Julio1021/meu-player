@@ -283,7 +283,9 @@ HTMLMediaElement.prototype.pause=function(){
                     val falha = android.os.Build.VERSION.SDK_INT >= 26 && d?.didCrash() == true
                     app?.let { Registro.erro(it, "YouTube", "O Android encerrou o motor da página (" +
                         (if (falha) "falha interna" else "falta de memória") + "); recriando o player") }
-                    handler.post { renascer(v) }
+                    // o handler do próprio YtMotor: aqui dentro "handler" seria o da página (View.getHandler),
+                    // que já é nulo quando o motor morreu — era o que fechava o app
+                    this@YtMotor.handler.post { renascer(v) }
                     return true
                 }
 

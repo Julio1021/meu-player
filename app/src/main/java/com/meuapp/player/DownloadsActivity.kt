@@ -213,11 +213,34 @@ class DownloadsActivity : AppCompatActivity() {
         emOrdem.setOnCheckedChangeListener { _, _ -> trocados.clear(); montarPrevia() }
         montarPrevia()
 
-        val corpo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), 0) }
+        val corpo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(4), dp(24), dp(8)) }
+        // o texto explicativo vai dentro da mesma rolagem (antes era rolagem separada e,
+        // com a prévia grande, os botões de confirmar ficavam para fora da tela)
+        corpo.addView(Ui.texto(this, msg, 14.5f, R.color.mp_texto2).apply { setPadding(0, 0, 0, dp(10)); setLineSpacing(0f, 1.15f) })
         if (n > 1) corpo.addView(emOrdem)
         corpo.addView(renomear)
         corpo.addView(areaNome)
-        val rolagem = android.widget.ScrollView(this).apply { addView(corpo) }
+        // rolagem com altura máxima: os botões (Cancelar / Só copiar / Copiar e enviar) ficam
+        // sempre à vista, com qualquer quantidade de vídeos e com o teclado aberto
+        val rolagem = object : android.widget.ScrollView(this) {
+            override fun onMeasure(larg: Int, alt: Int) {
+                val tela = resources.displayMetrics.heightPixels
+                val visivel = android.graphics.Rect().also { rootView.getWindowVisibleDisplayFrame(it) }.height().takeIf { it > 0 } ?: tela
+                val teto = (visivel * 0.58f).toInt()
+                val limite = if (MeasureSpec.getMode(alt) == MeasureSpec.UNSPECIFIED) teto else minOf(teto, MeasureSpec.getSize(alt))
+                super.onMeasure(larg, MeasureSpec.makeMeasureSpec(limite, MeasureSpec.AT_MOST))
+            }
+        }.apply {
+            addView(corpo)
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            // ao abrir/fechar o teclado, recalcula a altura
+            var ultimaVisivel = 0
+            viewTreeObserver.addOnGlobalLayoutListener {
+                val v = android.graphics.Rect().also { r -> rootView.getWindowVisibleDisplayFrame(r) }.height()
+                if (v != ultimaVisivel) { ultimaVisivel = v; post { requestLayout() } }
+            }
+        }
 
         fun confirmar(enviarVk: Boolean) {
             val lista = ordenados()
@@ -227,9 +250,8 @@ class DownloadsActivity : AppCompatActivity() {
                 .apply { nomes?.lastOrNull()?.let { putString("ultimo_nome", it) } }.apply()
             adicionarArquivos(lista, doDrive, enviarVk, nomes)
         }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        val dialogo = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle(if (n == 1) "Adicionar vídeo" else "Adicionar $n vídeos")
-            .setMessage(msg)
             .setView(rolagem)
             .setPositiveButton(if (vkOk) "Copiar e enviar ao VK" else "Conectar o VK") { _, _ ->
                 if (vkOk) confirmar(enviarVk = true)
@@ -238,6 +260,8 @@ class DownloadsActivity : AppCompatActivity() {
             .setNeutralButton("Só copiar") { _, _ -> confirmar(enviarVk = false) }
             .setNegativeButton("Cancelar", null)
             .show()
+        // teclado aberto: a janela encolhe (e a rolagem junto) em vez de cobrir os botões
+        dialogo.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
 
     /** Põe os vídeos na fila (na ordem em que foram escolhidos), num grupo "Google Drive"/"Do celular". */

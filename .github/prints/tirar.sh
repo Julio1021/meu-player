@@ -14,6 +14,7 @@ adb shell settings put global animator_duration_scale 0
 
 foto() {  # foto NOME
   sleep "${ESPERA:-4}"
+  [ "$(type -t fechar_anr)" = function ] && fechar_anr && sleep 1
   adb exec-out screencap -p > "$OUT/$1.png"
 }
 
@@ -36,6 +37,9 @@ PY
   [ -n "$b" ] && adb shell input tap $b
 }
 
+sleep 25
+fechar_anr() { tocar_texto "Wait" >/dev/null 2>&1; tocar_texto "Close app" >/dev/null 2>&1; true; }
+fechar_anr
 for T in $TEMAS; do
   adb shell am force-stop $P
   adb shell "run-as $P sh -c 'mkdir -p files shared_prefs'"

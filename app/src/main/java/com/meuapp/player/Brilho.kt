@@ -44,4 +44,9 @@ interface Brilho {
      *  Constância, onde ligado é o limão forte com preto por cima. */
     val ativo: Int? get() = null
     val sobreAtivo: Int? get() = null
+
+    /** Vidro de verdade (desfoque do que está atrás) na barra de baixo e no menu lateral,
+     *  com a pílula de vidro na aba aberta. Só o Vidro Escuro usa; os outros temas
+     *  continuam com a barra de tinta lisa. */
+    val vidroVivo: Boolean get() = false
 }

@@ -350,17 +350,53 @@ class BarraNavegacao(
 
     private val reacender = Runnable { if (!aberto) traco.animate().alpha(1f).setDuration(260).start() }
 
+    /** Vidro Escuro: fundo de vidro de verdade da barra (null nos outros temas). O site
+     *  (página da web por trás) fica só com a tinta, sem desfoque. */
+    private val vidro: VidroVivo? = if (!App.brilho.vidroVivo) null else VidroVivo(
+        view, raiz, FloatArray(8) { Ui.dp(act, 28f).toFloat() },
+        tinta = intArrayOf(0x99242428.toInt(), 0x8C18181B.toInt(), 0x99121214.toInt()),
+        tintaSemDesfoque = intArrayOf(0xF0242428.toInt(), 0xEB18181B.toInt(), 0xF0141416.toInt()),
+        bordaAlto = 0x52FFFFFF, bordaBaixo = 0x1AFFFFFF, reflexo = 0x17FFFFFF,
+        raioDesfoque = Ui.dp(act, 22f).toFloat(),
+        permitirDesfoque = act !is MainActivity
+    )
+    private var pilulaPosta = false
+
+    /** Põe a pílula de vidro na aba [id] (a aberta, por padrão). */
+    private fun posicionarPilula(animar: Boolean, id: Int = view.selectedItemId) {
+        val v = vidro ?: return
+        val menu = view.getChildAt(0) as? ViewGroup ?: return
+        val item = menu.findViewById<View>(id) ?: return
+        if (item.width <= 0 || item.height <= 0) return
+        var x = item.left.toFloat(); var y = item.top.toFloat()
+        var p = item.parent as? View
+        while (p != null && p !== view) { x += p.left; y += p.top; p = p.parent as? View }
+        val mx = dp(4f); val my = dp(6f)
+        v.moverPilula(android.graphics.RectF(x + mx, y + my, x + item.width - mx, y + item.height - my), animar && pilulaPosta)
+        pilulaPosta = true
+    }
+
     init {
         view.inflateMenu(R.menu.navegacao)
         view.labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
-        // vidro: leve reflexo no alto e borda na cor do tema (visível nos claros)
-        view.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Ui.cor(act, R.color.mp_nav), Ui.cor(act, R.color.mp_nav))).apply {
-            cornerRadius = dp(28f).toFloat()
-            setStroke(dp(1f), borda())
+        if (vidro != null) {
+            // Vidro Escuro: vidro de verdade (o que está atrás aparece desfocado) e a aba aberta
+            // numa pílula de vidro mais clara, desenhada pelo próprio fundo
+            view.background = vidro
+            view.elevation = dp(6f).toFloat()
+            view.itemActiveIndicatorColor = android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+            view.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or2, ob -> if (r - l != or2 - ol || b - t != ob - ot) view.post { posicionarPilula(false) } }
+            raiz.viewTreeObserver.addOnGlobalLayoutListener { vidro.atualizar(); if (!pilulaPosta) posicionarPilula(false) }
+        } else {
+            // vidro: leve reflexo no alto e borda na cor do tema (visível nos claros)
+            view.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Ui.cor(act, R.color.mp_nav), Ui.cor(act, R.color.mp_nav))).apply {
+                cornerRadius = dp(28f).toFloat()
+                setStroke(dp(1f), borda())
+            }
+            view.elevation = dp(8f).toFloat()
+            view.itemActiveIndicatorColor = android.content.res.ColorStateList.valueOf(App.brilho.indicadorNav ?: Ui.cor(act, R.color.mp_destaque_suave))
         }
-        view.elevation = dp(8f).toFloat()
-        view.itemActiveIndicatorColor = android.content.res.ColorStateList.valueOf(App.brilho.indicadorNav ?: Ui.cor(act, R.color.mp_destaque_suave))
         // cores: ativo em destaque, inativos discretos
         val estados = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
         val cores = android.content.res.ColorStateList(estados, intArrayOf(Ui.cor(act, R.color.mp_destaque), Ui.cor(act, R.color.mp_texto2)))
@@ -389,6 +425,7 @@ class BarraNavegacao(
         view.setOnItemSelectedListener { item ->
             if (ignorar) return@setOnItemSelectedListener true
             mostrar()
+            posicionarPilula(true, item.itemId)
             if (item.itemId != atual) ir(act, item.itemId)
             true
         }
@@ -455,11 +492,14 @@ class BarraNavegacao(
         ignorar = true
         view.selectedItemId = id
         ignorar = false
+        posicionarPilula(false, id)
     }
 
     /** A tela rolou [dy] (positivo = para baixo). No menu lateral, a alça só fica mais discreta enquanto rola. */
     fun rolou(dy: Int) {
         if (dy != 0) esmaecerAlca()
+        // o vidro mostra o que passa por trás dele
+        if (dy != 0 && visivel) vidro?.atualizar()
         if (lateral) return
         if (dy < -6) mostrar() else if (dy > 12) ocultar()
     }
@@ -576,7 +616,14 @@ class BarraNavegacao(
         painel.orientation = android.widget.LinearLayout.VERTICAL
         painel.gravity = Gravity.CENTER_HORIZONTAL
         val r = dp(24f).toFloat()
-        painel.background = GradientDrawable().apply {
+        painel.background = if (App.brilho.vidroVivo) VidroVivo(
+            painel, raiz, floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f),
+            tinta = intArrayOf(0xB8242428.toInt(), 0xAD18181B.toInt(), 0xB8121214.toInt()),
+            tintaSemDesfoque = intArrayOf(0xF5242428.toInt(), 0xF218181B.toInt(), 0xF5141416.toInt()),
+            bordaAlto = 0x52FFFFFF, bordaBaixo = 0x1AFFFFFF, reflexo = 0x17FFFFFF,
+            raioDesfoque = dp(24f).toFloat(),
+            permitirDesfoque = act !is MainActivity
+        ) else GradientDrawable().apply {
             setColor(App.brilho.superficieSolida)
             cornerRadii = floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
             setStroke(dp(1f), borda())

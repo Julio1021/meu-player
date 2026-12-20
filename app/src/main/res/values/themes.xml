@@ -439,6 +439,57 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
     </style>
+    <!-- Vidro Escuro: vidro fosco sobre preto (das telas de referência). Botão principal
+         branco com texto preto; diálogos e folhas em vidro escuro translúcido (no Android 12+
+         o que está atrás fica desfocado); interruptor ligado em limão com bolinha preta -->
+    <style name="Theme.MeuPlayer.T.VidroEscuro" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#F4F4F6</item>
+        <item name="colorOnPrimary">#0C0C0E</item>
+        <item name="colorPrimaryContainer">#2E2E33</item>
+        <item name="colorOnPrimaryContainer">#F4F4F6</item>
+        <item name="colorSecondary">#BDF43B</item>
+        <item name="colorOnSecondary">#0C0C0E</item>
+        <item name="colorSecondaryContainer">#3DBDF43B</item>
+        <item name="colorOnSecondaryContainer">#E9FFC4</item>
+        <item name="colorTertiary">#BDF43B</item>
+        <item name="colorSurface">#1A1A1E</item>
+        <item name="colorOnSurface">#F5F5F7</item>
+        <item name="colorOnSurfaceVariant">#9C9CA4</item>
+        <item name="colorSurfaceContainer">#E61A1A1E</item>
+        <item name="colorSurfaceContainerLow">#EB161619</item>
+        <item name="colorSurfaceContainerLowest">#F0121214</item>
+        <item name="colorSurfaceContainerHigh">#E81C1C21</item>
+        <item name="colorSurfaceContainerHighest">#EB232328</item>
+        <item name="colorSurfaceVariant">#26262B</item>
+        <item name="colorOutline">#40FFFFFF</item>
+        <item name="colorOutlineVariant">#24FFFFFF</item>
+        <item name="colorError">#FF6F6F</item>
+        <item name="android:colorBackground">#0B0B0D</item>
+        <item name="android:windowBackground">#0B0B0D</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="materialAlertDialogTheme">@style/Sobreposicao.Dialogo</item>
+        <item name="bottomSheetDialogTheme">@style/Sobreposicao.Folha</item>
+        <item name="materialSwitchStyle">@style/VidroEscuro.Interruptor</item>
+    </style>
+
+    <style name="VidroEscuro.Interruptor" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="materialThemeOverlay">@style/VidroEscuro.Interruptor.Cores</item>
+    </style>
+    <style name="VidroEscuro.Interruptor.Cores" parent="">
+        <item name="colorPrimary">#BDF43B</item>
+        <item name="colorOnPrimary">#0C0C0E</item>
+        <item name="colorPrimaryContainer">#0C0C0E</item>
+        <item name="colorOnPrimaryContainer">#BDF43B</item>
+        <item name="colorSurfaceContainerHighest">#2E2E33</item>
+        <item name="colorOutline">#59FFFFFF</item>
+    </style>
+
+    <style name="Theme.MeuPlayer.T.VidroEscuro.Video" parent="Theme.MeuPlayer.T.VidroEscuro">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+    </style>
     <!-- ===== Os temas da coruja (das cores dos dois ícones do app) ===== -->
     <!-- Coruja Noite: azul-marinho e ouro, como o ícone azul -->
     <style name="Theme.MeuPlayer.T.Coruja" parent="Theme.MeuPlayer">

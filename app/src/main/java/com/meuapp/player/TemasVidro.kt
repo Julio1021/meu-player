@@ -52,8 +52,15 @@ class TemaVidro(
     override val contornoNav: Int? = null,
     override val indicadorNav: Int? = null,
     override val ativo: Int? = null,
-    override val sobreAtivo: Int? = null
+    override val sobreAtivo: Int? = null,
+    /** Vidro Escuro: cartões de vidro fosco (ver [VidroFosco]) e a barra de vidro de verdade. */
+    private val fosco: Fosco? = null,
+    override val vidroVivo: Boolean = false
 ) : Brilho {
+
+    /** Desenho do vidro fosco: borda (alto/baixo), reflexo e os brilhos do cartão principal. */
+    class Fosco(val bordaAlto: Int, val bordaBaixo: Int, val reflexo: Int,
+                val bordaDestaqueAlto: Int, val bordaDestaqueBaixo: Int, val luzesDestaque: List<VidroFosco.Luz>)
 
     companion object {
         /** Trama de losangos dentro do cartão de destaque (sempre clara sobre o azul-marinho). */
@@ -65,10 +72,19 @@ class TemaVidro(
 
     override fun cor(id: Int): Int? = cores[id]
 
-    override fun cartao(raio: Float, borda: Int) = GradientDrawable(direcaoVidro, vidro)
-        .apply { cornerRadius = raio; setStroke(borda, bordaVidro) }
+    override fun cartao(raio: Float, borda: Int): GradientDrawable {
+        fosco?.let { f ->
+            return VidroFosco(direcaoVidro, vidro, f.bordaAlto, f.bordaBaixo, f.reflexo)
+                .apply { cornerRadius = raio; bordaDoTema(borda) }
+        }
+        return GradientDrawable(direcaoVidro, vidro).apply { cornerRadius = raio; setStroke(borda, bordaVidro) }
+    }
 
     override fun cartaoDestaque(raio: Float, borda: Int): Drawable {
+        fosco?.let { f ->
+            return VidroFosco(GradientDrawable.Orientation.TL_BR, destaque, f.bordaDestaqueAlto, f.bordaDestaqueBaixo, f.reflexo, f.luzesDestaque)
+                .apply { cornerRadius = raio; bordaDoTema(borda) }
+        }
         limaDestaque?.let { l -> return CartaoLima(raio, borda.toFloat(), destaque, l[0], l[1], l[2], bordaDestaque) }
         val moldura = molduraOuro
             ?: return GradientDrawable(GradientDrawable.Orientation.TL_BR, destaque).apply { cornerRadius = raio; setStroke(borda, bordaDestaque) }
@@ -611,7 +627,61 @@ object TemasVidro {
         heroi = HEROI_CORUJA, molduraOuro = OURO, trama = 0x1A163A66
     )
 
+    /** Limão das telas de referência (o ícone com o ✓ e o cartão "Regras"). */
+    private val LIMAO = 0xFFBDF43B.toInt()
+
+    /** Vidro Escuro — das telas de referência (Minimal Planner): fundo quase preto com
+     *  manchas de cor macias e desfocadas nas bordas (oliva no alto à esquerda, roxo e azul
+     *  à direita, marrom-avermelhado embaixo à esquerda); cartões de vidro fosco com borda
+     *  fina clara em degradê e reflexo no alto ([VidroFosco]); barra de baixo de vidro de
+     *  verdade, flutuante, com a aba aberta numa pílula de vidro mais clara ([VidroVivo]);
+     *  botão principal branco com texto preto; texto branco forte e o secundário cinza;
+     *  o limão aparece no cartão principal, no que está ligado e nos interruptores. */
+    val VIDRO_FOSCO = TemaVidro(
+        escuro = true, estilo = R.style.Theme_MeuPlayer_T_VidroEscuro, estiloVideo = R.style.Theme_MeuPlayer_T_VidroEscuro_Video,
+        solido = c("0E0E10"), superficieSolida = c("1C1C20"),
+        cores = escuro(c("F4F4F6"), 0x1FFFFFFF, c("0C0C0E"), c("F5F5F7"), c("9C9CA4"),
+            0xD9141417.toInt(), c("1E1E22"), c("2A3317"), c("221C38"), c("7ED69A"), c("FF6F6F"), c("F5C451")) + mapOf(
+            R.color.mp_superficie to 0x1AFFFFFF,
+            R.color.mp_superficie2 to 0x24FFFFFF,
+            R.color.mp_linha to 0x1CFFFFFF,
+            // ícones brancos sobre o vidro redondo, como os botões do cabeçalho da referência
+            R.color.mp_icone to c("F4F4F6"), R.color.mp_icone_fundo to 0x1AFFFFFF
+        ),
+        base = intArrayOf(c("141416"), c("0C0C0E"), c("09090B")),
+        brilhos = listOf(
+            TemaVidro.Luz(0x995C7A22.toInt(), 0.0f, 0.06f, 0.48f),     // oliva, alto à esquerda
+            TemaVidro.Luz(0x8C5B43B8.toInt(), 1.0f, 0.20f, 0.46f),     // roxo, à direita
+            TemaVidro.Luz(0x66334FA0, 1.0f, 0.72f, 0.42f),             // azul, embaixo à direita
+            TemaVidro.Luz(0x8C6E3328.toInt(), 0.0f, 0.82f, 0.46f),     // marrom-avermelhado, embaixo à esquerda
+            TemaVidro.Luz(0x14FFFFFF, 0.5f, 0.0f, 0.30f)               // luz branca bem leve no alto
+        ),
+        // vidro fosco: um pouco mais claro no alto, mais transparente embaixo
+        vidro = intArrayOf(0x24FFFFFF, 0x17FFFFFF, 0x12FFFFFF), bordaVidro = 0x29FFFFFF,
+        // cartão principal: vidro um pouco mais claro, com o brilho limão no canto (como "Regras")
+        destaque = intArrayOf(0x2BFFFFFF, 0x1AFFFFFF, 0x12FFFFFF), bordaDestaque = 0x52FFFFFF,
+        heroi = Brilho.Heroi(
+            texto = 0xFFF6F6F7.toInt(), texto2 = 0xB8F6F6F7.toInt(), barra = LIMAO, trilho = 0x24FFFFFF,
+            quadro = 0x17FFFFFF, quadroBorda = 0x29FFFFFF,
+            icone = 0xFF0C0C0E.toInt(), iconeFundo1 = LIMAO, iconeFundo2 = 0xFFF4A9C0.toInt()
+        ),
+        contornoLista = 0x1FFFFFFF, contornoListaAtual = 0xD9BDF43B.toInt(),
+        indicadorNav = 0x29FFFFFF,
+        // ligado/selecionado: véu limão (o texto branco continua legível) e o limão cheio por cima
+        ativo = 0x3DBDF43B, sobreAtivo = LIMAO,
+        fosco = TemaVidro.Fosco(
+            bordaAlto = 0x4DFFFFFF, bordaBaixo = 0x1FFFFFFF, reflexo = 0x14FFFFFF,
+            bordaDestaqueAlto = 0x6BFFFFFF, bordaDestaqueBaixo = 0x24FFFFFF,
+            luzesDestaque = listOf(
+                VidroFosco.Luz(0x8C9BD62A.toInt(), 1.02f, -0.06f, 0.95f),
+                VidroFosco.Luz(0x2E735CD6, -0.05f, 1.08f, 0.60f)
+            )
+        ),
+        vidroVivo = true
+    )
+
     fun de(id: Int): TemaVidro = when (id) {
+        App.TEMA_VIDRO_ESCURO -> VIDRO_FOSCO
         App.TEMA_CORUJA -> CORUJA
         App.TEMA_CORUJA_PRATA -> CORUJA_PRATA
         App.TEMA_CORUJA_VERDE -> CORUJA_VERDE

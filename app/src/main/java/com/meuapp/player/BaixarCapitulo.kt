@@ -122,8 +122,18 @@ object BaixarCapitulo {
 
     private fun numero(s: String?): Int? = s?.takeIf { it.isNotBlank() }?.let { it.toIntOrNull() ?: romano(it) }
 
-    /** Vídeo sem nome próprio: o número da parte (se o nome diz) e a palavra que vai entre parênteses. */
-    class Generico(val parte: Int?, val rotulo: String?)
+    /**
+     * Vídeo sem nome próprio: o número da parte, a palavra do tipo que vai entre parênteses
+     * ("Questões") e, quando o texto antes da fração é um assunto de verdade ("Bens Públicos - 1/6"),
+     * esse assunto, que passa a ser o nome principal.
+     */
+    class Generico(val parte: Int?, val rotulo: String?, val assunto: String? = null)
+
+    /** Palavras que dizem o tipo da aula, não o assunto: ficam entre parênteses. */
+    private val TIPO = Regex(
+        "^(?:(?:quest(?:ão|ões|ao|oes)|exerc[ií]cios?|resolu[cç](?:ão|ões|ao|oes)|revis(?:ão|ões|ao|oes)|simulados?|" +
+            "continua[cç][aã]o|aula ao vivo)(?![\\p{L}\\d]).*|teoria|pr[aá]tica|aprofundamento|intensivo|reta final|live)$",
+        RegexOption.IGNORE_CASE)
 
     /** O nome do vídeo é genérico ("1/5", "Questões 5/5", "Parte II", "3")? */
     fun generico(nome: String): Generico? {
@@ -135,7 +145,11 @@ object BaixarCapitulo {
             val a = num.toIntOrNull() ?: return null; val b = den.toIntOrNull() ?: return null
             if (a < 1 || b < 2 || a > b) return null   // "112/90" (lei) não é parte
             val p = palavra?.trim()?.trim('-', '–', ':', ',', '(', ')', '.')?.trim()
-            return Generico(a, p?.takeIf { it.isNotEmpty() && !ROTULO_VAZIO.matches(it) && it.any(Char::isLetter) }?.let { cortar(it, 30) })
+            val txt = p?.takeIf { it.isNotEmpty() && !ROTULO_VAZIO.matches(it) && it.any(Char::isLetter) }
+                ?: return Generico(a, null)
+            // "Aula 2 - 1/3" ou "Questões 5/5": é rótulo; "Bens Públicos - 1/6": é o assunto do vídeo
+            val ehTipo = TIPO.matches(txt) || PARTE.matches(txt) || txt.split(' ').size > 12
+            return if (ehTipo) Generico(a, cortar(txt, 30)) else Generico(a, null, txt)
         }
         FRACAO.matchEntire(n)?.let { m -> return fracao(m.groupValues[1], m.groupValues[2], null) }
         FRACAO_INICIO.matchEntire(n)?.let { m -> fracao(m.groupValues[1], m.groupValues[2], m.groupValues[3])?.let { return it } }
@@ -191,6 +205,7 @@ object BaixarCapitulo {
             val eraOAssunto = semSecao == "Introdução" && !v.nome.contains("introdu", ignoreCase = true)
             val g = if (eraOAssunto) null else generico(semSecao) ?: generico(curto)
             when {
+                g?.assunto != null -> NomeVideo(g.assunto, parte(g.parte ?: (i + 1), null))
                 g != null -> NomeVideo(assunto, parte(g.parte ?: (i + 1), g.rotulo))
                 eraOAssunto -> NomeVideo(secao.titulo.trim().ifBlank { assunto }, null)
                 else -> NomeVideo(curto, null)

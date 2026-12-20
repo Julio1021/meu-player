@@ -354,7 +354,7 @@ class BarraNavegacao(
      *  (página da web por trás) fica só com a tinta, sem desfoque. */
     private val vidro: VidroVivo? = if (!App.brilho.vidroVivo) null else VidroVivo(
         view, raiz, FloatArray(8) { Ui.dp(act, 28f).toFloat() },
-        tinta = intArrayOf(0x99242428.toInt(), 0x8C18181B.toInt(), 0x99121214.toInt()),
+        tinta = intArrayOf(0xA6222226.toInt(), 0x99161619.toInt(), 0xA6111113.toInt()),
         tintaSemDesfoque = intArrayOf(0xF0242428.toInt(), 0xEB18181B.toInt(), 0xF0141416.toInt()),
         bordaAlto = 0x52FFFFFF, bordaBaixo = 0x1AFFFFFF, reflexo = 0x17FFFFFF,
         raioDesfoque = Ui.dp(act, 22f).toFloat(),
@@ -618,7 +618,7 @@ class BarraNavegacao(
         val r = dp(24f).toFloat()
         painel.background = if (App.brilho.vidroVivo) VidroVivo(
             painel, raiz, floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f),
-            tinta = intArrayOf(0xB8242428.toInt(), 0xAD18181B.toInt(), 0xB8121214.toInt()),
+            tinta = intArrayOf(0xB3222226.toInt(), 0xA6161619.toInt(), 0xB3111113.toInt()),
             tintaSemDesfoque = intArrayOf(0xF5242428.toInt(), 0xF218181B.toInt(), 0xF5141416.toInt()),
             bordaAlto = 0x52FFFFFF, bordaBaixo = 0x1AFFFFFF, reflexo = 0x17FFFFFF,
             raioDesfoque = dp(24f).toFloat(),

@@ -258,8 +258,14 @@ class VidroVivo(
             if (limite <= 0) return false
             val w = bounds.width(); val h = bounds.height()
             if (w <= 0 || h <= 0) return false
+            // o fundo da janela (as manchas de cor do tema) também vai para trás do vidro: sem ele,
+            // o desfoque sai transparente e o texto nítido de baixo aparece através
+            val decor = dono.rootView
+            val pr = IntArray(2); val pd = IntArray(2)
+            raiz.getLocationInWindow(pr); decor.getLocationInWindow(pd)
             val d = desfoque ?: Desfoque31(raioDesfoque).also { desfoque = it }
-            d.desenhar(c, forma, raiz, limite, ox, oy, w, h)
+            d.desenhar(c, forma, raiz, limite, ox, oy, w, h,
+                App.brilho.solido, decor.background, (pr[0] - pd[0]).toFloat(), (pr[1] - pd[1]).toFloat())
         } catch (t: Throwable) {
             falhou = true
             runCatching { Registro.erro(dono.context, "Vidro", "desfoque desligado", t) }
@@ -312,11 +318,21 @@ internal class Desfoque31(raio: Float) {
     }
 
     /** Grava os filhos de [raiz] antes de [limite] (a área ox,oy,w,h) e desenha desfocados dentro de [forma]. */
-    fun desenhar(c: Canvas, forma: Path, raiz: ViewGroup, limite: Int, ox: Float, oy: Float, w: Int, h: Int): Boolean {
+    fun desenhar(c: Canvas, forma: Path, raiz: ViewGroup, limite: Int, ox: Float, oy: Float, w: Int, h: Int,
+                 cor: Int, fundo: Drawable?, rx: Float, ry: Float): Boolean {
         no.setPosition(0, 0, w, h)
         val rc = no.beginRecording(w, h)
         try {
+            // base opaca: a cor do tema e o fundo da janela no lugar certo
+            rc.drawColor(cor or 0xFF000000.toInt())
             rc.translate(-ox, -oy)
+            if (fundo != null) {
+                val s0 = rc.save()
+                rc.translate(-rx, -ry)
+                fundo.draw(rc)
+                rc.restoreToCount(s0)
+            }
+            raiz.background?.draw(rc)
             for (i in 0 until limite) {
                 val f = raiz.getChildAt(i)
                 if (f.visibility != View.VISIBLE || f.alpha < 0.05f || f.width <= 0 || f.height <= 0) continue

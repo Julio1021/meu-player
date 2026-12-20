@@ -135,6 +135,73 @@ object BaixarCapitulo {
             "continua[cç][aã]o|aula ao vivo)(?![\\p{L}\\d]).*|teoria|pr[aá]tica|aprofundamento|intensivo|reta final|live)$",
         RegexOption.IGNORE_CASE)
 
+    /** Sigla curta toda em maiúsculas ("LGPD", "CF88", "LIA"). Sem IGNORE_CASE de propósito. */
+    private val SIGLA = Regex("^(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2,8}$")
+
+    /** "LGPD - Vídeo 4": a sigla na frente de um nome que é só um pedaço. */
+    private val SIGLA_NA_FRENTE = Regex("^((?=[A-Z0-9]*[A-Z])[A-Z0-9]{2,8})\\s*[-–:]\\s*(.+)$")
+
+    /**
+     * Nome que é só um pedaço com rótulo do site: "Capítulo I - parte 1", "Capítulo II", "Vídeo 4",
+     * "Módulo 2", "Bloco 3", "Aula 5 (parte 2)". "Parte 2" e número sozinho ficam com [PARTE].
+     */
+    private val FRAGMENTO = Regex(
+        "^(cap[ií]tulo|v[ií]deo|videoaula|aula|bloco|m[oó]dulo)\\s*[-–.:ºª°]?\\s*(?:n[ºo°.]?\\s*)?([0-9]{1,3}|[ivxlc]{1,6})" +
+            "(?:\\s*[-–:,]?\\s*\\(?\\s*(?:parte|pt\\.?)\\s*([0-9]{1,3}|[ivxlc]{1,6})\\s*\\)?)?\\.?$",
+        RegexOption.IGNORE_CASE)
+
+    private val PALAVRA_FRAGMENTO = mapOf(
+        "capitulo" to "Capítulo", "video" to "Vídeo", "videoaula" to "Videoaula",
+        "aula" to "Aula", "bloco" to "Bloco", "modulo" to "Módulo")
+
+    /** "capítulo i - parte 1" → "Capítulo I - Parte 1"; null se o nome não é só um pedaço. */
+    fun fragmento(nome: String): String? {
+        var n = nome.trim().replace(Regex("\\s+"), " ")
+        SIGLA_NA_FRENTE.matchEntire(n)?.let { n = it.groupValues[2].trim() }
+        val m = FRAGMENTO.matchEntire(n) ?: return null
+        val chave = m.groupValues[1].lowercase()
+            .replace('í', 'i').replace('ó', 'o')
+        val palavra = PALAVRA_FRAGMENTO[chave] ?: return null
+        fun num(x: String) = if (x.all(Char::isDigit)) x else x.uppercase()
+        val sub = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { " - Parte " + num(it) } ?: ""
+        return "$palavra ${num(m.groupValues[2])}$sub"
+    }
+
+    /** "LGPD - 1/4", "LGPD - Parte 2": tira a sigla para o resto ser lido como genérico. */
+    private fun semSigla(nome: String): String {
+        val n = nome.trim()
+        val m = SIGLA_NA_FRENTE.matchEntire(n) ?: return n
+        val resto = m.groupValues[2].trim()
+        return if (generico(resto) != null) resto else n
+    }
+
+    private val INDICE_INICIO = Regex("^(\\d{1,3})(?:\\.\\d{1,3})*\\.?\\s*[-–.)]?\\s+(?=\\p{L})")
+    private val LEI_NO_FIM = Regex("\\s*\\((?:lei|decreto|lc|ec|emenda|medida provis[oó]ria|mp)(?![\\p{L}])[^)]*\\)$", RegexOption.IGNORE_CASE)
+
+    /**
+     * Título da seção como assunto: sem o número do índice ("18 Lei Geral…" → "Lei Geral…"),
+     * sem os subtópicos que o Direção lista no título ("Bens públicos 15.1 Conceito 15.2…" →
+     * "Bens públicos") e sem "(Lei nº 13.709/2018)" no fim quando o título já é o nome da lei.
+     */
+    fun tituloLimpo(titulo: String): String {
+        val original = titulo.trim().replace(Regex("\\s+"), " ")
+        var t = original
+        INDICE_INICIO.find(t)?.let { m ->
+            val n = m.groupValues[1]
+            t = t.substring(m.range.last + 1)
+            // subtópicos do mesmo índice dentro do título: " 15.1 Conceito"
+            Regex("\\s" + Regex.escape(n) + "\\.\\d{1,3}(?:\\.\\d{1,3})*\\.?\\s+(?=\\p{L})").find(t)?.let { sub ->
+                if (sub.range.first >= 3) t = t.substring(0, sub.range.first)
+            }
+        }
+        LEI_NO_FIM.find(t)?.let { m ->
+            val antes = t.substring(0, m.range.first).trim()
+            if (antes.split(' ').size >= 3) t = antes
+        }
+        t = t.trim().trimEnd(' ', '-', '–', ',', ';', ':')
+        return t.ifBlank { original }
+    }
+
     /** O nome do vídeo é genérico ("1/5", "Questões 5/5", "Parte II", "3")? */
     fun generico(nome: String): Generico? {
         val n = nome.trim().replace(Regex("\\s+"), " ")
@@ -148,6 +215,7 @@ object BaixarCapitulo {
             val txt = p?.takeIf { it.isNotEmpty() && !ROTULO_VAZIO.matches(it) && it.any(Char::isLetter) }
                 ?: return Generico(a, null)
             // "Aula 2 - 1/3" ou "Questões 5/5": é rótulo; "Bens Públicos - 1/6": é o assunto do vídeo
+            if (SIGLA.matches(txt)) return Generico(a, null)   // "LGPD - 1/4": a sigla repete o assunto
             val ehTipo = TIPO.matches(txt) || PARTE.matches(txt) || txt.split(' ').size > 12
             return if (ehTipo) Generico(a, cortar(txt, 30)) else Generico(a, null, txt)
         }
@@ -168,11 +236,11 @@ object BaixarCapitulo {
     }
 
     /** Sem caracteres que o Android/Windows não aceitam em nome de arquivo, sem espaços repetidos. */
-    private fun limpo(s: String) = s.replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]"), " ").replace(Regex("\\s+"), " ").trim()
+    private fun limpo(s: String) = s.replace(Regex("(?<=\\d)\\s*/\\s*(?=\\d)"), "-").replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]"), " ").replace(Regex("\\s+"), " ").trim()
 
     /** Assunto de um vídeo genérico: o título da seção; se ele também for genérico ("Aula 2"), com o capítulo na frente. */
     fun assunto(capitulo: String, secao: String): String {
-        val s = secao.trim(); val c = capitulo.trim()
+        val s = tituloLimpo(secao); val c = capitulo.trim()
         return when {
             s.isBlank() -> c
             (PARTE.matches(s) || generico(s) != null) && c.isNotBlank() && !c.equals(s, true) -> "$c - $s"
@@ -199,15 +267,25 @@ object BaixarCapitulo {
         val base = secao.videos.mapIndexed { i, v ->
             // sem o título da seção na frente (para achar "1/5") e, com várias seções no nome curto,
             // o nome como vem (o tema da seção não se perde)
-            val semSecao = Nomes.curto(v.nome, secao.titulo)
+            val semSecao = Nomes.curto(v.nome, secao.titulo).let { c ->
+                // título com índice ("20 Lei 8.112/90"): o nome do vídeo pode repetir só o título limpo
+                // (e só quando vem separado: "Lei 8.112/90 - Art. 5", não "…propriedade privada")
+                val t = tituloLimpo(secao.titulo)
+                if (c == Nomes.curto(v.nome, "") && c.startsWith(t, true) &&
+                    Regex("^\\s*[-–:]").containsMatchIn(c.substring(t.length))) Nomes.curto(v.nome, t) else c
+            }
             val curto = if (manterTema) Nomes.curto(v.nome, "") else semSecao
             // o nome era o próprio título da seção ("Introdução" saiu de Nomes.partes)
             val eraOAssunto = semSecao == "Introdução" && !v.nome.contains("introdu", ignoreCase = true)
-            val g = if (eraOAssunto) null else generico(semSecao) ?: generico(curto)
+            // só um pedaço com rótulo do site ("Capítulo I - parte 1", "LGPD - Vídeo 4"): assunto + rótulo
+            val f = if (eraOAssunto) null else fragmento(semSecao) ?: fragmento(curto)
+            val g = if (eraOAssunto || f != null) null
+                else generico(semSigla(semSecao)) ?: generico(semSigla(curto))
             when {
+                f != null -> NomeVideo(assunto, f)
                 g?.assunto != null -> NomeVideo(g.assunto, parte(g.parte ?: (i + 1), null))
                 g != null -> NomeVideo(assunto, parte(g.parte ?: (i + 1), g.rotulo))
-                eraOAssunto -> NomeVideo(secao.titulo.trim().ifBlank { assunto }, null)
+                eraOAssunto -> NomeVideo(tituloLimpo(secao.titulo).ifBlank { assunto }, null)
                 else -> NomeVideo(curto, null)
             }
         }
@@ -244,9 +322,11 @@ object BaixarCapitulo {
                 if (curto) montar(num, nv.corpo, nv.parte)
                 else {
                     val cap = cortar(limpo(capitulo), 30)
-                    val secTxt = if (varias) " - " + cortar(limpo(sec.titulo), 30) else ""
+                    val secTxt = if (varias) " - " + cortar(limpo(tituloLimpo(sec.titulo)), 30) else ""
                     // com a seção no nome, o vídeo genérico fica só "Parte 01"
-                    if (varias && nv.parte != null && nv.corpo == assunto(capitulo, sec.titulo)) montar("$cap - $num$secTxt", nv.parte, null)
+                    val repeteSecao = nv.corpo.equals(assunto(capitulo, sec.titulo), true) ||
+                        nv.corpo.equals(tituloLimpo(sec.titulo), true)
+                    if (varias && nv.parte != null && repeteSecao) montar("$cap - $num$secTxt", nv.parte, null)
                     else montar("$cap - $num$secTxt", nv.corpo, nv.parte)
                 }
             }

@@ -23,6 +23,7 @@ object Temas {
             Tema(App.TEMA_PREMIUM, "Vidro Premium", "Vidro lapidado sobre azul-petróleo, gelo e menta", 0xFF0C2436.toInt(), 0xFFA6E68C.toInt(), fundo2 = 0xFF1F78B8.toInt(), claro = false),
             Tema(App.TEMA_VIDRO_ESCURO, "Vidro Escuro", "Vidro fosco sobre preto, branco e limão", 0xFF141416.toInt(), 0xFFBDF43B.toInt(), fundo2 = 0xFF3A2E66.toInt(), claro = false),
             Tema(App.TEMA_SAFIRA, "Safira", "Azul-noite e azul elétrico", 0xFF0B1124.toInt(), 0xFF5B9BFF.toInt(), fundo2 = 0xFF1E3F8F.toInt(), claro = false),
+            Tema(App.TEMA_ROYAL, "Vidro Royal", "Vidro branco cristalino e azul royal", 0xFFF5F8FD.toInt(), 0xFF4169E1.toInt(), fundo2 = 0xFFA9C8EF.toInt()),
             Tema(App.TEMA_ESMERALDA, "Esmeralda", "Vidro sobre verde forte", 0xFFF1FBF6.toInt(), 0xFF087A56.toInt(), fundo2 = 0xFF6FD3A8.toInt()),
             Tema(App.TEMA_LAVANDA, "Lavanda", "Índigo, lilás e azul-céu", 0xFFF5F3FF.toInt(), 0xFF5A48D8.toInt(), fundo2 = 0xFFB3AAF7.toInt()),
             Tema(App.TEMA_AZUL_CEU, "Azul Céu", "Azul vivo sobre céu claro", 0xFFF2F9FF.toInt(), 0xFF0060C2.toInt(), fundo2 = 0xFF7CC0FF.toInt()),

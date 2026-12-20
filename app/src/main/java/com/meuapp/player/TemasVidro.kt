@@ -645,7 +645,69 @@ object TemasVidro {
         )
     )
 
+    /**
+     * Vidro Royal — Premium Royal Blue Glass, claro: branco cristalino predominante e o azul
+     * royal como personalidade. Fundo branco-gelo com luz difusa e nuances azuladas quase
+     * imperceptíveis; cartões de vidro branco fosco com fio de luz branca no alto e borda
+     * azulada embaixo; o cartão principal é o único em azul royal (com brilho branco no
+     * canto e azul cristal embaixo), o resto é vidro; barra de baixo de vidro de verdade
+     * branco, com a aba aberta numa pílula azul-cristal e o ícone em azul royal.
+     * Textos em azul-marinho (contraste alto); o royal #4169E1 em textos/ícones (4,9:1 no branco).
+     */
+    val ROYAL = TemaVidro(
+        escuro = false, estilo = R.style.Theme_MeuPlayer_T_Royal, estiloVideo = R.style.Theme_MeuPlayer_T_Royal_Video,
+        solido = c("F5F8FD"), superficieSolida = Color.WHITE,
+        cores = claro(c("4169E1"), c("10244A"), c("566A88"), 0xCCE5EFFB.toInt(), 0x24183A78,
+            c("DCE9F9"), c("4169E1"), c("2854B8"), c("1D8752"), c("C73A2E"), c("A65F00")) + mapOf(
+            R.color.mp_superficie to 0xBFFFFFFF.toInt(),
+            R.color.mp_nav to 0xEBFFFFFF.toInt()
+        ),
+        // branco-gelo em cima, cinza-azulado e azul-névoa embaixo: quase imperceptível
+        base = intArrayOf(c("F7FAFE"), c("EDF2F8"), c("E5EFFB")),
+        brilhos = listOf(
+            TemaVidro.Luz(0xE6FFFFFF.toInt(), 0.22f, 0.0f, 0.45f),     // luz branca difusa, alto
+            TemaVidro.Luz(0x2E4169E1, 1.0f, 0.10f, 0.50f),             // royal bem leve, alto à direita
+            TemaVidro.Luz(0x59A9C8EF, 0.0f, 0.62f, 0.50f),             // azul suave, à esquerda
+            TemaVidro.Luz(0x40C9DDF7, 1.0f, 0.95f, 0.55f),             // azul translúcido, embaixo à direita
+            TemaVidro.Luz(0x99FFFFFF.toInt(), 0.75f, 0.55f, 0.30f)     // reflexo branco no meio
+        ),
+        // vidro branco fosco: quase opaco no alto (onde bate a luz), mais translúcido embaixo
+        vidro = intArrayOf(0xEBFFFFFF.toInt(), 0xCCFFFFFF.toInt(), 0xB8FFFFFF.toInt()), bordaVidro = 0xFFFFFFFF.toInt(),
+        // cartão principal em azul royal, com um degradê muito discreto
+        destaque = intArrayOf(c("4E76E8"), c("4169E1"), c("2E5AC6")), bordaDestaque = 0x66FFFFFF,
+        heroi = Brilho.Heroi(
+            texto = Color.WHITE, texto2 = 0xDBFFFFFF.toInt(),
+            barra = Color.WHITE, trilho = 0x40FFFFFF,
+            quadro = 0x24FFFFFF, quadroBorda = 0x40FFFFFF,
+            icone = c("2854B8"), iconeFundo1 = Color.WHITE, iconeFundo2 = c("DCE9F9")
+        ),
+        contornoLista = 0x29A9C8EF, contornoListaAtual = 0xCC4169E1.toInt(),
+        indicadorNav = c("DCE9F9"),
+        ativo = 0x244169E1, sobreAtivo = c("4169E1"),
+        fosco = TemaVidro.Fosco(
+            // fio de luz branca no alto; embaixo a borda fica azulada (vidro sobre azul-névoa)
+            bordaAlto = 0xFFFFFFFF.toInt(), bordaBaixo = 0x4DA9C8EF, reflexo = 0x59FFFFFF,
+            bordaDestaqueAlto = 0x99FFFFFF.toInt(), bordaDestaqueBaixo = 0x332854B8,
+            luzesDestaque = listOf(
+                VidroFosco.Luz(0x52FFFFFF, 1.02f, -0.08f, 0.85f),        // brilho branco, canto de cima à direita
+                VidroFosco.Luz(0x40A9C8EF, -0.05f, 1.08f, 0.70f)         // azul cristal, embaixo à esquerda
+            )
+        ),
+        vidroVivo = true,
+        coresVidroVivo = Brilho.CoresVidroVivo(
+            tinta = intArrayOf(0xC7FFFFFF.toInt(), 0xB8F5F8FD.toInt(), 0xC7EDF2F8.toInt()),
+            lisa = intArrayOf(0xF7FFFFFF.toInt(), 0xF5F8FBFE.toInt(), 0xF7F1F5FA.toInt()),
+            tintaPainel = intArrayOf(0xD9FFFFFF.toInt(), 0xCCF5F8FD.toInt(), 0xD9EDF2F8.toInt()),
+            lisaPainel = intArrayOf(0xFAFFFFFF.toInt(), 0xF7F8FBFE.toInt(), 0xFAF1F5FA.toInt()),
+            bordaAlto = 0xFFFFFFFF.toInt(), bordaBaixo = 0x4DA9C8EF, reflexo = 0x4DFFFFFF,
+            // pílula azul-cristal, quase sólida, com fio branco no alto
+            pilula = intArrayOf(0xFAE5EFFB.toInt(), 0xFADCE9F9.toInt(), 0xFAD0E2F8.toInt()),
+            pilulaBorda = intArrayOf(0xFFFFFFFF.toInt(), 0x4DA9C8EF, 0x66A9C8EF)
+        )
+    )
+
     fun de(id: Int): TemaVidro = when (id) {
+        App.TEMA_ROYAL -> ROYAL
         App.TEMA_PREMIUM -> PREMIUM
         App.TEMA_VIDRO_ESCURO -> VIDRO_FOSCO
         App.TEMA_CORUJA -> CORUJA

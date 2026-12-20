@@ -388,7 +388,12 @@ class BarraNavegacao(
         // a pílula ocupa a aba inteira (centrada nela, sem invadir as vizinhas); os cantos são
         // arredondados sem virar círculo, então o nome cabe dentro (ver VidroVivo)
         val mx = dp(1f).toFloat(); val my = dp(5f).toFloat()
-        v.moverPilula(android.graphics.RectF(x + mx, y + my, x + item.width - mx, y + item.height - my), animar && pilulaPosta)
+        // folga das bordas da barra: nas abas das pontas a pílula não encosta no contorno arredondado
+        val folga = dp(6f).toFloat()
+        val alvo = android.graphics.RectF(
+            maxOf(x + mx, folga), maxOf(y + my, folga),
+            minOf(x + item.width - mx, view.width - folga), minOf(y + item.height - my, view.height - folga))
+        v.moverPilula(alvo, animar && pilulaPosta)
         pilulaPosta = true
     }
 

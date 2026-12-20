@@ -42,6 +42,8 @@ class TemaVidro(
     private val molduraOuro: IntArray? = null,
     /** Temas da coruja: cor da trama de losangos (a textura do fundo do ícone). */
     private val trama: Int = 0,
+    /** Bolhas de vidro esmaecidas no fundo (ver [BolhasDeVidro]). */
+    private val bolhas: List<BolhasDeVidro.Bolha> = emptyList(),
     /** Direção do degradê do vidro dos cartões (o padrão é de cima para baixo). */
     private val direcaoVidro: GradientDrawable.Orientation = GradientDrawable.Orientation.TOP_BOTTOM,
     /** Constância: cartão de destaque branco com o brilho verde-lima no canto (ver [CartaoLima]);
@@ -115,8 +117,63 @@ class TemaVidro(
             }
         }
         if (trama != 0) camadas += Losangos(trama, passo = dm.density * 26f, traco = dm.density * 1f)
+        if (bolhas.isNotEmpty()) camadas += BolhasDeVidro(bolhas, dm.density)
         return LayerDrawable(camadas.toTypedArray())
     }
+}
+
+/**
+ * Bolhas de vidro esmaecidas atrás dos cartões: esferas grandes e translúcidas, de cor
+ * bem leve, como vidro soprado iluminado de cima à esquerda. Cada uma tem:
+ *  - corpo: mais denso na borda que no meio (o vidro é mais espesso visto de lado);
+ *  - reflexo: uma luz branca macia no quadrante de cima à esquerda;
+ *  - aro: fio de luz branca no alto à esquerda que some embaixo à direita;
+ *  - brilho de quina: um pontinho de luz bem pequeno, como numa esfera de verdade.
+ * É desenhado uma vez (fundo estático): não custa nada ao rolar.
+ */
+class BolhasDeVidro(private val bolhas: List<Bolha>, private val densidade: Float) : Drawable() {
+    /** [cor] com a opacidade da borda; [x], [y] em fração da tela; [raio] em fração do lado maior. */
+    class Bolha(val cor: Int, val x: Float, val y: Float, val raio: Float)
+
+    private val corpo = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val luz = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val aro = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val ponto = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun alfa(c: Int, f: Float) = (c and 0x00FFFFFF) or ((((c ushr 24) * f).toInt().coerceIn(0, 255)) shl 24)
+
+    override fun draw(c: Canvas) {
+        val b = bounds
+        if (b.isEmpty) return
+        val maior = maxOf(b.width(), b.height()).toFloat()
+        for (o in bolhas) {
+            val cx = b.left + o.x * b.width(); val cy = b.top + o.y * b.height(); val r = o.raio * maior
+            // corpo: quase transparente no meio, mais cheio perto da borda, e some no limite
+            corpo.shader = android.graphics.RadialGradient(cx, cy, r,
+                intArrayOf(alfa(o.cor, 0.35f), alfa(o.cor, 0.55f), alfa(o.cor, 1f), alfa(o.cor, 0.6f)),
+                floatArrayOf(0f, 0.6f, 0.93f, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, r, corpo)
+            // reflexo macio no alto à esquerda
+            val lx = cx - r * 0.38f; val ly = cy - r * 0.42f
+            luz.shader = android.graphics.RadialGradient(lx, ly, r * 0.62f,
+                intArrayOf(0x47FFFFFF, 0x14FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, r, luz)
+            // aro de luz: forte no alto à esquerda, some embaixo à direita
+            aro.strokeWidth = densidade * 1.3f
+            aro.shader = LinearGradient(cx - r * 0.7f, cy - r * 0.7f, cx + r * 0.7f, cy + r * 0.7f,
+                intArrayOf(0xB3FFFFFF.toInt(), 0x33FFFFFF, 0x00FFFFFF, 0x26FFFFFF), floatArrayOf(0f, 0.45f, 0.75f, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, r - aro.strokeWidth / 2f, aro)
+            // brilho de quina: pontinho de luz bem pequeno
+            ponto.shader = android.graphics.RadialGradient(cx - r * 0.5f, cy - r * 0.55f, r * 0.09f,
+                intArrayOf(0x8CFFFFFF.toInt(), 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+            c.drawCircle(cx - r * 0.5f, cy - r * 0.55f, r * 0.09f, ponto)
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(cf: ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
 /**
@@ -672,6 +729,15 @@ object TemasVidro {
             TemaVidro.Luz(0x99FFFFFF.toInt(), 0.75f, 0.55f, 0.30f)     // reflexo branco no meio
         ),
         // vidro branco fosco: quase opaco no alto (onde bate a luz), mais translúcido embaixo
+        // bolhas de vidro esmaecidas: royal grande saindo do alto à direita, verde-água à
+        // esquerda, pêssego embaixo à direita, lavanda e um royal pequeno de acompanhamento
+        bolhas = listOf(
+            BolhasDeVidro.Bolha(0x404169E1, 0.98f, 0.10f, 0.25f),
+            BolhasDeVidro.Bolha(0x3D5CC7B0, -0.02f, 0.52f, 0.23f),
+            BolhasDeVidro.Bolha(0x3DFFA98A, 1.0f, 0.90f, 0.20f),
+            BolhasDeVidro.Bolha(0x339C8CF0.toInt(), 0.80f, 0.44f, 0.075f),
+            BolhasDeVidro.Bolha(0x2E4169E1, 0.20f, 0.83f, 0.06f)
+        ),
         vidro = intArrayOf(0xEBFFFFFF.toInt(), 0xCCFFFFFF.toInt(), 0xB8FFFFFF.toInt()), bordaVidro = 0xFFFFFFFF.toInt(),
         // cartão principal em azul royal, com um degradê muito discreto
         destaque = intArrayOf(c("4E76E8"), c("4169E1"), c("2E5AC6")), bordaDestaque = 0x66FFFFFF,

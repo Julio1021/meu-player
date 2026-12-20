@@ -399,7 +399,7 @@ class BarraNavegacao(
             }
             paint.measureText(t.text?.toString().orEmpty())
         } ?: 0f
-        val largura = maxOf(larguraNome + dp(28f), item.height - 2 * my + dp(8f), item.width - dp(4f).toFloat())
+        val largura = maxOf(larguraNome + dp(20f), item.height - 2 * my + dp(8f), item.width - dp(4f).toFloat())
         val cx = x + item.width / 2f
         // não passa da borda da barra
         val minX = dp(6f).toFloat(); val maxX = view.width - dp(6f).toFloat()

@@ -455,11 +455,11 @@
         <item name="colorSurface">#1A1A1E</item>
         <item name="colorOnSurface">#F5F5F7</item>
         <item name="colorOnSurfaceVariant">#9C9CA4</item>
-        <item name="colorSurfaceContainer">#E61A1A1E</item>
-        <item name="colorSurfaceContainerLow">#EB161619</item>
-        <item name="colorSurfaceContainerLowest">#F0121214</item>
-        <item name="colorSurfaceContainerHigh">#E81C1C21</item>
-        <item name="colorSurfaceContainerHighest">#EB232328</item>
+        <item name="colorSurfaceContainer">#1A1A1E</item>
+        <item name="colorSurfaceContainerLow">#161619</item>
+        <item name="colorSurfaceContainerLowest">#121214</item>
+        <item name="colorSurfaceContainerHigh">#1C1C21</item>
+        <item name="colorSurfaceContainerHighest">#232328</item>
         <item name="colorSurfaceVariant">#26262B</item>
         <item name="colorOutline">#40FFFFFF</item>
         <item name="colorOutlineVariant">#24FFFFFF</item>
@@ -471,6 +471,31 @@
         <item name="materialAlertDialogTheme">@style/Sobreposicao.Dialogo</item>
         <item name="bottomSheetDialogTheme">@style/Sobreposicao.Folha</item>
         <item name="materialSwitchStyle">@style/VidroEscuro.Interruptor</item>
+        <item name="sliderStyle">@style/VidroEscuro.Barra</item>
+    </style>
+
+    <!-- barras deslizantes (velocidade etc.): trilho e cursor em limão, trilho vazio em vidro -->
+    <style name="VidroEscuro.Barra" parent="Widget.Material3.Slider">
+        <item name="materialThemeOverlay">@style/VidroEscuro.Barra.Cores</item>
+    </style>
+    <style name="VidroEscuro.Barra.Cores" parent="">
+        <item name="colorPrimary">#BDF43B</item>
+        <item name="colorOnPrimary">#0C0C0E</item>
+        <item name="colorSecondaryContainer">#2EFFFFFF</item>
+        <item name="colorOnSecondaryContainer">#BDF43B</item>
+        <item name="colorSurfaceContainerHighest">#2EFFFFFF</item>
+        <item name="colorOnSurfaceVariant">#9C9CA4</item>
+        <item name="colorPrimaryContainer">#BDF43B</item>
+        <item name="colorOnPrimaryContainer">#0C0C0E</item>
+    </style>
+    <!-- nomes da barra de baixo: menores, para caberem na pílula de vidro da aba aberta -->
+    <style name="VidroEscuro.Nav.Rotulo" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textSize">11.5sp</item>
+        <item name="fontFamily">@font/corpo</item>
+        <item name="android:fontFamily">@font/corpo</item>
+    </style>
+    <style name="VidroEscuro.Nav.Rotulo.Ativo">
+        <item name="android:textStyle">bold</item>
     </style>
 
     <style name="VidroEscuro.Interruptor" parent="Widget.Material3.CompoundButton.MaterialSwitch">

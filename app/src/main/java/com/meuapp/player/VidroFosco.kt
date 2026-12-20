@@ -180,7 +180,9 @@ class VidroVivo(
         @Volatile private var falhou = false
     }
 
-    private val desfocar = permitirDesfoque && !falhou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    /** No emulador (placa de vídeo feita em software) o desfoque a cada quadro trava tudo: fica só a tinta. */
+    private val emulador = Build.HARDWARE == "ranchu" || Build.HARDWARE == "goldfish"
+    private val desfocar = permitirDesfoque && !falhou && !emulador && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     private var desfoque: Desfoque31? = null
 
     private val r = RectF()

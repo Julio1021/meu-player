@@ -371,7 +371,7 @@ class BarraNavegacao(
         var x = item.left.toFloat(); var y = item.top.toFloat()
         var p = item.parent as? View
         while (p != null && p !== view) { x += p.left; y += p.top; p = p.parent as? View }
-        val mx = dp(4f); val my = dp(6f)
+        val mx = dp(2f); val my = dp(5f)
         v.moverPilula(android.graphics.RectF(x + mx, y + my, x + item.width - mx, y + item.height - my), animar && pilulaPosta)
         pilulaPosta = true
     }
@@ -385,6 +385,9 @@ class BarraNavegacao(
             view.background = vidro
             view.elevation = dp(6f).toFloat()
             view.itemActiveIndicatorColor = android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
+            // nomes menores para caberem inteiros na pílula ("Downloads" ficava para fora)
+            view.itemTextAppearanceActive = R.style.VidroEscuro_Nav_Rotulo_Ativo
+            view.itemTextAppearanceInactive = R.style.VidroEscuro_Nav_Rotulo
             view.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or2, ob -> if (r - l != or2 - ol || b - t != ob - ot) view.post { posicionarPilula(false) } }
             raiz.viewTreeObserver.addOnGlobalLayoutListener { vidro.atualizar(); if (!pilulaPosta) posicionarPilula(false) }
         } else {

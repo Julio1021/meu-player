@@ -145,6 +145,27 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     private lateinit var pSub: TextView
     /** Botão da fileira de ações abaixo do vídeo: ícone + nome curto. */
     private class Acao(val caixa: LinearLayout, val icone: ImageView, val rotulo: TextView)
+
+    /** Nomes da fileira de ações (Concluir, 1x, Qualidade…), sempre no mesmo tamanho. */
+    private val rotulosAcoes = ArrayList<TextView>()
+
+    /** Põe todos os nomes das ações no mesmo tamanho: 12,5 sp, ou menos (até 9,5) se algum não couber. */
+    private fun igualarRotulos() {
+        val primeiro = rotulosAcoes.firstOrNull() ?: return
+        val w = primeiro.width - primeiro.paddingLeft - primeiro.paddingRight
+        if (w <= 0) return
+        val dm = resources.displayMetrics
+        val base = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f, dm)
+        val medir = android.graphics.Paint(primeiro.paint)
+        var fator = 1f
+        rotulosAcoes.forEach { t ->
+            medir.typeface = t.typeface; medir.textSize = base
+            val precisa = medir.measureText(t.text.toString())
+            if (precisa > w) fator = minOf(fator, w / precisa)
+        }
+        val sp = (12.5f * fator).coerceAtLeast(9.5f)
+        rotulosAcoes.forEach { t -> if (kotlin.math.abs(t.textSize - android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, sp, dm)) > 0.5f) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sp) }
+    }
     private lateinit var pFlutuar: Acao
 
     /** Ao sair do app: janela flutuante (true) ou só continuar tocando em segundo plano (false). */
@@ -414,11 +435,12 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         fun acao(icone: Int, nome: String, f: () -> Unit): Acao {
             val i = ImageView(this).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) }
             val r = TextView(this).apply {
-                text = nome; textSize = 13f; gravity = Gravity.CENTER
+                text = nome; textSize = 12.5f; gravity = Gravity.CENTER
                 setTextColor(cor(R.color.mp_texto2)); maxLines = 1
-                // nomes maiores ("Auto 720p", "No Wi-Fi") encolhem um pouco em vez de serem cortados
-                androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 9, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                // todos os nomes no mesmo tamanho; se um maior ("Auto 1080p") não couber, todos encolhem juntos
+                addOnLayoutChangeListener { _, l, _, r2, _, ol, _, or2, _ -> if (r2 - l != or2 - ol) post { igualarRotulos() } }
             }
+            rotulosAcoes += r
             val cx = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -1022,6 +1044,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     /** Pinta uma ação: ativa fica na cor de destaque (ou na [corAtiva]). */
     private fun pinte(a: Acao, texto: String, icone: Int, ativa: Boolean, corAtiva: Int = R.color.mp_destaque) {
         a.rotulo.text = texto
+        a.rotulo.post { igualarRotulos() }
         a.icone.setImageResource(icone)
         // tema com cor própria para "ligado" (Constância): círculo no limão forte, ícone preto
         val forte = App.brilho.ativo
@@ -1122,7 +1145,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         }
         val colBarra = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         colBarra.addView(barra, LinearLayout.LayoutParams(-1, -2))
-        colBarra.addView(marcas, LinearLayout.LayoutParams(-1, -2).apply { topMargin = -dp(10) })
+        colBarra.addView(marcas, LinearLayout.LayoutParams(-1, -2).apply { topMargin = -dp(2) })
         barra.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> marcas.post { posicionarMarcas() } }
 
         val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -1186,7 +1209,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             if (barra.value.toInt() != passo) barra.value = passo.toFloat()
             atalhos.forEach { t ->
                 val sel = passos(t.tag as Float) == passo
-                t.setTextColor(if (sel) Color.WHITE else cor(R.color.mp_texto))
+                t.setTextColor(if (sel) cor(R.color.mp_sobre_destaque) else cor(R.color.mp_texto))
                 t.background = Ui.fundo(if (sel) cor(R.color.mp_destaque) else cor(R.color.mp_superficie2), dp(16).toFloat())
             }
             // quando termina a aula nesta velocidade (e quanto ganha/perde em relação a 1x)

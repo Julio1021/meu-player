@@ -350,7 +350,7 @@ class CapituloActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = Ui.fundo(cor(R.color.mp_destaque), dp(26).toFloat())
-            foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+            foreground = Ui.toqueSobre(cor(R.color.mp_destaque), dp(26).toFloat())
             setPadding(dp(18), dp(10), dp(18), dp(10))
             minimumHeight = dp(58)
             isClickable = true

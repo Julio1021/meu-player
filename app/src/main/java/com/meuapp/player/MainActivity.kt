@@ -1525,7 +1525,10 @@ class MainActivity : AppCompatActivity() {
         val corTopo = Ui.cor(this, R.color.mp_superficie)
         findViewById<FrameLayout>(R.id.root).setBackgroundColor(corTopo)
         // ícones da barra de status legíveis no tema claro e no escuro
-        val claro = androidx.core.graphics.ColorUtils.calculateLuminance(corTopo) > 0.5
+        // nos temas de vidro a cor do topo é um véu translúcido (branco a 10%): conta a cor que
+        // aparece de fato, sobre o fundo do tema — antes dava "claro" e os ícones ficavam escuros sobre escuro
+        val corVista = androidx.core.graphics.ColorUtils.compositeColors(corTopo, App.brilho.solido or 0xFF000000.toInt())
+        val claro = androidx.core.graphics.ColorUtils.calculateLuminance(corVista) > 0.5
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = claro; isAppearanceLightNavigationBars = claro
         }
@@ -2075,7 +2078,7 @@ class MainActivity : AppCompatActivity() {
             .apply {
                 setBackgroundTint(App.brilho.superficieSolida)
                 setTextColor(Ui.cor(this@MainActivity, R.color.mp_texto))
-                setActionTextColor(Ui.cor(this@MainActivity, R.color.mp_destaque))
+                setActionTextColor(Ui.corAcaoAviso(this@MainActivity))
                 show()
             }
     }

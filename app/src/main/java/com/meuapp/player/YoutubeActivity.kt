@@ -166,7 +166,7 @@ class YoutubeActivity : AppCompatActivity() {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(12), dp(9), dp(16), dp(9))
         background = Ui.fundo(cor(R.color.mp_destaque), dp(22).toFloat())
-        foreground = toque()
+        foreground = Ui.toqueSobre(cor(R.color.mp_destaque), dp(22).toFloat())
         isClickable = true
         contentDescription = "Adicionar playlist"
         addView(ImageView(this@YoutubeActivity).apply {

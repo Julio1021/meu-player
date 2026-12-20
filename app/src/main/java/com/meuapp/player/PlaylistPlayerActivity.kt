@@ -429,7 +429,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(6), dp(14), dp(6), dp(12))
             background = Ui.cartao(this@PlaylistPlayerActivity, 26f)
-            elevation = dp(2).toFloat()
+            // sombra só nos temas de cartão sólido: no vidro ela aparece através do cartão como mancha
+            elevation = if (App.brilho is TemaVidro) 0f else dp(2).toFloat()
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         }
         fun acao(icone: Int, nome: String, f: () -> Unit): Acao {
@@ -2010,8 +2011,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             setPadding(dp(14), 0, dp(16), 0)
             // cor sólida do tema (igual ao botão de topo): nada da lista aparece por trás
             background = Ui.fundo(destaque or 0xFF000000.toInt(), dp(22).toFloat())
-            foreground = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), null,
-                Ui.fundo(Color.WHITE, dp(22).toFloat()))
+            foreground = Ui.toqueSobre(destaque, dp(22).toFloat())
             elevation = dp(6).toFloat()
             contentDescription = "Ir para a aula que está tocando"
             addView(ImageView(this@PlaylistPlayerActivity).apply {
@@ -2026,7 +2026,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         // voltar ao topo: tocar sobe a lista; segurar 1,8 s fecha um anel em volta e trava a tela
         atalhoTopo = BotaoSegurar(this, R.drawable.ms_topo, cor(R.color.mp_sobre_destaque)).apply {
             background = Ui.fundo(destaque or 0xFF000000.toInt(), dp(24).toFloat())
-            foreground = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), null, Ui.fundo(Color.WHITE, dp(24).toFloat()))
+            foreground = Ui.toqueSobre(destaque, dp(24).toFloat())
             elevation = dp(6).toFloat()
             contentDescription = "Voltar ao topo. Segure para travar a tela"
             duracaoMs = 1800L

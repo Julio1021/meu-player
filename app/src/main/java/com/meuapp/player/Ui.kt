@@ -247,6 +247,20 @@ object Ui {
         setPadding(dp(ctx, 8f), dp(ctx, 3f), dp(ctx, 8f), dp(ctx, 3f))
     }
 
+    /** Cor do botão de ação dos avisos: no Vidro Escuro o limão (branco sobre branco não se distinguia do texto). */
+    fun corAcaoAviso(ctx: Context): Int =
+        if (App.brilho === TemasVidro.VIDRO_FOSCO) 0xFFBDF43B.toInt() else cor(ctx, R.color.mp_destaque)
+
+    /**
+     * Onda de toque para um botão com fundo [fundo] e cantos [raio]: escura sobre fundo claro
+     * (o botão branco do Vidro Escuro não mostrava o toque) e clara sobre fundo escuro.
+     */
+    fun toqueSobre(fundo: Int, raio: Float): android.graphics.drawable.RippleDrawable {
+        val claro = androidx.core.graphics.ColorUtils.calculateLuminance(fundo or 0xFF000000.toInt()) > 0.5
+        return android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(if (claro) 0x24000000 else 0x40FFFFFF),
+            null, fundo(android.graphics.Color.WHITE, raio))
+    }
+
     /** Aviso de rodapé (com ação opcional), acima da barra de navegação. */
     fun aviso(act: Activity, msg: String, acao: String? = null, aoTocar: (() -> Unit)? = null) {
         val raiz = act.findViewById<View>(android.R.id.content) ?: return
@@ -254,7 +268,7 @@ object Ui {
         if (acao != null && aoTocar != null) s.setAction(acao) { aoTocar() }
         s.setBackgroundTint(App.brilho.superficieSolida)
         s.setTextColor(cor(act, R.color.mp_texto))
-        s.setActionTextColor(cor(act, R.color.mp_destaque))
+        s.setActionTextColor(corAcaoAviso(act))
         s.show()
     }
 

@@ -279,28 +279,6 @@ object TemasVidro {
         icone = Color.WHITE, iconeFundo1 = 0x38FFFFFF, iconeFundo2 = 0x38FFFFFF
     )
 
-    /** Vidro — grafite e laranja (escuro). */
-    val VIDRO = TemaVidro(
-        escuro = true, estilo = R.style.Theme_MeuPlayer_T_Vidro, estiloVideo = R.style.Theme_MeuPlayer_T_Vidro_Video,
-        solido = c("19191C"), superficieSolida = c("2C2C30"),
-        cores = escuro(c("FF9F0A"), 0x33FF9F0A, c("1C1206"), c("F5F5F7"), c("A3A3AB"),
-            0xD91E1E22.toInt(), c("2C2C2E"), c("FFB340"), c("FF6A00"), c("30D158"), c("FF453A"), c("FFD60A")),
-        base = intArrayOf(c("2A2A30"), c("1A1A1E"), c("111113")),
-        brilhos = listOf(
-            TemaVidro.Luz(0x8CFF9500.toInt(), 0.95f, 0.02f, 0.58f),
-            TemaVidro.Luz(0x66FF6A00, 0.0f, 0.82f, 0.50f),
-            TemaVidro.Luz(0x33FFC266, 0.55f, 0.45f, 0.32f),
-            TemaVidro.Luz(0x1AFFFFFF, 0.10f, 0.10f, 0.30f)
-        ),
-        vidro = VIDRO_ESCURO, bordaVidro = 0x3DFFFFFF,
-        destaque = intArrayOf(c("FFB340"), c("FF9500"), c("F26B00")), bordaDestaque = 0x52FFFFFF,
-        heroi = Brilho.Heroi(
-            texto = c("1C1206"), texto2 = 0xB81C1206.toInt(), barra = c("1C1206"), trilho = 0x2E000000,
-            quadro = 0x2EFFFFFF, quadroBorda = 0x47FFFFFF,
-            icone = c("FFB340"), iconeFundo1 = 0xF01C1206.toInt(), iconeFundo2 = 0xF01C1206.toInt()
-        )
-    )
-
     /** Safira — azul-noite e azul elétrico (escuro). */
     val SAFIRA = TemaVidro(
         escuro = true, estilo = R.style.Theme_MeuPlayer_T_Safira, estiloVideo = R.style.Theme_MeuPlayer_T_Safira_Video,
@@ -337,24 +315,6 @@ object TemasVidro {
         heroi = HEROI_BRANCO
     )
 
-    /** Rubi — vidro branco sobre coral e damasco, destaque vermelho-rubi (claro). */
-    val RUBI = TemaVidro(
-        escuro = false, estilo = R.style.Theme_MeuPlayer_T_Rubi, estiloVideo = R.style.Theme_MeuPlayer_T_Rubi_Video,
-        solido = c("FCEDE7"), superficieSolida = Color.WHITE,
-        cores = claro(c("C42638"), c("2A1512"), c("765550"), 0xCCFBEAE5.toInt(), 0x247A2A20,
-            c("F7E1DA"), c("F0543C"), c("C42638"), c("1D8752"), c("B91C1C"), c("A65F00")),
-        base = intArrayOf(c("FFF8F4"), c("FCE8E0"), c("F8D3C6")),
-        brilhos = listOf(
-            TemaVidro.Luz(0x99F0543C.toInt(), 1.0f, 0.0f, 0.58f),
-            TemaVidro.Luz(0x80F59E5B.toInt(), 0.0f, 0.95f, 0.55f),
-            TemaVidro.Luz(0x4DC42638, 0.0f, 0.18f, 0.36f),
-            TemaVidro.Luz(0x80FFFFFF.toInt(), 0.78f, 0.55f, 0.30f)
-        ),
-        vidro = VIDRO_CLARO, bordaVidro = 0xF2FFFFFF.toInt(),
-        destaque = intArrayOf(c("EE5A44"), c("D3303F"), c("A81E33")), bordaDestaque = 0x59FFFFFF,
-        heroi = HEROI_BRANCO
-    )
-
     /** Lavanda — vidro branco sobre lilás e azul-céu, destaque índigo (claro). */
     val LAVANDA = TemaVidro(
         escuro = false, estilo = R.style.Theme_MeuPlayer_T_Lavanda, estiloVideo = R.style.Theme_MeuPlayer_T_Lavanda_Video,
@@ -370,42 +330,6 @@ object TemasVidro {
         ),
         vidro = VIDRO_CLARO, bordaVidro = 0xF2FFFFFF.toInt(),
         destaque = intArrayOf(c("8577F5"), c("5A48D8"), c("4033B5")), bordaDestaque = 0x59FFFFFF,
-        heroi = HEROI_BRANCO
-    )
-
-    /** Qconcursos — vidro branco sobre laranja e pêssego, laranja do logotipo (claro). */
-    val QCONCURSOS = TemaVidro(
-        escuro = false, estilo = R.style.Theme_MeuPlayer_T_Qconcursos, estiloVideo = R.style.Theme_MeuPlayer_T_Qconcursos_Video,
-        solido = c("FFF1E8"), superficieSolida = Color.WHITE,
-        cores = claro(c("C4470A"), c("24160E"), c("7A5E4F"), 0xCCFFF0E6.toInt(), 0x24A84A12,
-            c("FFE6D6"), c("FF8A3D"), c("E04E00"), c("1D8752"), c("C42F2F"), c("9A6400")),
-        base = intArrayOf(c("FFFAF6"), c("FFF0E5"), c("FFDDC7")),
-        brilhos = listOf(
-            TemaVidro.Luz(0xA6FF6512.toInt(), 1.0f, 0.0f, 0.58f),
-            TemaVidro.Luz(0x73FFB27A, 0.0f, 0.95f, 0.55f),
-            TemaVidro.Luz(0x40FF8A3D, 0.0f, 0.18f, 0.34f),
-            TemaVidro.Luz(0x8CFFFFFF.toInt(), 0.78f, 0.58f, 0.30f)
-        ),
-        vidro = VIDRO_CLARO, bordaVidro = 0xF2FFFFFF.toInt(),
-        destaque = intArrayOf(c("FF7A2B"), c("EE5A0A"), c("C24000")), bordaDestaque = 0x59FFFFFF,
-        heroi = HEROI_BRANCO
-    )
-
-    /** Carreiras Jurídicas — vidro branco sobre mel e bronze, dourado do logotipo (claro). */
-    val CARREIRAS = TemaVidro(
-        escuro = false, estilo = R.style.Theme_MeuPlayer_T_Carreiras, estiloVideo = R.style.Theme_MeuPlayer_T_Carreiras_Video,
-        solido = c("FBF1E4"), superficieSolida = Color.WHITE,
-        cores = claro(c("8E5419"), c("261A0E"), c("6F5B45"), 0xCCFBF0E1.toInt(), 0x24734A1F,
-            c("F3E3CC"), c("E3A35A"), c("8A4F1C"), c("1D8752"), c("C2402F"), c("8E5419")),
-        base = intArrayOf(c("FFFCF7"), c("FBF1E3"), c("F1DCBE")),
-        brilhos = listOf(
-            TemaVidro.Luz(0xA6E0A257.toInt(), 1.0f, 0.0f, 0.58f),
-            TemaVidro.Luz(0x6BB7762F, 0.0f, 0.93f, 0.54f),
-            TemaVidro.Luz(0x40F3CB8A, 0.0f, 0.18f, 0.34f),
-            TemaVidro.Luz(0x8CFFFFFF.toInt(), 0.78f, 0.58f, 0.30f)
-        ),
-        vidro = VIDRO_CLARO, bordaVidro = 0xF2FFFFFF.toInt(),
-        destaque = intArrayOf(c("D39650"), c("AD6B2B"), c("7A4618")), bordaDestaque = 0x59FFFFFF,
         heroi = HEROI_BRANCO
     )
 
@@ -583,33 +507,6 @@ object TemasVidro {
         heroi = HEROI_FLORESTA, molduraOuro = OURO, trama = 0x1FB8E8CC
     )
 
-    /** Ouro um pouco mais claro, para aparecer bem sobre o verde vivo. */
-    private val OURO_VIVO = intArrayOf(c("FFE9A8"), c("F2C95A"), c("C9962E"), c("FBDD86"))
-    private val HEROI_PRADO = Brilho.Heroi(
-        texto = 0xFFFFFFFF.toInt(), texto2 = 0xD9FFFFFF.toInt(),
-        barra = 0xFFFFD86B.toInt(), trilho = 0x38FFFFFF,
-        quadro = 0x1AFFFFFF, quadroBorda = 0x59FFD86B,
-        icone = 0xFF1E7A37.toInt(), iconeFundo1 = 0xFFFFD86B.toInt(), iconeFundo2 = 0xFFF2C95A.toInt()
-    )
-
-    /** Coruja Prado — verde vivo e luminoso (como um vestido verde-folha) com ouro; nada escurecido.
-     *  O fundo é verde médio vivo; os cartões são vidro claro; o texto é branco. */
-    val CORUJA_PRADO = TemaVidro(
-        escuro = true, estilo = R.style.Theme_MeuPlayer_T_CorujaPrado, estiloVideo = R.style.Theme_MeuPlayer_T_CorujaPrado_Video,
-        solido = c("259445"), superficieSolida = c("2B9F4C"),
-        cores = escuro(c("FFD86B"), c("3FB060"), c("1B5E2E"), c("FFFFFF"), c("E3F6E8"),
-            0xF2228B40.toInt(), c("37A957"), c("3DB55E"), c("208C3E"), c("D6FFE2"), c("FFC2B8"), c("FFE38A")),
-        base = intArrayOf(c("3BB75C"), c("2A9E4A"), c("22893E")),
-        brilhos = listOf(
-            TemaVidro.Luz(0x52FFE08A, 1.0f, 0.0f, 0.55f),
-            TemaVidro.Luz(0x4D7CEB9A, 0.0f, 0.85f, 0.6f),
-            TemaVidro.Luz(0x26FFFFFF, 0.15f, 0.08f, 0.35f)
-        ),
-        vidro = intArrayOf(0x33FFFFFF, 0x29FFFFFF, 0x24FFFFFF), bordaVidro = 0x47FFFFFF,
-        destaque = intArrayOf(c("45BF66"), c("2FA34F"), c("238C41")), bordaDestaque = 0x66FFD86B,
-        heroi = HEROI_PRADO, molduraOuro = OURO_VIVO, trama = 0x24FFFFFF
-    )
-
     /** Coruja Prata — prata e azul-marinho, com ouro, das cores do ícone cinza (claro). */
     val CORUJA_PRATA = TemaVidro(
         escuro = false, estilo = R.style.Theme_MeuPlayer_T_CorujaPrata, estiloVideo = R.style.Theme_MeuPlayer_T_CorujaPrata_Video,
@@ -685,17 +582,12 @@ object TemasVidro {
         App.TEMA_CORUJA -> CORUJA
         App.TEMA_CORUJA_PRATA -> CORUJA_PRATA
         App.TEMA_CORUJA_VERDE -> CORUJA_VERDE
-        App.TEMA_CORUJA_PRADO -> CORUJA_PRADO
-        App.TEMA_QCONCURSOS -> QCONCURSOS
-        App.TEMA_CARREIRAS -> CARREIRAS
         App.TEMA_ESTRATEGIA -> ESTRATEGIA
         App.TEMA_AZUL_CEU -> AZUL_CEU
         App.TEMA_TURQUESA -> TURQUESA
         App.TEMA_CONSTANCIA -> CONSTANCIA
-        App.TEMA_VIDRO -> VIDRO
         App.TEMA_SAFIRA -> SAFIRA
         App.TEMA_ESMERALDA -> ESMERALDA
-        App.TEMA_RUBI -> RUBI
         else -> LAVANDA
     }
 }

@@ -125,13 +125,14 @@ class App : Application() {
 
         /** Converte os temas antigos (eram 15) para um dos atuais. */
         private fun normalizar(t: Int) = when (t) {
-            TEMA_LAVANDA, TEMA_SAFIRA, TEMA_VIDRO, TEMA_ESMERALDA, TEMA_RUBI,
-            TEMA_QCONCURSOS, TEMA_CARREIRAS, TEMA_ESTRATEGIA, TEMA_AZUL_CEU, TEMA_TURQUESA,
-            TEMA_CORUJA, TEMA_CORUJA_PRATA, TEMA_CORUJA_VERDE, TEMA_CORUJA_PRADO, TEMA_CONSTANCIA, TEMA_VIDRO_ESCURO -> t
+            TEMA_LAVANDA, TEMA_SAFIRA, TEMA_ESMERALDA, TEMA_ESTRATEGIA, TEMA_AZUL_CEU, TEMA_TURQUESA,
+            TEMA_CORUJA, TEMA_CORUJA_PRATA, TEMA_CORUJA_VERDE, TEMA_CONSTANCIA, TEMA_VIDRO_ESCURO -> t
+            // temas retirados: vão para o mais parecido
+            TEMA_CORUJA_PRADO -> TEMA_CORUJA_VERDE        // Coruja Prado → Coruja Floresta
+            TEMA_VIDRO, 10, 13 -> TEMA_VIDRO_ESCURO       // Vidro (grafite e laranja), Café, Eclipse
+            TEMA_RUBI, TEMA_QCONCURSOS, TEMA_CARREIRAS, 8 -> TEMA_LAVANDA   // Rubi, Qconcursos, Carreiras, Pêssego
             4, 14 -> TEMA_ESMERALDA                // Floresta, Eclipse claro
             7, 11, 12 -> TEMA_SAFIRA               // Oceano, Neblina, Aurora
-            8 -> TEMA_RUBI                         // Pêssego
-            10, 13 -> TEMA_VIDRO                   // Café, Eclipse
             else -> TEMA_LAVANDA                   // Sistema, Ameixa
         }
 

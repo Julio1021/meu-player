@@ -18,21 +18,15 @@ object Temas {
                 claro = false, logo = R.drawable.ic_coruja_azul_fundo),
             Tema(App.TEMA_CORUJA_VERDE, "Coruja Floresta", "Verde-floresta e ouro, no estilo do Coruja Noite", 0xFF0A2A1E.toInt(), 0xFFE5C068.toInt(),
                 claro = false, logo = R.drawable.ic_coruja_verde_fundo),
-            Tema(App.TEMA_CORUJA_PRADO, "Coruja Prado", "Verde vivo e ouro, luminoso", 0xFF2A9E4A.toInt(), 0xFFFFD86B.toInt(),
-                claro = false, logo = R.drawable.ic_coruja_prado_fundo),
             Tema(App.TEMA_CORUJA_PRATA, "Coruja Prata", "Prata, azul-marinho e ouro, como o ícone cinza", 0xFFE9ECF0.toInt(), 0xFF163A66.toInt(),
                 logo = R.drawable.ic_coruja_cinza_fundo),
             Tema(App.TEMA_VIDRO_ESCURO, "Vidro Escuro", "Vidro fosco sobre preto, branco e limão", 0xFF141416.toInt(), 0xFFBDF43B.toInt(), fundo2 = 0xFF3A2E66.toInt(), claro = false),
-            Tema(App.TEMA_VIDRO, "Vidro", "Grafite e laranja", 0xFF1A1A1E.toInt(), 0xFFFF9F0A.toInt(), fundo2 = 0xFF6B3A08.toInt(), claro = false),
             Tema(App.TEMA_SAFIRA, "Safira", "Azul-noite e azul elétrico", 0xFF0B1124.toInt(), 0xFF5B9BFF.toInt(), fundo2 = 0xFF1E3F8F.toInt(), claro = false),
             Tema(App.TEMA_ESMERALDA, "Esmeralda", "Vidro sobre verde forte", 0xFFF1FBF6.toInt(), 0xFF087A56.toInt(), fundo2 = 0xFF6FD3A8.toInt()),
-            Tema(App.TEMA_RUBI, "Rubi", "Vermelho-rubi, coral e damasco", 0xFFFFF4EF.toInt(), 0xFFC42638.toInt(), fundo2 = 0xFFF5A07F.toInt()),
             Tema(App.TEMA_LAVANDA, "Lavanda", "Índigo, lilás e azul-céu", 0xFFF5F3FF.toInt(), 0xFF5A48D8.toInt(), fundo2 = 0xFFB3AAF7.toInt()),
             Tema(App.TEMA_AZUL_CEU, "Azul Céu", "Azul vivo sobre céu claro", 0xFFF2F9FF.toInt(), 0xFF0060C2.toInt(), fundo2 = 0xFF7CC0FF.toInt()),
             Tema(App.TEMA_TURQUESA, "Turquesa", "Vidro sobre água clara", 0xFFF2FBFA.toInt(), 0xFF0F766E.toInt(), fundo2 = 0xFF7FDCD0.toInt()),
             Tema(App.TEMA_CONSTANCIA, "Constância", "Vidro branco, preto e verde-limão", 0xFFF4F4F2.toInt(), 0xFF0E0E10.toInt(), fundo2 = 0xFFB6FF3E.toInt()),
-            Tema(App.TEMA_QCONCURSOS, "Qconcursos", "Laranja e pêssego", 0xFFFFF4EC.toInt(), 0xFFFF6512.toInt(), fundo2 = 0xFFFFB27A.toInt(), logo = R.drawable.logo_qc),
-            Tema(App.TEMA_CARREIRAS, "Carreiras Jurídicas", "Mel, bronze e dourado", 0xFFFBF3E7.toInt(), 0xFFB7762F.toInt(), fundo2 = 0xFFE3A35A.toInt(), logo = R.drawable.logo_cj),
             Tema(App.TEMA_ESTRATEGIA, "Estratégia Concursos", "Lilás e violeta", 0xFFF3F0FF.toInt(), 0xFF7A62E0.toInt(), fundo2 = 0xFFB9A2FF.toInt(), logo = R.drawable.logo_ec)
         )
     }

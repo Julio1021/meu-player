@@ -47,7 +47,12 @@ for T in $TEMAS; do
   adb shell am start -W -n $P/.PlaylistsActivity; ESPERA=6 foto "t${T}_1_playlists"
   adb shell input swipe 540 1900 540 700 400; foto "t${T}_2_playlists_rolada"
   adb shell input swipe 540 1600 540 900 400; foto "t${T}_3_playlists_capitulos"
+  adb shell input swipe 2 1100 400 1100 300; foto "t${T}_3b_menu_lateral"
+  adb shell input keyevent 4; sleep 1
   tocar_texto "Atos administrativos" || tocar_texto "atos administrativos"; ESPERA=5 foto "t${T}_4_capitulo"
+  tocar_texto "Continuar"; ESPERA=8 foto "t${T}_4b_player"
+  tocar_texto "1x"; ESPERA=3 foto "t${T}_4c_velocidade"
+  adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 1
   adb shell am start -W -n $P/.YoutubeActivity; foto "t${T}_5_youtube"
   adb shell am start -W -n $P/.DownloadsActivity; foto "t${T}_6_downloads"
   adb shell am start -W -n $P/.AjustesActivity; foto "t${T}_7_ajustes"

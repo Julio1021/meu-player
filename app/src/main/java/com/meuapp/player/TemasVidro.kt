@@ -55,7 +55,8 @@ class TemaVidro(
     override val sobreAtivo: Int? = null,
     /** Vidro Escuro: cartões de vidro fosco (ver [VidroFosco]) e a barra de vidro de verdade. */
     private val fosco: Fosco? = null,
-    override val vidroVivo: Boolean = false
+    override val vidroVivo: Boolean = false,
+    override val coresVidroVivo: Brilho.CoresVidroVivo? = null
 ) : Brilho {
 
     /** Desenho do vidro fosco: borda (alto/baixo), reflexo e os brilhos do cartão principal. */
@@ -577,7 +578,75 @@ object TemasVidro {
         vidroVivo = true
     )
 
+    /** Menta suave do Vidro Premium (a barra de progresso da referência): usada com moderação. */
+    private val MENTA = 0xFFA6E68C.toInt()
+
+    /**
+     * Vidro Premium — vidro lapidado sobre azul-petróleo profundo (referência "estudos"):
+     * fundo em degradê de azul-noite com luzes desfocadas (azul-celeste no alto, um coral
+     * bem discreto à esquerda, aço claro embaixo); cartões de vidro fosco levemente
+     * azulados, borda fina iluminada no alto que some embaixo, reflexo quase imperceptível;
+     * texto branco-gelo e o secundário aço; a menta aparece só no progresso, no que está
+     * ligado e nos interruptores; botão principal branco-gelo com texto azul-noite. O
+     * equilíbrio vem do contraste e da luz, não da quantidade de desfoque.
+     */
+    val PREMIUM = TemaVidro(
+        escuro = true, estilo = R.style.Theme_MeuPlayer_T_Premium, estiloVideo = R.style.Theme_MeuPlayer_T_Premium_Video,
+        solido = c("0B1E2C"), superficieSolida = c("16293A"),
+        cores = escuro(c("EEF4F9"), 0x1FEEF4F9, c("0B1C2A"), c("F2F6FA"), c("A7B6C4"),
+            0xD90D2131.toInt(), c("17293A"), c("1B3A52"), c("10263A"), c("8EDBA8"), c("FF8A80"), c("F2C46B")) + mapOf(
+            // vidro um pouco azulado (do fundo), com transparência calibrada para o texto ler bem
+            R.color.mp_superficie to 0x1CD6E6F2,
+            R.color.mp_superficie2 to 0x29D6E6F2,
+            R.color.mp_linha to 0x1FD6E6F2,
+            R.color.mp_icone to c("EEF4F9"), R.color.mp_icone_fundo to 0x1CD6E6F2
+        ),
+        // azul-noite: mais claro e azulado no alto, quase petróleo embaixo
+        base = intArrayOf(c("123247"), c("0C2436"), c("081A28")),
+        brilhos = listOf(
+            TemaVidro.Luz(0x8C1F78B8.toInt(), 0.12f, 0.02f, 0.55f),     // azul-celeste, alto à esquerda
+            TemaVidro.Luz(0x59176C8F, 1.0f, 0.30f, 0.50f),             // petróleo, à direita
+            TemaVidro.Luz(0x33C9605A, 0.0f, 0.42f, 0.34f),             // coral bem discreto, à esquerda
+            TemaVidro.Luz(0x4D7FA3BD, 0.05f, 0.88f, 0.48f),            // aço claro, embaixo à esquerda
+            TemaVidro.Luz(0x33175A80, 0.95f, 0.95f, 0.45f),            // azul fundo, embaixo à direita
+            TemaVidro.Luz(0x12FFFFFF, 0.5f, 0.0f, 0.32f)               // luz branca levíssima no alto
+        ),
+        // vidro fosco azulado: mais claro no alto (a luz vem de cima), mais transparente embaixo
+        vidro = intArrayOf(0x2ED9E8F5, 0x1FC8DCEC, 0x17B8D0E4), bordaVidro = 0x33FFFFFF,
+        // cartão principal: o vidro mais "presente" da tela (hierarquia), com a luz menta no canto
+        destaque = intArrayOf(0x38E2EEF8, 0x26CFE1F0, 0x1CBCD3E6), bordaDestaque = 0x59FFFFFF,
+        heroi = Brilho.Heroi(
+            texto = 0xFFF2F6FA.toInt(), texto2 = 0xB8E6EEF5.toInt(), barra = MENTA, trilho = 0x29D6E6F2,
+            quadro = 0x1AD6E6F2, quadroBorda = 0x2EFFFFFF,
+            icone = 0xFF0B1C2A.toInt(), iconeFundo1 = MENTA, iconeFundo2 = 0xFFF2A49C.toInt()
+        ),
+        contornoLista = 0x1FD6E6F2, contornoListaAtual = 0xCCA6E68C.toInt(),
+        indicadorNav = 0x2ED6E6F2,
+        ativo = 0x38A6E68C, sobreAtivo = MENTA,
+        fosco = TemaVidro.Fosco(
+            // borda lapidada: fio de luz no alto que some embaixo; reflexo quase imperceptível
+            bordaAlto = 0x66FFFFFF, bordaBaixo = 0x14FFFFFF, reflexo = 0x12FFFFFF,
+            bordaDestaqueAlto = 0x80FFFFFF, bordaDestaqueBaixo = 0x1FFFFFFF,
+            luzesDestaque = listOf(
+                VidroFosco.Luz(0x59A6E68C, 1.02f, -0.06f, 0.90f),        // menta, canto de cima à direita
+                VidroFosco.Luz(0x403C8FD0, -0.05f, 1.08f, 0.65f)         // azul-celeste, embaixo à esquerda
+            )
+        ),
+        vidroVivo = true,
+        coresVidroVivo = Brilho.CoresVidroVivo(
+            tinta = intArrayOf(0x99183247.toInt(), 0x8C10273A.toInt(), 0x990C2030.toInt()),
+            lisa = intArrayOf(0xF01A3448.toInt(), 0xEB12293B.toInt(), 0xF00D2131.toInt()),
+            tintaPainel = intArrayOf(0xB3183247.toInt(), 0xA610273A.toInt(), 0xB30C2030.toInt()),
+            lisaPainel = intArrayOf(0xF51A3448.toInt(), 0xF212293B.toInt(), 0xF50D2131.toInt()),
+            bordaAlto = 0x5CFFFFFF, bordaBaixo = 0x14FFFFFF, reflexo = 0x14FFFFFF,
+            // pílula: vidro aço quase sólido, mais claro no alto
+            pilula = intArrayOf(0xF0355269.toInt(), 0xF0284459.toInt(), 0xF0213A4E.toInt()),
+            pilulaBorda = intArrayOf(0x73FFFFFF, 0x1FFFFFFF, 0x12FFFFFF)
+        )
+    )
+
     fun de(id: Int): TemaVidro = when (id) {
+        App.TEMA_PREMIUM -> PREMIUM
         App.TEMA_VIDRO_ESCURO -> VIDRO_FOSCO
         App.TEMA_CORUJA -> CORUJA
         App.TEMA_CORUJA_PRATA -> CORUJA_PRATA

@@ -110,6 +110,8 @@ class App : Application() {
         const val TEMA_CONSTANCIA = 24
         // tema escuro novo: vidro fosco sobre preto, das telas de referência
         const val TEMA_VIDRO_ESCURO = 25
+        // tema escuro novo: vidro lapidado sobre azul-petróleo (Premium Glassmorphism)
+        const val TEMA_PREMIUM = 26
 
         @Volatile var temaAtual = TEMA_LAVANDA
             private set
@@ -126,7 +128,7 @@ class App : Application() {
         /** Converte os temas antigos (eram 15) para um dos atuais. */
         private fun normalizar(t: Int) = when (t) {
             TEMA_LAVANDA, TEMA_SAFIRA, TEMA_ESMERALDA, TEMA_ESTRATEGIA, TEMA_AZUL_CEU, TEMA_TURQUESA,
-            TEMA_CORUJA, TEMA_CORUJA_PRATA, TEMA_CORUJA_VERDE, TEMA_CONSTANCIA, TEMA_VIDRO_ESCURO -> t
+            TEMA_CORUJA, TEMA_CORUJA_PRATA, TEMA_CORUJA_VERDE, TEMA_CONSTANCIA, TEMA_VIDRO_ESCURO, TEMA_PREMIUM -> t
             // temas retirados: vão para o mais parecido
             TEMA_CORUJA_PRADO -> TEMA_CORUJA_VERDE        // Coruja Prado → Coruja Floresta
             TEMA_VIDRO, 10, 13 -> TEMA_VIDRO_ESCURO       // Vidro (grafite e laranja), Café, Eclipse

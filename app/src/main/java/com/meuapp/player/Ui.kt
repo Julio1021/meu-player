@@ -249,7 +249,7 @@ object Ui {
 
     /** Cor do botão de ação dos avisos: no Vidro Escuro o limão (branco sobre branco não se distinguia do texto). */
     fun corAcaoAviso(ctx: Context): Int =
-        if (App.brilho === TemasVidro.VIDRO_FOSCO) 0xFFBDF43B.toInt() else cor(ctx, R.color.mp_destaque)
+        App.brilho.sobreAtivo?.takeIf { App.brilho.vidroVivo } ?: cor(ctx, R.color.mp_destaque)
 
     /**
      * Onda de toque para um botão com fundo [fundo] e cantos [raio]: escura sobre fundo claro
@@ -366,14 +366,16 @@ class BarraNavegacao(
 
     /** Vidro Escuro: fundo de vidro de verdade da barra (null nos outros temas). O site
      *  (página da web por trás) fica só com a tinta, sem desfoque. */
-    private val vidro: VidroVivo? = if (!App.brilho.vidroVivo) null else VidroVivo(
-        view, raiz, FloatArray(8) { Ui.dp(act, 28f).toFloat() },
-        tinta = intArrayOf(0xA6222226.toInt(), 0x99161619.toInt(), 0xA6111113.toInt()),
-        tintaSemDesfoque = intArrayOf(0xF0242428.toInt(), 0xEB18181B.toInt(), 0xF0141416.toInt()),
-        bordaAlto = 0x52FFFFFF, bordaBaixo = 0x1AFFFFFF, reflexo = 0x17FFFFFF,
-        raioDesfoque = Ui.dp(act, 22f).toFloat(),
-        permitirDesfoque = act !is MainActivity
-    )
+    private val vidro: VidroVivo? = if (!App.brilho.vidroVivo) null else (App.brilho.coresVidroVivo ?: Brilho.GRAFITE).let { k ->
+        VidroVivo(
+            view, raiz, FloatArray(8) { Ui.dp(act, 28f).toFloat() },
+            tinta = k.tinta, tintaSemDesfoque = k.lisa,
+            bordaAlto = k.bordaAlto, bordaBaixo = k.bordaBaixo, reflexo = k.reflexo,
+            raioDesfoque = Ui.dp(act, 22f).toFloat(),
+            permitirDesfoque = act !is MainActivity,
+            corPilula = k.pilula, corPilulaBorda = k.pilulaBorda
+        )
+    }
     private var pilulaPosta = false
 
     /** Põe a pílula de vidro na aba [id] (a aberta, por padrão). */
@@ -646,11 +648,11 @@ class BarraNavegacao(
         painel.orientation = android.widget.LinearLayout.VERTICAL
         painel.gravity = Gravity.CENTER_HORIZONTAL
         val r = dp(24f).toFloat()
+        val kv = App.brilho.coresVidroVivo ?: Brilho.GRAFITE
         painel.background = if (App.brilho.vidroVivo) VidroVivo(
             painel, raiz, floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f),
-            tinta = intArrayOf(0xB3222226.toInt(), 0xA6161619.toInt(), 0xB3111113.toInt()),
-            tintaSemDesfoque = intArrayOf(0xF5242428.toInt(), 0xF218181B.toInt(), 0xF5141416.toInt()),
-            bordaAlto = 0x52FFFFFF, bordaBaixo = 0x1AFFFFFF, reflexo = 0x17FFFFFF,
+            tinta = kv.tintaPainel, tintaSemDesfoque = kv.lisaPainel,
+            bordaAlto = kv.bordaAlto, bordaBaixo = kv.bordaBaixo, reflexo = kv.reflexo,
             raioDesfoque = dp(24f).toFloat(),
             permitirDesfoque = act !is MainActivity
         ) else GradientDrawable().apply {

@@ -49,4 +49,28 @@ interface Brilho {
      *  com a pílula de vidro na aba aberta. Só o Vidro Escuro usa; os outros temas
      *  continuam com a barra de tinta lisa. */
     val vidroVivo: Boolean get() = false
+
+    /** Cores do vidro de verdade: tinta da barra (com e sem desfoque), do menu lateral,
+     *  bordas, reflexo e a pílula da aba aberta. */
+    class CoresVidroVivo(
+        val tinta: IntArray, val lisa: IntArray, val tintaPainel: IntArray, val lisaPainel: IntArray,
+        val bordaAlto: Int, val bordaBaixo: Int, val reflexo: Int,
+        val pilula: IntArray, val pilulaBorda: IntArray
+    )
+
+    /** null = as do Vidro Escuro (grafite). */
+    val coresVidroVivo: CoresVidroVivo? get() = null
+
+    companion object {
+        /** Vidro Escuro: grafite. */
+        val GRAFITE = CoresVidroVivo(
+            tinta = intArrayOf(0xA6222226.toInt(), 0x99161619.toInt(), 0xA6111113.toInt()),
+            lisa = intArrayOf(0xF0242428.toInt(), 0xEB18181B.toInt(), 0xF0141416.toInt()),
+            tintaPainel = intArrayOf(0xB3222226.toInt(), 0xA6161619.toInt(), 0xB3111113.toInt()),
+            lisaPainel = intArrayOf(0xF5242428.toInt(), 0xF218181B.toInt(), 0xF5141416.toInt()),
+            bordaAlto = 0x52FFFFFF, bordaBaixo = 0x1AFFFFFF, reflexo = 0x17FFFFFF,
+            pilula = intArrayOf(0xF0414147.toInt(), 0xF0333338.toInt(), 0xF02B2B30.toInt()),
+            pilulaBorda = intArrayOf(0x66FFFFFF, 0x1FFFFFFF, 0x14FFFFFF)
+        )
+    }
 }

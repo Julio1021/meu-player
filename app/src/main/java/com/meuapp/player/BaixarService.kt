@@ -165,6 +165,42 @@ class BaixarService : Service() {
 
     private val executor = Executors.newSingleThreadExecutor()
     private val pendentes = AtomicInteger(0)
+
+    /**
+     * Tarefas esperando ou rodando na fila, como "dl:<id>", "vk:<id>"… Quem foi apagado da lista
+     * ou cancelado continua aqui até a vez dele (aí é descartado na hora), mas não conta como "na fila".
+     */
+    private val naFila: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Cancelado ou apagado da lista: nem começa (sem preparar nada, sem internet). */
+    private fun descartado(id: String) = id in cancelados || Downloads.obter(this, id) == null
+
+    /** Quantas tarefas ainda vão rodar de verdade (sem as apagadas que esperam a vez de sair). */
+    private fun aFazer(): Int {
+        if (naFila.isEmpty()) return pendentes.get()
+        // a barra de progresso pede isto a todo instante: confere a lista no máximo a cada meio segundo
+        val agora = System.currentTimeMillis()
+        if (agora - mortasEm > 500) {
+            val existentes = Downloads.ids(this)
+            mortas = naFila.count { c -> c.substringAfter(':').let { it in cancelados || it !in existentes } }
+            mortasEm = agora
+        }
+        return (pendentes.get() - mortas).coerceAtLeast(0)
+    }
+    @Volatile private var mortas = 0
+    @Volatile private var mortasEm = 0L
+
+    /** Põe uma tarefa na fila contando e tirando da contagem quando termina (ou é descartada). */
+    private fun naFilaExecutar(chave: String, bloco: () -> Unit) {
+        naFila += chave
+        pendentes.incrementAndGet()
+        executor.execute {
+            try { bloco() } finally {
+                naFila.remove(chave)
+                if (pendentes.decrementAndGet() == 0) encerrar()
+            }
+        }
+    }
     /** Último pedido recebido: só para o serviço se não chegou outro depois (evita perder um pedido novo). */
     @Volatile private var ultimoPedido = 0
     private val nm by lazy { getSystemService(NotificationManager::class.java) }
@@ -263,32 +299,20 @@ class BaixarService : Service() {
         )
         segurarAcordado(true)
         if (intent?.getBooleanExtra("ok", false) == true && item != null) {
-            pendentes.incrementAndGet()
-            executor.execute {
-                try { enviarOk(item.id) } finally {
-                    ativos.remove("ok:${item.id}")
-                    if (pendentes.decrementAndGet() == 0) encerrar()
-                }
+            naFilaExecutar("ok:${item.id}") {
+                try { if (!descartado(item.id)) enviarOk(item.id) } finally { ativos.remove("ok:${item.id}") }
             }
             return START_NOT_STICKY
         }
         if (intent?.getBooleanExtra("vk", false) == true && item != null) {
-            pendentes.incrementAndGet()
-            executor.execute {
-                try { enviarVk(item.id) } finally {
-                    ativos.remove("vk:${item.id}")
-                    if (pendentes.decrementAndGet() == 0) encerrar()
-                }
+            naFilaExecutar("vk:${item.id}") {
+                try { if (!descartado(item.id)) enviarVk(item.id) } finally { ativos.remove("vk:${item.id}") }
             }
             return START_NOT_STICKY
         }
         if (intent?.getBooleanExtra("nuvem", false) == true && item != null) {
-            pendentes.incrementAndGet()
-            executor.execute {
-                try { enviarNuvem(item.id) } finally {
-                    ativos.remove("nuvem:${item.id}")
-                    if (pendentes.decrementAndGet() == 0) encerrar()
-                }
+            naFilaExecutar("nuvem:${item.id}") {
+                try { if (!descartado(item.id)) enviarNuvem(item.id) } finally { ativos.remove("nuvem:${item.id}") }
             }
             return START_NOT_STICKY
         }
@@ -299,12 +323,19 @@ class BaixarService : Service() {
         }
         cancelados.remove(item.id)
         ativos += item.id
-        pendentes.incrementAndGet()
-        executor.execute { executar(Tarefa(item.id, item.titulo, pedido, StringBuilder())) }
+        naFilaExecutar("dl:${item.id}") { executar(Tarefa(item.id, item.titulo, pedido, StringBuilder())) }
         return START_NOT_STICKY
     }
 
     private fun executar(t: Tarefa) {
+        // apagado ou cancelado enquanto esperava a vez: sai da fila na hora, sem preparar nada
+        if (descartado(t.id)) {
+            cancelados.remove(t.id)
+            ativos.remove(t.id)
+            Downloads.remover(this, t.id)
+            Miniaturas.apagar(this, t.id)
+            return
+        }
         try {
             t.anota("Meu Player ${versaoApp(this)} · Android ${Build.VERSION.RELEASE} · ${Build.MODEL}")
             // estava na fila e a rede virou dados móveis: nem começa (espera o Wi-Fi)
@@ -319,7 +350,7 @@ class BaixarService : Service() {
             // capítulo inteiro na fila: um aviso só, no fim (e não um por vídeo)
             val daPlaylist = t.p.optString("playlist_slug").isNotBlank()
             if (!daPlaylist) notifFim(t, "Download concluído — toque para assistir", true)
-            else if (pendentes.get() <= 1) notifFim(Tarefa(t.id, t.p.optString("playlist_nome").ifBlank { "Capítulo" }, t.p, t.log),
+            else if (aFazer() <= 1) notifFim(Tarefa(t.id, t.p.optString("playlist_nome").ifBlank { "Capítulo" }, t.p, t.log),
                 "Downloads do capítulo concluídos", true)
             // VK antes do pCloud: se o pCloud estiver para apagar do celular, o VK já recebeu
             Registro.info(this, "Download", "concluído: ${t.titulo.take(70)}")
@@ -347,7 +378,6 @@ class BaixarService : Service() {
         } finally {
             cancelados.remove(t.id)
             ativos.remove(t.id)
-            if (pendentes.decrementAndGet() == 0) encerrar()
         }
     }
 
@@ -1474,7 +1504,7 @@ class BaixarService : Service() {
             )
             .setProgress(100, atual.coerceAtLeast(0), atual <= 0)
             // capítulo na fila: quantos ainda faltam depois deste
-            .apply { (pendentes.get() - 1).takeIf { it > 0 }?.let { setSubText("mais $it na fila") } }
+            .apply { (aFazer() - 1).takeIf { it > 0 }?.let { setSubText("mais $it na fila") } }
             .setContentIntent(abrirTela(null))
             .setOngoing(true)
             .setOnlyAlertOnce(true)

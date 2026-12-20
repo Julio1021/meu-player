@@ -154,6 +154,10 @@ object Downloads {
     @Synchronized
     fun obter(ctx: Context, id: String): Item? = itens(ctx).firstOrNull { it.id == id }?.copy()
 
+    /** Ids de tudo que está na lista (para conferir muitos de uma vez, sem copiar os itens). */
+    @Synchronized
+    fun ids(ctx: Context): Set<String> = itens(ctx).mapTo(HashSet()) { it.id }
+
     @Synchronized
     fun salvar(ctx: Context, item: Item) {
         val l = itens(ctx)

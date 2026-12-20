@@ -385,28 +385,10 @@ class BarraNavegacao(
         var x = item.left.toFloat(); var y = item.top.toFloat()
         var p = item.parent as? View
         while (p != null && p !== view) { x += p.left; y += p.top; p = p.parent as? View }
-        // pílula em cápsula sob medida: larga o bastante para o nome inteiro (antes era do
-        // tamanho do item, quase um círculo, e "Downloads" saía pelos lados)
-        val my = dp(5f).toFloat()
-        val textos = ArrayList<android.widget.TextView>()
-        fun juntar(g: View) { if (g is android.widget.TextView) textos += g else if (g is ViewGroup) for (i in 0 until g.childCount) juntar(g.getChildAt(i)) }
-        // mede o nome mais largo de todas as abas: a pílula tem o mesmo tamanho em qualquer uma
-        for (i in 0 until menu.childCount) juntar(menu.getChildAt(i))
-        // o nome do item aberto é em negrito: mede em negrito
-        val larguraNome = textos.maxOfOrNull { t ->
-            val paint = android.text.TextPaint(t.paint).apply {
-                typeface = android.graphics.Typeface.create(t.typeface, android.graphics.Typeface.BOLD)
-            }
-            paint.measureText(t.text?.toString().orEmpty())
-        } ?: 0f
-        val largura = maxOf(larguraNome + dp(20f), item.height - 2 * my + dp(8f), item.width - dp(4f).toFloat())
-        val cx = x + item.width / 2f
-        // não passa da borda da barra
-        val minX = dp(6f).toFloat(); val maxX = view.width - dp(6f).toFloat()
-        var esq = cx - largura / 2f; var dir = cx + largura / 2f
-        if (esq < minX) { dir += minX - esq; esq = minX }
-        if (dir > maxX) { esq -= dir - maxX; dir = maxX }
-        v.moverPilula(android.graphics.RectF(esq, y + my, dir, y + item.height - my), animar && pilulaPosta)
+        // a pílula ocupa a aba inteira (centrada nela, sem invadir as vizinhas); os cantos são
+        // arredondados sem virar círculo, então o nome cabe dentro (ver VidroVivo)
+        val mx = dp(1f).toFloat(); val my = dp(5f).toFloat()
+        v.moverPilula(android.graphics.RectF(x + mx, y + my, x + item.width - mx, y + item.height - my), animar && pilulaPosta)
         pilulaPosta = true
     }
 

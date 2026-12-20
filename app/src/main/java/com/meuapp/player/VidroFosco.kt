@@ -282,7 +282,8 @@ class VidroVivo(
         c.drawPath(forma, tintaFundo)
         c.drawPath(forma, tintaReflexo)
         if (!pilula.isEmpty) {
-            val rp = pilula.height() / 2f
+            // cantos bem arredondados, mas sem virar círculo (o nome da aba fica dentro)
+            val rp = minOf(pilula.height() / 2f, pilula.width() * 0.2f)
             tintaPilula.shader = LinearGradient(0f, pilula.top, 0f, pilula.bottom,
                 intArrayOf(0x33FFFFFF, 0x1FFFFFFF, 0x26FFFFFF), null, Shader.TileMode.CLAMP)
             c.drawRoundRect(pilula, rp, rp, tintaPilula)

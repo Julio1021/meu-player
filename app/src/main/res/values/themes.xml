@@ -490,7 +490,7 @@
     </style>
     <!-- nomes da barra de baixo: menores, para caberem na pílula de vidro da aba aberta -->
     <style name="VidroEscuro.Nav.Rotulo" parent="TextAppearance.Material3.LabelMedium">
-        <item name="android:textSize">11.5sp</item>
+        <item name="android:textSize">11sp</item>
         <item name="fontFamily">@font/corpo</item>
         <item name="android:fontFamily">@font/corpo</item>
     </style>

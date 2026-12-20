@@ -398,8 +398,17 @@ class BarraNavegacao(
         while (q != null && q !== item) { cy += q.top; q = q.parent as? View }
         val cx = x + item.width / 2f
         cy += y
-        val meiaL = dp(32f).toFloat()             // 64dp de largura
-        val meiaA = dp(16f).toFloat()             // 32dp de altura
+        // cápsula de 56×32dp, sempre DENTRO da barra: folga de 6dp de todas as bordas (no alto e,
+        // nas abas das pontas, dos lados, onde a barra é arredondada). Se não couber, encolhe
+        // mantendo-se centrada no ícone (nunca sai para fora nem invade o cartão de cima)
+        val folga = dp(6f).toFloat()
+        val meiaL0 = dp(28f).toFloat()
+        val meiaA0 = dp(16f).toFloat()
+        val meiaL = minOf(meiaL0, cx - folga, view.width - folga - cx)
+        val topo = maxOf(cy - meiaA0, folga)
+        val base = minOf(cy + meiaA0, view.height - folga)
+        // continua simétrica em volta do ícone
+        val meiaA = minOf(cy - topo, base - cy)
         val alvo = android.graphics.RectF(cx - meiaL, cy - meiaA, cx + meiaL, cy + meiaA)
         v.moverPilula(alvo, animar && pilulaPosta)
         pilulaPosta = true
@@ -436,7 +445,11 @@ class BarraNavegacao(
         view.itemTextColor = cores
         view.itemIconSize = dp(22f)
         // mais baixa que o padrão (80dp)
-        runCatching { view.itemPaddingTop = dp(8f); view.itemPaddingBottom = dp(10f) }
+        // nos temas de vidro o ícone desce um pouco: a pílula (32dp) cabe inteira dentro da barra
+        runCatching {
+            if (vidro != null) { view.itemPaddingTop = dp(12f); view.itemPaddingBottom = dp(7f) }
+            else { view.itemPaddingTop = dp(8f); view.itemPaddingBottom = dp(10f) }
+        }
         val m = dp(12f)
         val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(66f), Gravity.BOTTOM)
             .apply { setMargins(m, 0, m, m) }

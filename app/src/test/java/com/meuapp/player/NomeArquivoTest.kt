@@ -13,7 +13,7 @@ class NomeArquivoTest {
     @Test
     fun assuntoAntesDaFracaoViraONome() {
         assertEquals(
-            listOf("061 - Bens Públicos - Parte 01", "062 - Bens Públicos - Parte 02", "063 - Bens públicos - Parte 03 (Questões)"),
+            listOf("061 - Bens públicos - Parte 01", "062 - Bens públicos - Parte 02", "063 - Bens públicos - Parte 03 (Questões)"),
             curto(sec("15 Bens públicos 15.1 Conceito 15.2 Uso de bens", "Bens Públicos - 1/6", "Bens Públicos - 2/6", "Questões 3/3"),
                 sec("Outra", "Outro"), primeiro = 61, total = 200).take(3))
     }

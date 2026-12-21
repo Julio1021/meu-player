@@ -285,7 +285,7 @@ object PainelNuvem {
                 VkEnvio.ordenarLista(a, lista, crescente, { feito, total ->
                     a.runOnUiThread {
                         barra.isIndeterminate = false; barra.max = total; barra.setProgressCompat(feito, true)
-                        texto.text = "Reposicionando $feito de $total vídeos…"
+                        texto.text = "Reposicionando $feito de $total fora do lugar…"
                     }
                 }, { parar })
             }
@@ -296,8 +296,10 @@ object PainelNuvem {
                     Vk.esquecerListas(a)
                     val msg = when {
                         o.jaEstava -> "\"$nome\" já estava em ordem pelo nome (${o.total} vídeos)."
-                        parar -> "Parado no meio: ${o.refeitos} de ${o.total} vídeos já reposicionados. Rode de novo para terminar."
-                        o.conferiu -> "Pronto: \"$nome\" está em ordem (${o.total} vídeos). Se o app do VK ainda mostrar a ordem antiga, puxe a lista para atualizar."
+                        parar -> "Parado no meio: ${o.refeitos} de ${o.foraDoLugar} vídeos fora do lugar já reposicionados. Rode de novo para terminar (só falta o resto)."
+                        o.conferiu -> "Pronto: \"$nome\" está em ordem (${o.total} vídeos" +
+                            (if (o.foraDoLugar < o.total) "; só ${o.foraDoLugar} estavam fora do lugar e precisaram mudar" else "") +
+                            "). Se o app do VK ainda mostrar a ordem antiga, puxe a lista para atualizar."
                         else -> "Os ${o.refeitos} vídeos foram reposicionados, mas na conferência o VK ainda devolveu outra ordem. " +
                             "Pode levar alguns minutos para aparecer; se não mudar, me mande o Relatório completo."
                     }

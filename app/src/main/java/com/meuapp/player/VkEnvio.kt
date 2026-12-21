@@ -341,7 +341,24 @@ object VkEnvio {
     }.getOrDefault(-1)
 
     /** Resultado da ordenação: vídeos da lista, quantos refeitos e se a conferência final bateu. */
-    class Ordenacao(val total: Int, val refeitos: Int, val conferiu: Boolean, val jaEstava: Boolean)
+    class Ordenacao(val total: Int, val refeitos: Int, val conferiu: Boolean, val jaEstava: Boolean, val foraDoLugar: Int = refeitos)
+
+    /**
+     * Quantos do começo da ordem desejada precisam ser refeitos. Refazer põe o vídeo no topo, então
+     * os que não mexem ficam embaixo, na ordem em que já estão: o maior final da ordem desejada que
+     * já aparece nessa sequência na lista fica parado. Pega esse final de trás para frente
+     * (o jeito guloso acha o maior) — é o mínimo possível de vídeos a mexer.
+     */
+    internal fun <T> quantosMover(atual: List<T>, desejada: List<T>): Int {
+        var j = atual.size - 1
+        var i = desejada.size - 1
+        while (i >= 0) {
+            while (j >= 0 && atual[j] != desejada[i]) j--
+            if (j < 0) break
+            i--; j--
+        }
+        return i + 1
+    }
 
     /**
      * Põe os vídeos de uma lista do VK em ordem pelo nome (ordem natural: "Aula 2" antes de
@@ -349,6 +366,7 @@ object VkEnvio {
      * novo em cima), então o jeito que funciona em todo lugar é refazer a inclusão: tira e
      * põe de novo cada vídeo, do último para o primeiro — assim o primeiro fica em cima.
      * Nada é apagado: o vídeo continua na conta, só sai e volta para a lista. No fim, confere.
+     * Só mexe nos que estão fora do lugar: os que já estão em sequência certa no fim da lista ficam parados.
      */
     fun ordenarLista(ctx: Context, lista: String, crescente: Boolean, progresso: (Int, Int) -> Unit, parar: () -> Boolean): Ordenacao {
         val dono = Vk.usuario(ctx) ?: throw java.io.IOException("Entre no VK Vídeo pela aba Site.")
@@ -361,11 +379,15 @@ object VkEnvio {
         }
         val desejada = atual.sortedWith(compareBy(PcloudCurso.ordemNatural) { it.third }).let { if (crescente) it else it.reversed() }
         if (atual.size < 2 || desejada == atual) return Ordenacao(atual.size, 0, true, true)
+        // só os do começo que estão fora do lugar; os do fim que já estão em sequência certa ficam parados
+        val mover = quantosMover(atual.map { it.second to it.first }, desejada.map { it.second to it.first })
+        val aRefazer = desejada.take(mover)
+        Registro.info(ctx, "VK", "lista $lista: ${atual.size} vídeos, $mover fora do lugar (${atual.size - mover} ficam parados)")
         // do último para o primeiro: cada um entra no topo, empurrando os anteriores para baixo
         var feitos = 0
-        for ((n, v) in desejada.reversed().withIndex()) {
+        for ((n, v) in aRefazer.reversed().withIndex()) {
             if (parar()) break
-            progresso(n + 1, desejada.size)
+            progresso(n + 1, aRefazer.size)
             val p = mapOf("target_id" to dono, "album_id" to lista, "owner_id" to "${v.first}", "video_id" to "${v.second}")
             Vk.chamar(ctx, "video.removeFromAlbum", p)
             Thread.sleep(340)
@@ -381,9 +403,9 @@ object VkEnvio {
         }
         val depois = runCatching { videosDaLista(ctx, dono, lista) }.getOrDefault(emptyList())
         val conferiu = depois.map { it.second } == desejada.map { it.second }
-        Registro.info(ctx, "VK", "lista $lista ordenada pelo nome: ${atual.size} vídeos, $feitos refeitos · conferência: " +
+        Registro.info(ctx, "VK", "lista $lista ordenada pelo nome: ${atual.size} vídeos, $feitos de $mover refeitos · conferência: " +
             if (conferiu) "em ordem" else "ordem diferente (primeiros: ${depois.take(3).joinToString { it.third.take(30) }})")
-        return Ordenacao(atual.size, feitos, conferiu, false)
+        return Ordenacao(atual.size, feitos, conferiu, false, mover)
     }
 
     /** Aulas esperando Wi-Fi (ou cujo envio foi interrompido): manda agora, se a rede permitir. */

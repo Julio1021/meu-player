@@ -105,7 +105,7 @@ object Qualidade {
         MAX -> MAX
         ECO -> ECO
         MIN -> MIN
-        else -> if (redeMedida) nosDados else MAX
+        else -> if (redeMedida) nosDados else ECO
     }
 
     /** Qual variante de um vídeo em partes baixar (lista da melhor para a pior). Testada em QualidadeTest. */

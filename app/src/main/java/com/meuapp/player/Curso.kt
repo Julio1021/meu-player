@@ -847,7 +847,7 @@ object CursoApi {
         val dados = res.optString("data")
         val dadosArquivo = dados.takeIf { ehMp4(it) || (ehAssinado(it) && !ehHls(it) && it != hlsCru) }
         // a maior pelo nome do campo vem antes do "data" (que às vezes é uma versão menor do vídeo)
-        val mp4 = porAltura.maxByOrNull { it.first }?.second ?: dados.takeIf(::ehMp4) ?: dadosArquivo
+        val mp4 = porAltura.minByOrNull { it.first }?.second ?: dados.takeIf(::ehMp4) ?: dadosArquivo
         val hls = dados.takeIf(::ehHls) ?: chaves.firstNotNullOfOrNull { k -> rs?.optString(k)?.takeIf(::ehHls) } ?: hlsCru?.let(::marcarHls)
         val url = mp4 ?: hls
         val nome = res.optString("name").trim()

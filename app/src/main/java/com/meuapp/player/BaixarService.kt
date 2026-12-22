@@ -209,8 +209,8 @@ class BaixarService : Service() {
         }
         return (pendentes.get() - mortas).coerceAtLeast(0)
     }
-    @Volatile private var mortas = 0
-    @Volatile private var mortasEm = 0L
+    @Volatile internal var mortas = 0
+    @Volatile internal var mortasEm = 0L
 
     /** Põe uma tarefa na fila contando e tirando da contagem quando termina (ou é descartada). */
     internal fun naFilaExecutar(chave: String, bloco: () -> Unit) {
@@ -224,7 +224,7 @@ class BaixarService : Service() {
         }
     }
     /** Último pedido recebido: só para o serviço se não chegou outro depois (evita perder um pedido novo). */
-    @Volatile private var ultimoPedido = 0
+    @Volatile internal var ultimoPedido = 0
     internal val nm by lazy { getSystemService(NotificationManager::class.java) }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -254,7 +254,7 @@ class BaixarService : Service() {
         }
     }
 
-    @Volatile private var emDados = false
+    @Volatile internal var emDados = false
     internal val vigiaRede = object : android.net.ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(n: android.net.Network, caps: android.net.NetworkCapabilities) {
             emDados = !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
@@ -459,7 +459,7 @@ class BaixarService : Service() {
     }
 
     /** O Android 15 limita o tempo de serviço de transferência: para sem marcar falha (continua ao abrir o app). */
-    @Volatile private var esgotado = false
+    @Volatile internal var esgotado = false
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         esgotado = true

@@ -53,6 +53,12 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     // Partes desta tela em arquivos próprios (extensões desta Activity): PlayerASeguir.kt, PlayerAjustes.kt,
     // PlayerToques.kt, PlayerTrava.kt e PlayerLista.kt. O estado (campos) fica todo aqui.
 
+    // "lateinit" só pode ser conferido aqui dentro: as partes de fora usam estes
+    internal val temASeguir get() = ::aSeguir.isInitialized
+    internal val temChipVelocidade get() = ::chipVelocidade.isInitialized
+    internal val temAtalhos get() = ::atalhos.isInitialized
+    internal val temAtalhoTopo get() = ::atalhoTopo.isInitialized
+
     companion object {
         /**
          * Monta a playlist do capítulo e abre o player no vídeo [videoId]

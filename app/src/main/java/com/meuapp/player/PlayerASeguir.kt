@@ -202,7 +202,7 @@ internal fun PlaylistPlayerActivity.esconderASeguir() {
     contagem?.cancel()
     contagem = null
     fimDoCapitulo = false
-    if (!::aSeguir.isInitialized || aSeguir.visibility != View.VISIBLE) return
+    if (!temASeguir || aSeguir.visibility != View.VISIBLE) return
     aSeguir.visibility = View.GONE
     vista.useController = !emPip && !travado
     if (!emPip) topo.animate().alpha(1f).setDuration(150).start()

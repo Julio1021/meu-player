@@ -331,7 +331,7 @@ internal fun PlaylistPlayerActivity.montarAtalhosLista(moldura: FrameLayout) {
 
 /** Mostra/esconde os atalhos conforme a rolagem da lista. */
 internal fun PlaylistPlayerActivity.atualizarAtalhos() {
-    if (!::atalhos.isInitialized) return
+    if (!temAtalhos) return
     (atalhos.layoutParams as FrameLayout.LayoutParams).let { lp ->
         val m = dp(10) + insetBase
         if (lp.bottomMargin != m || lp.rightMargin != dp(10)) { lp.bottomMargin = m; lp.rightMargin = dp(10); atalhos.layoutParams = lp }

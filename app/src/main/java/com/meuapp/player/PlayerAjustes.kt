@@ -60,7 +60,7 @@ internal fun PlaylistPlayerActivity.passos(v: Float) = Math.round(v * 20f).coerc
 internal fun PlaylistPlayerActivity.atualizarVelocidade() {
     val v = controle?.playbackParameters?.speed ?: Velocidade.para(this, PlaylistAtual.slug)
     pinte(pVelocidade, nomeVelocidade(v), R.drawable.ms_velocidade, v != 1f)
-    if (::chipVelocidade.isInitialized) {
+    if (temChipVelocidade) {
         chipVelocidade.text = nomeVelocidade(v)
         chipVelocidade.background = Ui.fundo(Color.parseColor(if (v != 1f) "#66FFFFFF" else "#33FFFFFF"), dp(16).toFloat())
     }

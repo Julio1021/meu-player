@@ -157,11 +157,11 @@ internal fun PlaylistPlayerActivity.destravarDeVez() {
         encaixarTrava()
     }
     barra?.bloqueada = paisagem || emPip
-    if (::atalhoTopo.isInitialized) atalhoTopo.reiniciar()
+    if (temAtalhoTopo) atalhoTopo.reiniciar()
     painel.post { atualizarAtalhos() }
     if (!emPip) {
         topo.visibility = View.VISIBLE
-        vista.useController = !(::aSeguir.isInitialized && aSeguir.visibility == View.VISIBLE)
+        vista.useController = !(temASeguir && aSeguir.visibility == View.VISIBLE)
         if (vista.useController) vista.showController()
     }
 }

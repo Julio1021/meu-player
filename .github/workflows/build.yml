@@ -29,11 +29,39 @@ jobs:
       - name: Compilar APK
         run: gradle assembleDebug --no-daemon
 
-      # Testes da leitura do YouTube: avisam se algo quebrou, mas nunca
-      # impedem o APK de sair (continue-on-error)
+      # Testes automáticos (qualidade, nomes, ordem do VK, leitura dos sites…). O APK sempre é
+      # compilado e guardado; mas, se algum teste falhar, a versão NÃO é publicada no link do APK.
       - name: Testes
+        id: testes
         continue-on-error: true
         run: gradle testDebugUnitTest --no-daemon
+
+      # Resumo dos testes na página da compilação (e cada falha marcada como erro)
+      - name: Resumo dos testes
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          total = falhas = ignorados = 0
+          linhas = []; erros = []
+          for f in sorted(glob.glob("app/build/test-results/testDebugUnitTest/*.xml")):
+              r = ET.parse(f).getroot()
+              nome = r.get("name", "").split(".")[-1]
+              t = int(r.get("tests", 0)); e = int(r.get("failures", 0)) + int(r.get("errors", 0)); s = int(r.get("skipped", 0))
+              total += t; falhas += e; ignorados += s
+              linhas.append(f"| {'❌' if e else '✅'} {nome} | {t - e - s} de {t} |")
+              for c in r.iter("testcase"):
+                  for x in list(c.findall("failure")) + list(c.findall("error")):
+                      msg = (x.get("message") or x.text or "").strip().splitlines()[0][:300] if (x.get("message") or x.text) else ""
+                      erros.append(f"{nome}.{c.get('name')}: {msg}")
+          resumo = [f"## Testes: {total - falhas - ignorados} de {total} passaram" + (" ✅" if not falhas and total else " ❌"), "",
+                    "| Grupo | Passaram |", "|---|---|"] + linhas
+          if erros: resumo += ["", "### Falhas", ""] + [f"- `{e}`" for e in erros]
+          if not total: resumo = ["## Testes: nenhum resultado (a compilação dos testes falhou?) ❌"]
+          open(os.environ["GITHUB_STEP_SUMMARY"], "a").write("\n".join(resumo) + "\n")
+          for e in erros: print("::error title=Teste falhou::" + e.replace("\n", " "))
+          print("\n".join(resumo))
+          PY
 
       # Análise do código (Android Lint) só nos ramos de teste: aponta erros
       # prováveis sem atrasar nem bloquear as versões publicadas.
@@ -62,11 +90,15 @@ jobs:
       # Publica o APK como Release: o link
       # https://github.com/Julio1021/meu-player/releases/latest/download/meu-player.apk
       # sempre baixa a versão mais recente, direto (sem .zip).
+      - name: Aviso — versão não publicada
+        if: github.ref == 'refs/heads/main' && steps.testes.outcome != 'success'
+        run: echo "::error title=Versão não publicada::Algum teste automático falhou; o link do APK continua na versão anterior. Veja o Resumo dos testes."
+
       - name: Preparar APK
         run: cp app/build/outputs/apk/debug/*.apk meu-player.apk
 
       - name: Publicar Release
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && steps.testes.outcome == 'success'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}

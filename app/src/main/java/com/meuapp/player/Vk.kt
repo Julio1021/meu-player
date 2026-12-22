@@ -265,6 +265,19 @@ object Vk {
         arquivos.remove(chave)
     }
 
+    /** Arquivo na qualidade pedida ("max", "eco", "min" ou "hls"). Testada em QualidadeSitesTest. */
+    internal fun escolherArquivo(f: JSONObject, q: String): String? {
+        if (q == "hls") return listOf("hls", "hls_ondemand", "hls_fmp4").firstNotNullOfOrNull { k -> f.optString(k).takeIf { it.startsWith("http") } }
+        val qs = mp4s(f)
+        if (qs.isEmpty()) return null
+        val k = when (q) {
+            "eco" -> qs.lastOrNull { (it.removePrefix("mp4_").toIntOrNull() ?: 0) <= 480 } ?: qs.first()  // a melhor até 480p
+            "min" -> qs.first()                                                                            // a menor
+            else -> qs.last()                                                                              // a maior
+        }
+        return f.optString(k)
+    }
+
     private fun mp4s(f: JSONObject) = f.keys().asSequence().filter { it.startsWith("mp4_") && f.optString(it).startsWith("http") }
         .sortedBy { it.removePrefix("mp4_").toIntOrNull() ?: 0 }.toList()
 
@@ -357,17 +370,7 @@ object Vk {
         val partes = pseudo.removePrefix("https://vkvideo.ru/mp/").split('/')
         val chave = partes.getOrNull(0) ?: return pseudo
         val q = partes.getOrNull(1)?.substringBefore('.') ?: "max"
-        fun escolher(f: JSONObject): String? {
-            if (q == "hls") return listOf("hls", "hls_ondemand", "hls_fmp4").firstNotNullOfOrNull { k -> f.optString(k).takeIf { it.startsWith("http") } }
-            val qs = mp4s(f)
-            if (qs.isEmpty()) return null
-            val k = when (q) {
-                "eco" -> qs.lastOrNull { (it.removePrefix("mp4_").toIntOrNull() ?: 0) <= 480 } ?: qs.first()  // a melhor até 480p
-                "min" -> qs.first()                                                                            // a menor
-                else -> qs.last()                                                                              // a maior
-            }
-            return f.optString(k)
-        }
+        fun escolher(f: JSONObject): String? = escolherArquivo(f, q)
         fun valido(u: String?) = u != null && (Regex("[?&/]expires[=/](\\d+)").find(u)?.groupValues?.get(1)?.toLongOrNull()
             ?.let { e -> (if (e > 10_000_000_000L) e else e * 1000) > System.currentTimeMillis() + 10 * 60_000L } ?: true)
         // link guardado: vale enquanto não vencer e a rede (IP) for a mesma

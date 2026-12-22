@@ -784,7 +784,7 @@ object CursoApi {
     // ------------------------------------------------------------ vídeos
 
     /** "hh:mm:ss", "mm:ss" ou segundos, aceitando fração ("00:07:42.63" = 462 s). */
-    private fun hms(s: String?): Int {
+    internal fun hms(s: String?): Int {
         val p = (s ?: "").trim().split(':').map { it.trim().replace(',', '.').toDoubleOrNull() }
         if (p.isEmpty() || p.any { it == null }) return 0
         val v = p.map { it!! }
@@ -813,7 +813,7 @@ object CursoApi {
     private fun ehAssinado(u: String) = u.startsWith("http") && u.contains("/materiais/sign/")
 
     /** Avalia um bloco: o vídeo (se houver) e o motivo, para o diagnóstico. */
-    private fun avaliar(sb: JSONObject, ordem: Int): Pair<VideoAula?, String> {
+    internal fun avaliar(sb: JSONObject, ordem: Int): Pair<VideoAula?, String> {
         val res = sb.optJSONObject("data")?.optJSONObject("resolved")
             ?: sb.optJSONObject("simple_data")?.optJSONObject("resolved")
         val tipo = sb.optString("type") + "/" + (res?.optString("type")?.ifBlank { "-" } ?: "sem resolved")

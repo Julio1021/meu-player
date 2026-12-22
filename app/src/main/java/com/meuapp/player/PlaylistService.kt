@@ -43,14 +43,20 @@ object PlaylistAtual {
     fun fontePreferida(ctx: android.content.Context, slug: String): String? =
         ctx.getSharedPreferences("fonte_max", android.content.Context.MODE_PRIVATE).getString("r:$slug", null)
 
+    /**
+     * Endereço a tocar no lugar do principal para a qualidade pedida; null = o principal (que já é a
+     * melhor). Testada em QualidadeTest.
+     */
+    internal fun alvo(id: String, modo: String): String? = when (modo) {
+        Qualidade.ECO -> economica[id]
+        Qualidade.MIN -> minima[id] ?: economica[id]
+        else -> melhor[id]
+    }
+
     /** O item na qualidade pedida (baixados tocam sempre do aparelho). */
     fun item(id: String, modo: String): MediaItem? {
         val base = itens[id] ?: return null
-        val alvo = when (modo) {
-            Qualidade.ECO -> economica[id]
-            Qualidade.MIN -> minima[id] ?: economica[id]
-            else -> melhor[id]
-        } ?: return base
+        val alvo = alvo(id, modo) ?: return base
         return base.buildUpon().setUri(alvo)
             .setMimeType(if (CursoApi.ehHls(alvo)) MimeTypes.APPLICATION_M3U8 else null)
             .build()
@@ -89,11 +95,24 @@ object Qualidade {
     fun nosDados(ctx: Context) = if (prefs(ctx).getString("qualidade_dados", ECO) == MIN) MIN else ECO
     fun definirNosDados(ctx: Context, m: String) = prefs(ctx).edit().putString("qualidade_dados", m).apply()
 
-    fun efetiva(ctx: Context) = when (modo(ctx)) {
+    fun efetiva(ctx: Context) = modo(ctx).let { m -> if (m == AUTO) efetiva(m, redeMedida(ctx), nosDados(ctx)) else efetiva(m, false, ECO) }
+
+    /**
+     * A regra (testada em QualidadeTest): o modo escolhido vale como está; no automático,
+     * Wi-Fi comum = máxima, rede medida (dados móveis) = o que foi escolhido para os dados.
+     */
+    fun efetiva(modo: String, redeMedida: Boolean, nosDados: String) = when (modo) {
         MAX -> MAX
         ECO -> ECO
         MIN -> MIN
-        else -> if (redeMedida(ctx)) nosDados(ctx) else MAX
+        else -> if (redeMedida) nosDados else MAX
+    }
+
+    /** Qual variante de um vídeo em partes baixar (lista da melhor para a pior). Testada em QualidadeTest. */
+    fun variante(vs: List<HlsCliente.Variante>, nivel: String): HlsCliente.Variante = when (nivel) {
+        ECO -> vs.firstOrNull { it.altura in 1..480 } ?: vs.last()   // econômica: a melhor até 480p
+        MIN -> vs.last()                                              // economia máxima: a menor
+        else -> vs.first()                                            // máxima
     }
 
     /** Gasta menos que a máxima (econômica ou economia máxima). */

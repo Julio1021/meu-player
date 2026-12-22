@@ -235,6 +235,18 @@ object Ok {
     private val ORDEM = listOf("mobile", "lowest", "low", "sd", "hd", "full", "quad", "ultra")
 
     private class Arquivos(val rede: String, val q: List<Pair<String, String>>)
+
+    /** Arquivo na qualidade pedida; [l] = (nome do OK.ru, endereço) da menor para a maior. Testada em QualidadeSitesTest. */
+    internal fun escolherQualidade(l: List<Pair<String, String>>, q: String): String = when (q) {
+        "eco" -> l.lastOrNull { ORDEM.indexOf(it.first) in 0..3 } ?: l.first()   // a melhor até 480p
+        "min" -> l.first()
+        else -> l.last()
+    }.second
+
+    /** Ordem das qualidades do OK.ru, da menor para a maior (nome desconhecido fica no meio). */
+    internal fun ordenarQualidades(l: List<Pair<String, String>>) =
+        l.sortedBy { (n, _) -> ORDEM.indexOf(n).let { i -> if (i < 0) 3 else i } }
+
     private val arquivos = java.util.concurrent.ConcurrentHashMap<String, Arquivos>()
     @Volatile private var appCtx: Context? = null
 
@@ -273,7 +285,7 @@ object Ok {
         val q = (0 until vs.length()).mapNotNull { vs.optJSONObject(it) }
             .filter { it.optString("url").startsWith("http") && !it.optBoolean("disallowed") }
             .map { it.optString("name") to it.optString("url") }
-            .sortedBy { (n, _) -> ORDEM.indexOf(n).let { i -> if (i < 0) 3 else i } }
+            .let(::ordenarQualidades)
         if (q.isEmpty()) {
             val st = md.optJSONObject("movie")?.optString("status").orEmpty()
             throw IOException("O OK.ru ainda não liberou este vídeo" + (if (st.isNotBlank() && st != "OK") " ($st)" else "") +
@@ -288,14 +300,7 @@ object Ok {
         val partes = pseudo.removePrefix("https://ok.ru/mp/").split('/')
         val id = partes.getOrNull(0) ?: return pseudo
         val q = partes.getOrNull(1)?.substringBefore('.') ?: "max"
-        fun escolher(a: Arquivos): String {
-            val l = a.q
-            return when (q) {
-                "eco" -> l.lastOrNull { ORDEM.indexOf(it.first) in 0..3 } ?: l.first()   // a melhor até 480p
-                "min" -> l.first()
-                else -> l.last()
-            }.second
-        }
+        fun escolher(a: Arquivos): String = escolherQualidade(a.q, q)
         fun valido(u: String) = Regex("[?&/]expires[=/](\\d+)").find(u)?.groupValues?.get(1)?.toLongOrNull()
             ?.let { e -> (if (e > 10_000_000_000L) e else e * 1000) > System.currentTimeMillis() + 10 * 60_000L } ?: true
         arquivos[id]?.let { a -> if (a.rede == redeAtual()) escolher(a).takeIf { valido(it) }?.let { return it } }

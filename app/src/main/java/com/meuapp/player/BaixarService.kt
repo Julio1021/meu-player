@@ -575,12 +575,8 @@ class BaixarService : Service() {
                 } catch (e: Cancelado) { throw e } catch (e: Throwable) { guardarPedaco = true; throw e }
                 h.lista("m3u8").isNotEmpty() || srcHls -> {
                     val vs = h.analisar()   // da melhor para a pior
-                    // econômica: a melhor até 480p; economia máxima: a menor que houver
-                    val v = when (t.p.optString("nivel")) {
-                        Qualidade.ECO -> vs.firstOrNull { it.altura in 1..480 } ?: vs.last()
-                        Qualidade.MIN -> vs.last()
-                        else -> vs.first()
-                    }
+                    // econômica: a melhor até 480p; economia máxima: a menor que houver; senão a melhor
+                    val v = Qualidade.variante(vs, t.p.optString("nivel"))
                     if (vs.size > 1) t.anota("Qualidade escolhida: ${v.rotulo()}")
                     hls(t, h, v.url, v.audio, tmp)
                 }

@@ -370,7 +370,7 @@ object Gran {
     }
 
     /** "1080p" → 1080, "720" → 720, "HD" → 720, "Full HD" → 1080; desconhecido → 0. */
-    private fun altura(rotulo: String): Int {
+    internal fun altura(rotulo: String): Int {
         Regex("(\\d{3,4})").find(rotulo)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
         val r = rotulo.lowercase()
         return when { "full" in r || "fhd" in r -> 1080; "hd" in r -> 720; "sd" in r -> 480; else -> 0 }
@@ -422,6 +422,11 @@ object Gran {
         val curso = original(p[0]); val aula = original(p[1]); val q = p[2].substringBefore('.')
         val fs = info(ctx, curso, aula).fontes
         if (fs.isEmpty()) throw IOException("Esta aula do Gran não tem vídeo próprio para o app tocar (pode ser só PDF ou um vídeo do YouTube).")
+        return escolherFonte(fs, q)
+    }
+
+    /** Fonte na qualidade pedida; [fs] em ordem crescente de altura (0 = desconhecida). Testada em QualidadeSitesTest. */
+    internal fun escolherFonte(fs: List<Pair<Int, String>>, q: String): String {
         val conhecidas = fs.filter { it.first > 0 }
         val escolhida = when (q) {
             "eco" -> conhecidas.lastOrNull { it.first <= 480 } ?: conhecidas.firstOrNull() ?: fs.first()  // a melhor até 480p

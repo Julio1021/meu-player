@@ -133,7 +133,7 @@ object Saude {
         val etapas = try {
             exec.submit(Callable { a.testar(ctx) }).get(a.limiteSeg, TimeUnit.SECONDS)
         } catch (e: TimeoutException) {
-            listOf(Etapa("Teste", Estado.FALHA, "Não terminou em ${a.limiteSeg} segundos: o site está muito lento ou travado.",
+            listOf(Etapa("Teste", Estado.FALHA, "Não terminou em ${if (a.limiteSeg >= 60) "${a.limiteSeg / 60} minutos" else "${a.limiteSeg} segundos"}: o site está muito lento ou travado.",
                 "Teste de novo daqui a pouco. Se continuar, me mande o relatório."))
         } catch (e: Exception) {
             val causa = e.cause ?: e
@@ -255,8 +255,9 @@ object Saude {
         val semLogin = origens.count { it.startsWith("SEM LOGIN") }
         val falhas = origens.count { it.startsWith("ERRO") || it.contains("leitura falhou") } + semLogin
         val doSite = origens.count { it.startsWith("internet") && !it.contains("leitura falhou") }
-        if (estrategia && semLogin > 0) {
-            etapas += Etapa("Vídeos de uma aula", Estado.FALHA, "Login vencido: o site recusou $semLogin parte${if (semLogin == 1) "" else "s"} da aula.",
+        // tudo recusado = login vencido; só uma parte recusada pode ser conteúdo bloqueado daquela parte
+        if (estrategia && semLogin > 0 && doSite == 0) {
+            etapas += Etapa("Vídeos de uma aula", Estado.FALHA, "Login vencido: o site recusou a aula.",
                 "Abra o $site na aba Site, entre na sua conta e teste de novo.")
             return
         }

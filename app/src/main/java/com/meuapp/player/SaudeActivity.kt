@@ -42,6 +42,8 @@ class SaudeActivity : AppCompatActivity() {
     private var total = 0
     private var feitos = 0
     private val principal = Handler(Looper.getMainLooper())
+    /** Teste começado nesta tela (até o fim do último resultado). */
+    private var meuTeste = false
 
     private fun dp(v: Int) = Ui.dp(this, v.toFloat())
     private fun cor(id: Int) = Ui.cor(this, id)
@@ -83,7 +85,7 @@ class SaudeActivity : AppCompatActivity() {
         montarCartoes()
         atualizarResumo()
         // um teste começado antes (tela fechada no meio) continua: acompanha até terminar
-        if (Saude.rodando && testando.isEmpty()) acompanhar()
+        if (Saude.rodando && !meuTeste) acompanhar()
     }
 
     override fun onDestroy() {
@@ -268,7 +270,7 @@ class SaudeActivity : AppCompatActivity() {
     // ------------------------------------------------------------ resumo
 
     private fun atualizarResumo() {
-        val rodando = Saude.rodando
+        val rodando = Saude.rodando || meuTeste
         val rs = alvos.mapNotNull { resultados[it.chave] }
         val estado = when {
             rodando || rs.isEmpty() -> null
@@ -306,7 +308,8 @@ class SaudeActivity : AppCompatActivity() {
     // ------------------------------------------------------------ testar
 
     private fun testar(quais: List<Saude.Alvo>) {
-        if (Saude.rodando || quais.isEmpty()) return
+        if (Saude.rodando || meuTeste || quais.isEmpty()) return
+        meuTeste = true
         total = quais.size; feitos = 0
         testando.clear(); testando.addAll(quais.map { it.chave })
         quais.forEach { preencher(it) }
@@ -323,14 +326,15 @@ class SaudeActivity : AppCompatActivity() {
             })
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
+                meuTeste = false
                 testando.clear()
-                if (!comecou) Ui.aviso(this, "Já tem um teste rodando")
                 alvos.forEach { preencher(it) }
                 atualizarResumo()
                 if (comecou) anunciar()
+                else { Ui.aviso(this, "Já tem um teste rodando: acompanhando"); acompanhar() }
             }
         }.start()
-        principal.post { atualizarResumo() }
+        atualizarResumo()
     }
 
     /** Teste começado antes de abrir a tela: relê os resultados guardados até terminar. */

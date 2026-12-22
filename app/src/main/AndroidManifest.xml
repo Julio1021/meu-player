@@ -126,6 +126,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".SaudeActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".InvestigacaoActivity"
             android:exported="false" />
 

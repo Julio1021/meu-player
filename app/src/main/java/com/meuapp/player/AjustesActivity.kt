@@ -389,6 +389,10 @@ class AjustesActivity : AppCompatActivity() {
         val sobre = secao("Sobre")
         linha(sobre, R.drawable.ms_info, "Meu Player", "Versão ${versaoApp(this)}")
         divisor(sobre)
+        linha(sobre, R.drawable.ms_check_circulo, "Saúde dos sites", Saude.resumo(this)) {
+            startActivity(Intent(this, SaudeActivity::class.java))
+        }
+        divisor(sobre)
         val nErros = Registro.errosRecentes(this)
         linha(sobre, R.drawable.ms_video, "Diagnóstico",
             (if (nErros == 0) "Nenhum erro nas últimas 24 h" else "$nErros erro${if (nErros == 1) "" else "s"} nas últimas 24 h") + "  ·  relatório e testes") {

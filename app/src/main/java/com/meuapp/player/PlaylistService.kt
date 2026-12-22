@@ -359,41 +359,14 @@ class PlaylistService : MediaSessionService() {
         // a troca de endereço vem antes da escolha da fonte: assim o endereço final pode ser
         // um arquivo local, um "data:" (lista do pCloud já com endereços completos) ou internet
         val fonte = ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http)) { spec ->
+            // a regra de cada site fica em AbrirVideo (a mesma que a Saúde dos sites usa para testar)
             val u = spec.uri.toString()
+            val d = AbrirVideo.destino(this, u)
             when {
-                !u.startsWith("http") -> spec
-                // VK Vídeo: endereço fixo do app → link atual do vídeo (vence e vale só para o IP atual)
-                // OK.ru: endereço fixo do app → link atual do arquivo (vence e vale só para o IP atual)
-                Ok.ehPseudo(u) -> spec.withUri(android.net.Uri.parse(Ok.resolver(this, u))).withAdditionalHeaders(Ok.cabecalhos(this))
-                Vk.ehPseudo(u) -> spec.withUri(android.net.Uri.parse(Vk.resolver(this, u))).withAdditionalHeaders(Vk.cabecalhos(this))
-                Vk.ehHostVideo(spec.uri.host ?: "") -> spec.withAdditionalHeaders(Vk.cabecalhos(this))
-                // Gran Cursos: endereço fixo do app → link atual do .mp4 (renovado se vencer)
-                Gran.ehPseudo(u) -> Gran.resolver(this, u).let { f -> spec.withUri(android.net.Uri.parse(f)).withAdditionalHeaders(CursoApi.cabecalhosPara(this, f)) }
-                // pCloud: endereço fixo do app → link atual do arquivo (o do pCloud vence em horas)
-                // Focus Concursos: endereço fixo do app → lista HLS do Panda com endereços completos
-                Focus.ehLista(u) -> spec.withUri(android.net.Uri.parse(Focus.mediaParaPlayer(this, u)))
-                Focus.ehPedaco(u) -> spec   // aberto e decifrado pela FocusFonte
-                Focus.ehPseudo(u) -> spec.withUri(android.net.Uri.parse(Focus.listaParaPlayer(this, u)))
-                Focus.ehHostVideo(spec.uri.host ?: "") -> spec.withAdditionalHeaders(Focus.cabecalhos(this, u))
-                // Direção Concursos: endereço fixo do app → link atual do vídeo (aula com cadeado não toca)
-                Direcao.ehPseudo(u) -> Direcao.resolver(this, u).let { f -> spec.withUri(android.net.Uri.parse(f)).withAdditionalHeaders(Direcao.cabecalhos(this, f)) }
-                Direcao.ehHost(spec.uri.host ?: "") -> spec.withAdditionalHeaders(Direcao.cabecalhos(this, u))
-                PcloudCurso.ehLista(u) -> spec.withUri(android.net.Uri.parse(PcloudCurso.listaParaPlayer(this, u)))
-                PcloudCurso.ehPseudo(u) -> spec.withUri(android.net.Uri.parse(PcloudCurso.resolver(this, u)))
-                (spec.uri.host ?: "").endsWith("grancursosonline.com.br") -> spec.withAdditionalHeaders(CursoApi.cabecalhosPara(this, u))
-                // Concursos: link assinado que vence; renova se preciso (sem login no arquivo)
-                u.contains("cdn.estrategiaconcursos.com.br") -> {
-                    val f = runCatching { CursoApi.urlFresca(this, u) }.getOrDefault(u)
-                    if (f == u) spec else spec.withUri(android.net.Uri.parse(f))
-                }
-                u.contains("/materiais/sign/") -> {
-                    val f = CursoApi.enderecoFinal(this, u)
-                    if (f == u) spec.withAdditionalHeaders(CursoApi.cabecalhosPara(this, u))
-                    else spec.withUri(android.net.Uri.parse(f))
-                }
-                (spec.uri.host ?: "").let { h -> h.endsWith("estrategia.com") || h.endsWith("grupoq.io") || h.endsWith("qconcursos.com") } ->
-                    spec.withAdditionalHeaders(CursoApi.cabecalhosPara(this, u))
-                else -> spec
+                d.url == u && d.cabecalhos.isEmpty() -> spec
+                d.url == u -> spec.withAdditionalHeaders(d.cabecalhos)
+                d.cabecalhos.isEmpty() -> spec.withUri(android.net.Uri.parse(d.url))
+                else -> spec.withUri(android.net.Uri.parse(d.url)).withAdditionalHeaders(d.cabecalhos)
             }
         }
 

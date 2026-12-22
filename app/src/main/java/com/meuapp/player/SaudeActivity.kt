@@ -83,7 +83,7 @@ class SaudeActivity : AppCompatActivity() {
         montarCartoes()
         atualizarResumo()
         // um teste começado antes (tela fechada no meio) continua: acompanha até terminar
-        if (Saude.rodando) acompanhar()
+        if (Saude.rodando && testando.isEmpty()) acompanhar()
     }
 
     override fun onDestroy() {

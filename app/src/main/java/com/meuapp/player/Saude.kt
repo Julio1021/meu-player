@@ -516,23 +516,17 @@ object Saude {
         val copia = File(pastaCopias(ctx), slug)
         if (!copia.exists()) return
         val existia = File(copia, MARCA_EXISTIA).exists()
-        File(copia, MARCA_EXISTIA).delete()
-        // só apaga o que o teste mexeu depois de garantir a cópia de volta
-        val volta = File(pastaCopias(ctx), "$slug.volta")
-        volta.deleteRecursively()
-        if (existia && !copiar(copia, volta)) { volta.deleteRecursively(); return }   // tenta de novo na próxima abertura
         dir.deleteRecursively()
-        if (existia && !volta.renameTo(dir)) copiar(volta, dir)
-        volta.deleteRecursively()
-        copia.deleteRecursively()
+        if (!existia) { copia.deleteRecursively(); return }
+        // mesma pasta do app: mover é instantâneo; se não der, copia — e só apaga a cópia (com a marca)
+        // depois que tudo voltou: se falhar no meio, a próxima abertura tenta de novo sem perder nada
+        if (copia.renameTo(dir)) File(dir, MARCA_EXISTIA).delete()
+        else if (copiar(copia, dir)) { File(dir, MARCA_EXISTIA).delete(); copia.deleteRecursively() }
     }
 
     /** O app fechou no meio de um teste: devolve os dados que ficaram guardados. */
     fun recuperarCopias(ctx: Context) {
-        pastaCopias(ctx).listFiles()?.forEach { f ->
-            if (f.name.endsWith(".volta")) { if (f.name.removeSuffix(".volta") !in emTeste) f.deleteRecursively(); return@forEach }
-            if (f.name !in emTeste) runCatching { devolver(ctx, f.name) }
-        }
+        pastaCopias(ctx).listFiles()?.forEach { f -> if (f.name !in emTeste) runCatching { devolver(ctx, f.name) } }
     }
 
     /** Copia uma pasta inteira mantendo as datas dos arquivos; false se não conseguiu. */

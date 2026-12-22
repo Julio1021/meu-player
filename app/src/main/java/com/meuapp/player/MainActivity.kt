@@ -94,7 +94,7 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var puxar: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
     /** Anúncios bloqueados nesta página (mostrado no menu). */
     @Volatile var bloqueados = 0
-        private set
+        internal set
 
     /** true enquanto o player próprio (inject.js) estiver aberto em tela cheia */
     internal var playerAberto = false

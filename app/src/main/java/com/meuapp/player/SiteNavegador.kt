@@ -133,7 +133,7 @@ internal fun MainActivity.configurarWebView() {
         override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
             Registro.erro(applicationContext, "Site", "O Android encerrou o motor da página (" +
                 (if (Build.VERSION.SDK_INT >= 26 && detail?.didCrash() == true) "falha interna" else "falta de memória") + "); tela recriada")
-            val ui = getSharedPreferences("ui", MODE_PRIVATE)
+            val ui = getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
             val agora = System.currentTimeMillis()
             val seguidas = if (agora - ui.getLong("motorCaiuEm", 0) < 60_000) ui.getInt("motorSeguidas", 0) + 1 else 1
             val ed = ui.edit().putLong("motorCaiuEm", agora).putInt("motorSeguidas", seguidas)
@@ -152,7 +152,7 @@ internal fun MainActivity.configurarWebView() {
             super.doUpdateVisitedHistory(view, url, isReload)
             if (temBarraSite) barraSite.aoMudarEndereco(url)
             if (url != null && (url.startsWith("https://") || url.startsWith("http://"))) {
-                getSharedPreferences("ui", MODE_PRIVATE).edit().putString("ultimaPagina", url).apply()
+                getSharedPreferences("ui", android.content.Context.MODE_PRIVATE).edit().putString("ultimaPagina", url).apply()
                 guardarAcesso(url)
             }
         }

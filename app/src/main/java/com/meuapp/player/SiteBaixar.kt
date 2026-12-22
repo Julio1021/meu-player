@@ -183,7 +183,7 @@ internal fun MainActivity.baixarComDownloadManager(
             if (Build.VERSION.SDK_INT >= 29) setDestinationInExternalPublicDir(pasta, subpasta + nome)
             else setDestinationInExternalFilesDir(this@baixarComDownloadManager, pasta, nome)
         }
-        (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+        (getSystemService(android.content.Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
         aviso("Baixando: $nome")
     } catch (e: Exception) {
         aviso("Não foi possível iniciar o download")

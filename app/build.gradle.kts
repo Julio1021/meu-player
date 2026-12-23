@@ -11,8 +11,8 @@ android {
         applicationId = "com.meuapp.player"
         minSdk = 24
         targetSdk = 35
-        versionCode = 261
-        versionName = "12.9"
+        versionCode = 262
+        versionName = "13.0"
     }
 
     // Chave fixa: sem ela, cada compilação no GitHub gera uma assinatura nova
@@ -38,6 +38,12 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("debug")
         }
+    }
+
+    // Versão compatível: a extensão do navegador moderno leva o espião do app (o mesmo espiao.js
+    // da aba Site), gerado na compilação para nunca ficar diferente do original.
+    sourceSets {
+        getByName("compat") { assets.srcDir(layout.buildDirectory.dir("gerado/gecko-assets")) }
     }
 
     // O motor vem só com as bibliotecas de celular de 64 bits (o celular antigo é de 64 bits); as de
@@ -82,4 +88,20 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // org.json de verdade nos testes (o do Android é só uma "casca" fora do celular)
     testImplementation("org.json:json:20240303")
+}
+
+// espiao.js → assets/mp_gecko/espiao_texto.js (texto do espião numa variável, para a extensão pôr na página)
+val gerarEspiaoGecko by tasks.registering {
+    val entrada = file("src/main/assets/espiao.js")
+    val saida = layout.buildDirectory.file("gerado/gecko-assets/mp_gecko/espiao_texto.js")
+    inputs.file(entrada)
+    outputs.file(saida)
+    doLast {
+        val f = saida.get().asFile
+        f.parentFile.mkdirs()
+        f.writeText("var MP_ESPIAO = " + groovy.json.JsonOutput.toJson(entrada.readText()) + ";\n")
+    }
+}
+tasks.configureEach {
+    if (name.contains("Compat") && (name.contains("Assets") || name.startsWith("lint"))) dependsOn(gerarEspiaoGecko)
 }

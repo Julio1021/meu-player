@@ -50,7 +50,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 // Funções da MainActivity separadas por assunto (o estado continua na Activity).
 
 /** Guarda o curso aberto e o login que o site usa (para as playlists). */
-internal fun MainActivity.guardarAcesso(url: String?) {
+internal fun MainActivity.guardarAcesso(
+    url: String?,
+    // onde ler a página: o navegador do celular (padrão) ou o navegador moderno (versão compatível)
+    avaliar: (String, (String) -> Unit) -> Unit = { js, cb -> avaliar(js) { cb(it ?: "null") } }
+) {
     Regex("(cj|vestibulares)\\.estrategia\\.com/ldi/([^/?#]+)").find(url ?: "")?.groupValues?.let { g ->
         val slug = g[2]
         if (g[1] == "vestibulares") CursoApi.marcarVest(this, slug)
@@ -97,7 +101,7 @@ internal fun MainActivity.guardarAcesso(url: String?) {
     if (VkInvestigacao.eh(url ?: "")) {
         val u = url ?: ""
         CursoApi.salvarCabecalhos(this, emptyMap(), SiteOpcoes.uaCelular(this))
-        webView.evaluateJavascript("JSON.stringify(window.__mpVkTok||{})") { bruto ->
+        avaliar("JSON.stringify(window.__mpVkTok||{})") { bruto ->
             runCatching {
                 val o = JSONObject(JSONTokener(bruto).nextValue() as String)
                 val tok = o.optString("t")
@@ -121,7 +125,7 @@ internal fun MainActivity.guardarAcesso(url: String?) {
     if (Regex("^https://(m\\.)?ok\\.ru/").containsMatchIn(url ?: "")) {
         val u = url ?: ""
         CursoApi.salvarCabecalhos(this, emptyMap(), SiteOpcoes.uaCelular(this))
-        webView.evaluateJavascript("(function(){var h=document.documentElement.innerHTML;" +
+        avaliar("(function(){var h=document.documentElement.innerHTML;" +
             "var m=h.match(/data-user-id=\"(\\d{5,})\"/)||h.match(/currentUserId(?:&quot;|\")\\s*:\\s*(?:&quot;|\")(\\d{5,})/)||h.match(/\\/profile\\/(\\d{5,})\\?st\\.cmd=userPage/);" +
             "return m?m[1]:'';})()") { bruto ->
             val uid = runCatching { JSONTokener(bruto).nextValue() as? String }.getOrNull().orEmpty()
@@ -130,7 +134,7 @@ internal fun MainActivity.guardarAcesso(url: String?) {
                 val slug = Ok.slugDe(uid)
                 val novo = CursoApi.cursos(this).none { it.first == slug }
                 // aparece nas Playlists só quando a pessoa usa a parte de vídeos do site
-                if (novo && !u.contains("/video")) return@evaluateJavascript
+                if (novo && !u.contains("/video")) return@avaliar
                 CursoApi.registrarCurso(this, slug, "OK.ru")
                 if (novo || Regex("/video/(c\\d+|myAlbums)").containsMatchIn(u)) CursoApi.selecionar(this, slug)
             }
@@ -148,7 +152,7 @@ internal fun MainActivity.guardarAcesso(url: String?) {
             "for(var i=0;i<ids.length;i++){var k=(t.texto||'').indexOf(ids[i]);" +
             "if(k>=0){r.push({url:t.url,id:ids[i],trecho:t.texto.slice(Math.max(0,k-300),k+900)});break;}}});" +
             "return JSON.stringify(r.slice(-5));})($ids)"
-        webView.evaluateJavascript(js) { bruto ->
+        avaliar(js) { bruto ->
             runCatching {
                 val a = JSONArray(JSONTokener(bruto).nextValue() as String)
                 for (i in 0 until a.length()) a.optJSONObject(i)?.let { o ->
@@ -157,7 +161,7 @@ internal fun MainActivity.guardarAcesso(url: String?) {
             }
         }
     }
-    webView.evaluateJavascript("JSON.stringify({cj:window.__mpCab||{},ec:window.__mpCabEc||{}})") { bruto ->
+    avaliar("JSON.stringify({cj:window.__mpCab||{},ec:window.__mpCabEc||{}})") { bruto ->
         runCatching {
             val o = JSONObject(JSONTokener(bruto).nextValue() as String)
             val cabEst = if ((url ?: "").contains("vestibulares.estrategia.com")) "cab_vest" else "cab"
@@ -621,7 +625,7 @@ internal fun MainActivity.reconhecerVk(tentativa: Int) {
             } else if (tentativa < 2) {
                 // página do VK ainda aberta: tenta de novo (celular lento, login terminando)
                 principal.postDelayed({
-                    if (!isDestroyed && VkInvestigacao.eh(webView.url ?: "")) reconhecerVk(tentativa + 1)
+                    if (!isDestroyed && VkInvestigacao.eh(paginaAtual())) reconhecerVk(tentativa + 1)
                 }, if (tentativa == 0) 10_000L else 25_000L)
             }
         }
@@ -642,9 +646,59 @@ internal fun MainActivity.reconhecerOk(tentativa: Int, registrar: Boolean) {
                 }
             } else if (tentativa < 2) {
                 principal.postDelayed({
-                    if (!isDestroyed && Regex("^https://(m\\.)?ok\\.ru/").containsMatchIn(webView.url ?: "")) reconhecerOk(tentativa + 1, registrar)
+                    if (!isDestroyed && Regex("^https://(m\\.)?ok\\.ru/").containsMatchIn(paginaAtual())) reconhecerOk(tentativa + 1, registrar)
                 }, if (tentativa == 0) 10_000L else 25_000L)
             }
         }
     }.start()
+}
+
+
+/** Endereço da página aberta na aba Site (no navegador moderno, quando ele está no lugar). */
+internal fun MainActivity.paginaAtual(): String = motorModerno?.url?.takeIf { it.isNotBlank() } ?: webView.url.orEmpty()
+
+/** Pedido visto pelo navegador moderno, no formato do navegador do celular (mesmo tratamento). */
+internal class PedidoModerno(
+    private val endereco: String, private val metodo: String, private val principal: Boolean, private val cab: Map<String, String>
+) : WebResourceRequest {
+    private val uri = Uri.parse(endereco)
+    override fun getUrl(): Uri = uri
+    override fun isForMainFrame() = principal
+    override fun isRedirect() = false
+    override fun hasGesture() = false
+    override fun getMethod() = metodo
+    override fun getRequestHeaders(): Map<String, String> = cab
+}
+
+/**
+ * Versão compatível: o login feito no navegador moderno vale para o app todo. A ponte entrega os
+ * pedidos e as páginas dos sites do app; aqui eles têm o MESMO tratamento da aba Site antiga.
+ */
+internal fun MainActivity.escutarNavegadorModerno(): OuvinteModerno? {
+    val ponte = NavegadorModerno.ponte ?: return null
+    if (!NavegadorModerno.disponivel(this)) return null
+    val o = OuvinteModerno(
+        pedido = { u, metodo, principal, cab -> runCatching { registrarRequisicao(PedidoModerno(u, metodo, principal, cab)) } },
+        ponte = { metodo, dados ->
+            runCatching {
+                when (metodo) {
+                    "direcaoPedido" -> Ponte().direcaoPedido(dados)
+                    "materiaisQc" -> Ponte().materiaisQc(dados)
+                }
+            }
+        },
+        endereco = { u -> NavegadorModerno.ultimaPagina = u; runCatching { URL(u).let { origemPagina = "${it.protocol}://${it.host}" } } },
+        pagina = { u ->
+            // como a aba Site antiga: lê o login da página depois de 4 s, e de novo aos 10 e 25 s
+            val avaliar: (String, (String) -> Unit) -> Unit = { js, cb -> ponte.avaliar(js, cb) }
+            listOf(4_000L, 10_000L, 25_000L).forEach { t ->
+                principal.postDelayed({
+                    if (!isDestroyed && NavegadorModerno.ultimaPagina == u) runCatching { guardarAcesso(u, avaliar) }
+                }, t)
+            }
+            if (u.contains("qconcursos.com", true)) principal.postDelayed({ ponte.executar(JS_MATERIAIS_QC) }, 1500)
+        }
+    )
+    ponte.escutar(o)
+    return o
 }

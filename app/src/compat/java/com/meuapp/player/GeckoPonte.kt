@@ -1,0 +1,158 @@
+package com.meuapp.player
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.webkit.CookieManager
+import org.json.JSONArray
+import org.json.JSONObject
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.WebExtension
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+/**
+ * Ponte entre o navegador moderno (GeckoView) e o resto do app — só na versão compatível.
+ * Uma extensão embutida (assets/mp_gecko) manda, dos sites que o app usa:
+ *  - os cookies → guardados no navegador do app (CookieManager), o mesmo que a aba Site antiga usa;
+ *  - os pedidos (cabeçalhos de login) → o mesmo tratamento da aba Site antiga (registrarRequisicao);
+ *  - o que o espião da página entrega (Direção, Qconcursos).
+ * Assim as Playlists funcionam com o login feito no navegador moderno, como sempre funcionaram.
+ */
+object GeckoPonte : PonteModerna {
+    private const val EXT_ID = "meuplayer@meuapp.com"
+    private const val EXT_URI = "resource://android/assets/mp_gecko/"
+
+    private val ui = Handler(Looper.getMainLooper())
+    private var iniciada = false
+    private var pronta = false
+    private val aoFicarPronta = ArrayList<() -> Unit>()
+    private var porta: WebExtension.Port? = null
+    private var ouvinte: OuvinteModerno? = null
+    private var seq = 0
+    private val pendentes = HashMap<Int, (String) -> Unit>()
+    private var app: Context? = null
+
+    /** Quem recebe os pedidos e as páginas (a tela principal do app). */
+    override fun escutar(o: OuvinteModerno) { ouvinte = o }
+    override fun pararDeEscutar(o: OuvinteModerno) { if (ouvinte === o) ouvinte = null }
+
+    /** Instala a extensão (uma vez). [depois] roda quando ela estiver pronta (ou em até 4 s). */
+    fun iniciar(ctx: Context, runtime: GeckoRuntime, depois: () -> Unit) {
+        app = ctx.applicationContext
+        if (pronta) { depois(); return }
+        aoFicarPronta += depois
+        if (iniciada) return
+        iniciada = true
+        ui.postDelayed({ liberar() }, 4000)   // não deixa a página esperando se algo demorar
+        runCatching {
+            runtime.webExtensionController.ensureBuiltIn(EXT_URI, EXT_ID).accept({ ext ->
+                ext?.setMessageDelegate(mensagens, "meuplayer")
+                ui.post { liberar() }
+            }, { e ->
+                Registro.erro(ctx, "Navegador moderno", "a ponte do login não instalou: ${e?.message}")
+                ui.post { liberar() }
+            })
+        }.onFailure { Registro.erro(ctx, "Navegador moderno", "a ponte do login não instalou: ${it.message}"); liberar() }
+    }
+
+    private fun liberar() {
+        if (pronta) return
+        pronta = true
+        val l = ArrayList(aoFicarPronta); aoFicarPronta.clear()
+        l.forEach { runCatching { it() } }
+    }
+
+    /** Avalia [js] (uma expressão) na página aberta; devolve o resultado em JSON, como o navegador antigo. */
+    override fun avaliar(js: String, cb: (String) -> Unit) {
+        val p = porta
+        if (p == null) { cb("null"); return }
+        val id = ++seq
+        pendentes[id] = cb
+        runCatching { p.postMessage(JSONObject().put("tipo", "avaliar").put("id", id).put("js", js)) }
+            .onFailure { pendentes.remove(id)?.invoke("null"); return }
+        ui.postDelayed({ pendentes.remove(id)?.invoke("null") }, 5000)
+    }
+
+    /** Roda [js] na página aberta (sem resultado). */
+    override fun executar(js: String) {
+        runCatching { porta?.postMessage(JSONObject().put("tipo", "executar").put("js", js)) }
+    }
+
+    fun sincronizar() { runCatching { porta?.postMessage(JSONObject().put("tipo", "sincronizar")) } }
+
+    /** Avisos das telas com o navegador moderno. */
+    fun mudouEndereco(url: String) { runCatching { ouvinte?.endereco?.invoke(url) } }
+    fun paginaCarregada(url: String) { runCatching { ouvinte?.pagina?.invoke(url) }; sincronizar() }
+
+    // ---------------------------------------------------------------- mensagens da extensão
+
+    private val mensagens = object : WebExtension.MessageDelegate {
+        override fun onConnect(port: WebExtension.Port) {
+            porta = port
+            port.setDelegate(object : WebExtension.PortDelegate {
+                override fun onPortMessage(message: Any, port: WebExtension.Port) {
+                    val m = message as? JSONObject ?: return
+                    ui.post { runCatching { tratar(m) }.onFailure { e -> app?.let { Registro.erro(it, "Navegador moderno", "ponte: ${e.message}") } } }
+                }
+                override fun onDisconnect(port: WebExtension.Port) { if (porta === port) porta = null }
+            })
+        }
+    }
+
+    private fun tratar(m: JSONObject) {
+        when (m.optString("tipo")) {
+            "pedido" -> {
+                val o = ouvinte ?: return
+                val cab = HashMap<String, String>()
+                m.optJSONObject("cab")?.let { c -> c.keys().forEach { k -> cab[k] = c.optString(k) } }
+                o.pedido(m.optString("url"), m.optString("metodo", "GET"), m.optBoolean("principal"), cab)
+            }
+            "cookies" -> guardarCookies(m.optJSONArray("lista") ?: JSONArray(), m.optBoolean("completo"))
+            "resultado" -> pendentes.remove(m.optInt("id"))?.invoke(m.optString("valor", "null"))
+            "ponte" -> ouvinte?.ponte?.invoke(m.optString("metodo"), m.optString("dados"))
+            "espiao" -> app?.getSharedPreferences("navegador_moderno", Context.MODE_PRIVATE)?.edit()
+                ?.putBoolean("espiao_ok", m.optBoolean("ok"))?.putString("espiao_site", m.optString("site"))?.apply()
+        }
+    }
+
+    // ---------------------------------------------------------------- cookies → navegador do app
+
+    private val formatoData = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US).apply { timeZone = TimeZone.getTimeZone("GMT") }
+
+    private fun guardarCookies(lista: JSONArray, completo: Boolean) {
+        val cm = CookieManager.getInstance()
+        val sites = HashSet<String>()
+        var n = 0
+        for (i in 0 until lista.length()) {
+            val c = lista.optJSONObject(i) ?: continue
+            val nome = c.optString("nome"); if (nome.isEmpty()) continue
+            val dominio = c.optString("dominio").trim(); if (dominio.isEmpty()) continue
+            val host = dominio.removePrefix(".")
+            val caminho = c.optString("caminho", "/").ifBlank { "/" }
+            val url = "https://$host$caminho"
+            val sb = StringBuilder("$nome=${c.optString("valor")}; Path=$caminho")
+            if (!c.optBoolean("soHost")) sb.append("; Domain=$dominio")
+            if (c.optBoolean("removido")) sb.append("; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT")
+            else if (!c.optBoolean("sessao") && c.optDouble("expira", 0.0) > 0)
+                sb.append("; Expires=").append(formatoData.format(Date((c.optDouble("expira") * 1000).toLong())))
+            if (c.optBoolean("seguro")) sb.append("; Secure")
+            if (c.optBoolean("soHttp")) sb.append("; HttpOnly")
+            when (c.optString("mesmoSite")) {
+                "no_restriction" -> if (c.optBoolean("seguro")) sb.append("; SameSite=None")
+                "lax" -> sb.append("; SameSite=Lax")
+                "strict" -> sb.append("; SameSite=Strict")
+            }
+            runCatching { cm.setCookie(url, sb.toString()); n++; sites += base(host) }
+        }
+        runCatching { cm.flush() }
+        if (n > 0) app?.getSharedPreferences("navegador_moderno", Context.MODE_PRIVATE)?.edit()?.apply {
+            putLong("sinc_em", System.currentTimeMillis())
+            if (completo) putString("sinc_sites", sites.sorted().joinToString(", ")).putInt("sinc_n", n)
+        }?.apply()
+    }
+
+    private fun base(host: String) = host.split('.').takeLast(if (host.endsWith(".com.br")) 3 else 2).joinToString(".")
+}

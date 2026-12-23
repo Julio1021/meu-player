@@ -78,6 +78,8 @@ class MainActivity : AppCompatActivity() {
 
     /** Navegador moderno no lugar do navegador do celular (só na versão compatível, em celular antigo). */
     internal var motorModerno: MotorModerno? = null
+    /** Recebe o login/pedidos do navegador moderno (versão compatível). */
+    private var ouvinteModerno: OuvinteModerno? = null
     /** O painel de favoritos/atalhos da barra de endereço está aberto. */
     internal var painelSiteAberto = false
     internal lateinit var chromeClient: WebChromeClient
@@ -564,6 +566,7 @@ class MainActivity : AppCompatActivity() {
             setMargins(0, 0, Ui.dp(this@MainActivity, 16f), Ui.dp(this@MainActivity, 92f))
         })
         barra.extra = fab
+        ouvinteModerno = runCatching { escutarNavegadorModerno() }.getOrNull()
         if (NavegadorModerno.naAba(this)) ligarMotorModerno(fab)
         intent?.let { tratarAcao(it) }
 
@@ -676,6 +679,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         motorModerno?.fechar(); motorModerno = null
+        ouvinteModerno?.let { o -> NavegadorModerno.ponte?.pararDeEscutar(o) }; ouvinteModerno = null
         principal.removeCallbacksAndMessages(null)
         vigiaRede?.let { cb -> runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
         vigiaRede = null

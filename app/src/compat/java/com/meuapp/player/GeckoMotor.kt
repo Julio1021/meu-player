@@ -47,6 +47,8 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
     private var telaCheia = false
     private var urlAtual = ""
     private var ultimoY = 0
+    private var pronto = false
+    private var aAbrir: String? = null
     private val prefs = act.getSharedPreferences("navegador_moderno", Context.MODE_PRIVATE)
 
     private fun dp(v: Int) = Ui.dp(act, v.toFloat())
@@ -121,9 +123,14 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
         s.open(runtime)
         gecko.setSession(s)
         sessao = s
+        // a primeira página espera a ponte do login ficar pronta (até 4 s), para nada escapar
+        GeckoPonte.iniciar(act, runtime) {
+            pronto = true
+            aAbrir?.let { aAbrir = null; irPara(it) }
+        }
     }
 
-    override fun abrir(url: String) { irPara(url) }
+    override fun abrir(url: String) { if (pronto) irPara(url) else aAbrir = url }
 
     /** Texto da barra: endereço (com ou sem https://) ou pesquisa no Google. */
     private fun irPara(t: String) {
@@ -156,6 +163,7 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
             urlAtual = url.orEmpty()
             if (!endereco.hasFocus()) endereco.setText(urlAtual)
             if (urlAtual.startsWith("http")) prefs.edit().putString("ultima", urlAtual).apply()
+            GeckoPonte.mudouEndereco(urlAtual)
         }
 
         override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { podeVoltar = canGoBack }
@@ -186,7 +194,10 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
             progresso.progress = progress
             progresso.visibility = if (progress in 1..99) View.VISIBLE else View.INVISIBLE
         }
-        override fun onPageStop(session: GeckoSession, success: Boolean) { progresso.visibility = View.INVISIBLE }
+        override fun onPageStop(session: GeckoSession, success: Boolean) {
+            progresso.visibility = View.INVISIBLE
+            if (success && urlAtual.startsWith("http")) GeckoPonte.paginaCarregada(urlAtual)
+        }
     }
 
     private val rolagem = object : GeckoSession.ScrollDelegate {

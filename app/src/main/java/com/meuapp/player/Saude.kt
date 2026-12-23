@@ -510,7 +510,7 @@ object Saude {
                 if (esperando > 0) "$esperando esperando o Wi-Fi" else null
             ).joinToString(" · ").ifEmpty { "Nenhum com problema" },
             if (falhos > 0 || envios > 0) "Abra Meus downloads e toque em \"Tentar de novo\" nos que falharam." else null)
-        return listOf(espaco, baixar, navegador(ctx), paginas(ctx))
+        return listOfNotNull(espaco, baixar, navegador(ctx), paginas(ctx), errosDaPagina(ctx))
     }
 
     /** Navegador interno (o que mostra a aba Site): qual app faz esse papel, se é antigo e o Modo compatível. */
@@ -541,6 +541,22 @@ object Saude {
         }
     }
 
+    /**
+     * Erros que a programação das páginas informou nas últimas 24 h, um por linha (ex.: uma função que
+     * o navegador interno antigo não conhece). É o que mostra por que um site fica "girando" ou sem visual.
+     */
+    private fun errosDaPagina(ctx: Context): Etapa? {
+        val es = FalhasPagina.recentes(ctx, 24).filter { it.tipo == FalhasPagina.PAGINA && !FalhasPagina.ehRastreador(it.servidor) }
+            .distinctBy { it.servidor + it.detalhe }.take(8)
+        if (es.isEmpty()) return null
+        val porSite = es.groupBy { it.pagina.ifBlank { it.servidor } }
+        val texto = porSite.entries.joinToString("\n") { (site, l) ->
+            "$site:\n" + l.joinToString("\n") { "   – ${it.detalhe}" + if (it.servidor != site) " [${it.servidor}]" else "" }
+        }
+        return Etapa("Erros das páginas", Estado.AVISO, texto,
+            "Se um desses sites fica girando ou sem visual, toque em \"Copiar relatório\" e me envie: estes erros mostram o que falta.")
+    }
+
     /** O que não carregou nas páginas da aba Site nas últimas 24 h (certificado, rede…). */
     private fun paginas(ctx: Context): Etapa {
         val fs = FalhasPagina.recentes(ctx, 24)
@@ -554,7 +570,7 @@ object Saude {
         return Etapa("Páginas da aba Site", Estado.OK,
             if (outras.isEmpty()) "Nenhuma falha de carregamento nas últimas 24 h"
             else "Carregando normalmente (${outras.size} servidor${if (outras.size == 1) "" else "es"} com falhas pontuais: " +
-                outras.take(3).joinToString(", ") { it.servidor } + ")")
+                outras.take(4).joinToString("; ") { "${it.servidor} — ${it.detalhe}" } + ")")
     }
 
     // ------------------------------------------------------------ dados do curso intocados

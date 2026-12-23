@@ -16,6 +16,8 @@ object FalhasPagina {
     const val CERTIFICADO = "certificado"
     const val REDE = "rede"
     const val ERRO = "erro"
+    /** Erro informado pela própria página (programação do site), ex.: "x.at is not a function". */
+    const val PAGINA = "pagina"
 
     private const val MAX = 40
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("site_falhas", Context.MODE_PRIVATE)
@@ -28,7 +30,9 @@ object FalhasPagina {
         // o mesmo servidor com o mesmo problema há pouco: só atualiza a hora (uma página pede dezenas de arquivos)
         for (i in a.length() - 1 downTo maxOf(0, a.length() - 10)) {
             val o = a.optJSONObject(i) ?: continue
-            if (o.optString("s") == s && o.optString("k") == tipo && agora - o.optLong("t") < 10 * 60_000L) {
+            // erros da página: cada mensagem diferente conta (são eles que dizem o que falta no navegador)
+            val mesmo = o.optString("s") == s && o.optString("k") == tipo && (tipo != PAGINA || o.optString("d") == detalhe.take(160))
+            if (mesmo && agora - o.optLong("t") < 10 * 60_000L) {
                 o.put("t", agora).put("p", pagina ?: o.optString("p")).put("n", o.optInt("n", 1) + 1)
                 prefs(ctx).edit().putString("lista", a.toString()).apply()
                 return

@@ -230,7 +230,7 @@ internal fun MainActivity.configurarWebView() {
                         else -> FalhasPagina.ERRO
                     }
                     FalhasPagina.anotar(applicationContext, request?.url?.host, webView.url?.let { android.net.Uri.parse(it).host }, tipo,
-                        desc.ifBlank { "erro $c" })
+                        desc.ifBlank { "erro $c" } + (request?.url?.lastPathSegment?.take(40)?.let { " · $it" } ?: ""))
                 }
                 return
             }
@@ -300,10 +300,15 @@ internal fun MainActivity.configurarWebView() {
         override fun onConsoleMessage(m: android.webkit.ConsoleMessage?): Boolean {
             runCatching {
                 if (m?.messageLevel() != android.webkit.ConsoleMessage.MessageLevel.ERROR) return@runCatching
-                val t = m.message() ?: return@runCatching
-                if (Regex("integrity|Refused to apply|stylesheet|ChunkLoadError|Loading CSS chunk|CORS|SyntaxError", RegexOption.IGNORE_CASE).containsMatchIn(t))
-                    FalhasPagina.anotar(applicationContext, webView.url?.let { android.net.Uri.parse(it).host }, null, FalhasPagina.ERRO,
-                        "página: " + Registro.semSegredos(t).take(150))
+                val t = m.message()?.trim().orEmpty()
+                if (t.isEmpty()) return@runCatching
+                // de onde veio o erro (só o servidor e o nome do arquivo, sem endereço completo)
+                val fonte = runCatching { android.net.Uri.parse(m.sourceId()) }.getOrNull()
+                val arquivo = fonte?.lastPathSegment?.take(40)
+                val servidor = fonte?.host?.takeIf { it.isNotBlank() } ?: webView.url?.let { android.net.Uri.parse(it).host }
+                if (servidor != null && FalhasPagina.ehRastreador(servidor)) return@runCatching
+                FalhasPagina.anotar(applicationContext, servidor, webView.url?.let { android.net.Uri.parse(it).host }, FalhasPagina.PAGINA,
+                    Registro.semSegredos(t).take(130) + (arquivo?.let { " ($it:${m.lineNumber()})" } ?: ""))
             }
             return false
         }

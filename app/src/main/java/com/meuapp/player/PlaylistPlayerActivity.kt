@@ -175,6 +175,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         rotulosAcoes.forEach { t -> if (kotlin.math.abs(t.textSize - android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, sp, dm)) > 0.5f) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sp) }
     }
     internal lateinit var pFlutuar: Acao
+    /** O círculo do botão do fone, que trava a tela quando segurado. */
+    internal var botaoFoneSegurar: BotaoSegurar? = null
 
     /** Ao sair do app: janela flutuante (true) ou só continuar tocando em segundo plano (false). */
     internal fun flutuarAoSair() = getSharedPreferences("player", MODE_PRIVATE).getBoolean("flutuar_ao_sair", true)
@@ -185,8 +187,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         pFlutuar.icone.setImageResource(if (ligado) R.drawable.ms_flutuar else R.drawable.ms_segundo_plano)
         pFlutuar.rotulo.text = if (ligado) "Flutuante" else "2º plano"
         pFlutuar.icone.imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone))
-        pFlutuar.caixa.contentDescription = if (ligado) "Ao sair: janela flutuante. Toque para só tocar em segundo plano"
-            else "Ao sair: continua tocando em segundo plano. Toque para usar a janela flutuante"
+        pFlutuar.caixa.contentDescription = (if (ligado) "Ao sair: janela flutuante. Toque para só tocar em segundo plano"
+            else "Ao sair: continua tocando em segundo plano. Toque para usar a janela flutuante") + ". Segure para travar a tela"
+        botaoFoneSegurar?.contentDescription = pFlutuar.caixa.contentDescription
     }
 
     internal fun alternarFlutuar() {
@@ -278,6 +281,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         super.onPause()
         runCatching { sensor.disable() }
         if (::atalhoTopo.isInitialized) atalhoTopo.cancelar()
+        botaoFoneSegurar?.cancelar()
     }
 
     internal fun dp(v: Int) = Ui.dp(this, v.toFloat())
@@ -441,8 +445,25 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             elevation = if (App.brilho is TemaVidro) 0f else dp(2).toFloat()
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         }
-        fun acao(icone: Int, nome: String, f: () -> Unit): Acao {
-            val i = ImageView(this).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) }
+        // segurar != null: o círculo também trava a tela quando segurado (anel em volta, como o botão de topo)
+        fun acao(icone: Int, nome: String, segurar: (() -> Unit)? = null, f: () -> Unit): Acao {
+            val bs = segurar?.let { aoTravar ->
+                BotaoSegurar(this, icone, cor(R.color.mp_icone)).apply {
+                    duracaoMs = 1800L
+                    val destaque = cor(R.color.mp_destaque)
+                    corAnel = (App.brilho.ativo ?: destaque) or 0xFF000000.toInt()
+                    corTrilho = (destaque and 0x00FFFFFF) or 0x2E000000
+                    setOnClickListener { f() }
+                    aoComecar = { performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY) }
+                    aoMarcar = { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) }
+                    aoCompletar = {
+                        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                        aoTravar()
+                        if (!travado) reiniciar()
+                    }
+                }
+            }
+            val i = bs?.icone ?: ImageView(this).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) }
             val r = TextView(this).apply {
                 text = nome; textSize = 12.5f; gravity = Gravity.CENTER
                 setTextColor(cor(R.color.mp_texto2)); maxLines = 1
@@ -459,13 +480,19 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                 setOnClickListener { f() }
             }
             // ícone num círculo: suave quando desligado, preenchido na cor do tema quando ligado
-            val circulo = FrameLayout(this).apply {
+            val circulo = (bs ?: FrameLayout(this)).apply {
                 background = Ui.fundo(circuloInativo(), dp(23).toFloat())
                 foreground = android.graphics.drawable.RippleDrawable(
                     ColorStateList.valueOf((cor(R.color.mp_destaque) and 0x00FFFFFF) or 0x33000000), null,
                     Ui.fundo(Color.WHITE, dp(23).toFloat()))
             }
-            circulo.addView(i, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            if (bs == null) circulo.addView(i, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            else {
+                cx.clipChildren = false; cx.clipToPadding = false; acoes.clipChildren = false; acoes.clipToPadding = false   // o anel fica fora do círculo
+                // leitor de tela: tocar duas vezes faz o de sempre; tocar duas vezes e segurar trava
+                ViewCompat.replaceAccessibilityAction(bs, androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
+                    "travar a tela") { _, _ -> segurar?.invoke(); true }
+            }
             cx.addView(circulo, LinearLayout.LayoutParams(dp(46), dp(46)))
             cx.addView(r, LinearLayout.LayoutParams(-1, dp(20)).apply { topMargin = dp(7) })
             // toque: o círculo afunda de leve e volta
@@ -490,7 +517,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         pQualidade = acao(R.drawable.ms_qualidade, "Qualidade") { escolherQualidade() }
         pTimer = acao(R.drawable.ms_timer, "Timer") { escolherTimer() }
         pBaixar = acao(R.drawable.ms_baixar, "Baixar") { baixarEste() }
-        pFlutuar = acao(R.drawable.ms_flutuar, "Flutuante") { alternarFlutuar() }
+        // segurar o botão do fone (2º plano / Flutuante) trava a tela
+        pFlutuar = acao(R.drawable.ms_flutuar, "Flutuante", segurar = { travar() }) { alternarFlutuar() }
+        botaoFoneSegurar = pFlutuar.icone.parent as? BotaoSegurar
         pintarFlutuar()
         conteudo.addView(acoes, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(14), dp(12), dp(2)) })
         avisoNotif = LinearLayout(this).apply {
@@ -579,6 +608,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         if (travado && (emPip || (!travaRetrato && !cheia))) destravarDeVez()
         // a lista sumiu (tela cheia ou janela flutuante): o segurar do botão de topo para
         if (cheia && ::atalhoTopo.isInitialized) atalhoTopo.cancelar()
+        if (cheia) botaoFoneSegurar?.cancelar()
         botaoListaTopo.visibility = if (cheia) View.VISIBLE else View.GONE
         topo.visibility = if (emPip || travado) View.GONE else View.VISIBLE
         vista.useController = !emPip && !travado

@@ -49,6 +49,9 @@ class BotaoSegurar(ctx: Context, icone: Int, corIcone: Int) : FrameLayout(ctx) {
     private enum class Estado { PARADO, ESPERANDO, SEGURANDO, VOLTANDO, COMPLETO }
     private var estado = Estado.PARADO
 
+    /** O ícone do botão (para trocar a imagem ou a cor por fora). */
+    val icone: ImageView get() = seta
+
     /** Dedo no botão, antes de completar: o botão não deve sumir agora. */
     val segurando get() = estado == Estado.ESPERANDO || estado == Estado.SEGURANDO
 

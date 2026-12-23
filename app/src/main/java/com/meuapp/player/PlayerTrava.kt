@@ -158,6 +158,7 @@ internal fun PlaylistPlayerActivity.destravarDeVez() {
     }
     barra?.bloqueada = paisagem || emPip
     if (temAtalhoTopo) atalhoTopo.reiniciar()
+    botaoFoneSegurar?.reiniciar()
     painel.post { atualizarAtalhos() }
     if (!emPip) {
         topo.visibility = View.VISIBLE

@@ -39,7 +39,8 @@ object CompatSite {
         val p = ctx.getSharedPreferences("site", Context.MODE_PRIVATE)
         // 12.5: a proteção da 12.3 pode ter tirado sites do modo compatível por um problema já corrigido
         if (!p.getBoolean("compat_v3", false)) p.edit().remove("compat_fora").putBoolean("compat_v3", true).apply()
-        return precisa(ctx) && p.getBoolean("compat", true)
+        // 12.8: desligado por padrão (o navegador moderno da versão compatível resolve melhor)
+        return precisa(ctx) && p.getBoolean("compat2", false)
     }
 
     /** Sites tirados do modo compatível (para a Saúde dos sites mostrar). */
@@ -187,7 +188,7 @@ object CompatSite {
     /** Volta o modo compatível em todos os sites (ao religar o interruptor). */
     fun liberarTodos(ctx: Context) = ctx.getSharedPreferences("site", Context.MODE_PRIVATE).edit().remove("compat_fora").apply()
     fun definir(ctx: Context, v: Boolean) {
-        ctx.getSharedPreferences("site", Context.MODE_PRIVATE).edit().putBoolean("compat", v).apply()
+        ctx.getSharedPreferences("site", Context.MODE_PRIVATE).edit().putBoolean("compat2", v).apply()
         if (v) liberarTodos(ctx)
         synchronized(prontos) { prontos.clear() }
     }

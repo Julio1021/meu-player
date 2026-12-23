@@ -11,8 +11,8 @@ android {
         applicationId = "com.meuapp.player"
         minSdk = 24
         targetSdk = 35
-        versionCode = 259
-        versionName = "12.7"
+        versionCode = 260
+        versionName = "12.8"
     }
 
     // Chave fixa: sem ela, cada compilação no GitHub gera uma assinatura nova
@@ -29,6 +29,23 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+        }
+        // Versão compatível (meu-player-compat.apk): a mesma do app + o navegador moderno embutido
+        // (GeckoView, motor do Firefox), para celulares com navegador interno antigo. Mesmo id e
+        // mesma assinatura: uma instala por cima da outra. A versão normal (debug) não muda nada.
+        create("compat") {
+            initWith(getByName("debug"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("debug")
+        }
+    }
+
+    // O motor vem com as bibliotecas de celular (64 e 32 bits); as de computador (x86) ficam de fora.
+    // Comprimidas no APK (o app normal não tem nenhuma, então nada muda nele).
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            excludes += listOf("lib/x86/**", "lib/x86_64/**")
         }
     }
 
@@ -57,6 +74,9 @@ dependencies {
     implementation("androidx.media3:media3-effect:1.5.1")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+
+    // só na versão compatível (ver buildTypes "compat")
+    "compatImplementation"("org.mozilla.geckoview:geckoview:156.0.20260909172920")
 
     testImplementation("junit:junit:4.13.2")
     // org.json de verdade nos testes (o do Android é só uma "casca" fora do celular)

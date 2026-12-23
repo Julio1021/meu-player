@@ -532,16 +532,19 @@ object Saude {
         val compat = CompatSite.ligado(ctx)
         val travado = if (doFabricante) " — o fabricante não deixa atualizar" else " (antigo)"
         val fora = CompatSite.sitesFora(ctx)
+        val moderno = if (NavegadorModerno.disponivel(ctx)) " · Navegador moderno embutido: disponível (menu da aba Site › Abrir no navegador moderno)"
+            else " · Navegador moderno: só na versão compatível do app (meu-player-compat.apk)"
         return when {
             compat -> Etapa("Navegador interno", Estado.OK, "$texto$travado · Modo compatível ligado: " +
                 "${CompatSite.convertidos} arquivo${if (CompatSite.convertidos == 1) "" else "s"} de visual convertido${if (CompatSite.convertidos == 1) "" else "s"} desde que o app abriu" +
                 " (pedidos: ${CompatSite.pedidos}, sem cópia: ${CompatSite.semCopia}; script ${if (CompatSite.scriptNoComeco) "no começo" else "ao aparecer"} da página)" +
                 (CompatSite.motivo?.let { " · última falha: $it" } ?: "") +
-                if (fora.isNotEmpty()) " · desligado em: ${fora.joinToString(", ")} (a página recarregava)" else "")
-            doFabricante -> Etapa("Navegador interno", Estado.AVISO, "$texto$travado · Modo compatível desligado",
-                "Ligue o \"Modo compatível\" no menu da aba Site para os sites modernos aparecerem com o visual.")
-            else -> Etapa("Navegador interno", Estado.AVISO, "$texto$travado · Modo compatível desligado",
-                "Atualize o \"$app\" na Play Store, ou ligue o \"Modo compatível\" no menu da aba Site.")
+                (if (fora.isNotEmpty()) " · desligado em: ${fora.joinToString(", ")} (a página recarregava)" else "") + moderno)
+            NavegadorModerno.disponivel(ctx) -> Etapa("Navegador interno", Estado.OK, "$texto$travado$moderno")
+            doFabricante -> Etapa("Navegador interno", Estado.AVISO, "$texto$travado$moderno",
+                "Para sites modernos que não abrem direito na aba Site, instale a versão compatível do app (meu-player-compat.apk).")
+            else -> Etapa("Navegador interno", Estado.AVISO, "$texto$travado$moderno",
+                "Atualize o \"$app\" na Play Store, ou instale a versão compatível do app (meu-player-compat.apk).")
         }
     }
 

@@ -272,6 +272,10 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
             CompatSite.definir(act, it)
             principal?.let { m -> CompatSite.aplicarNoNavegador(m, m.webView); m.webView.reload() }
         }
+        if (NavegadorModerno.disponivel(act)) item(corpo, R.drawable.ms_abrir_fora, "Abrir no navegador moderno",
+            "Para sites que não abrem direito aqui (motor do Firefox, embutido no app)") {
+            folha.dismiss(); NavegadorModerno.abrir(act, atual)
+        }
         val n = principal?.bloqueados ?: 0
         chave(corpo, R.drawable.ms_ocultar, "Bloquear pop-ups e anúncios",
             if (n > 0) "$n bloqueado${if (n == 1) "" else "s"} nesta página" else "Janelas que abrem sozinhas e propagandas", SiteOpcoes.bloquear(act)) {

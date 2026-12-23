@@ -97,6 +97,16 @@ jobs:
       - name: Preparar APK
         run: cp app/build/outputs/apk/debug/*.apk meu-player.apk
 
+      # Versão compatível: o mesmo app + navegador moderno embutido (para celular com navegador
+      # interno antigo). Se ela falhar, a versão normal é publicada do mesmo jeito.
+      - name: Compilar versão compatível
+        id: compat
+        continue-on-error: true
+        run: |
+          gradle assembleCompat --no-daemon
+          cp app/build/outputs/apk/compat/*.apk meu-player-compat.apk
+          ls -la meu-player.apk meu-player-compat.apk
+
       - name: Publicar Release
         if: github.ref == 'refs/heads/main' && steps.testes.outcome == 'success'
         uses: softprops/action-gh-release@v2
@@ -104,5 +114,8 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: Meu Player (build ${{ github.run_number }})
           body: "Compilado do commit ${{ github.sha }}"
-          files: meu-player.apk
+          files: |
+            meu-player.apk
+            meu-player-compat.apk
+          fail_on_unmatched_files: false
           make_latest: true

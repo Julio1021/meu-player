@@ -76,7 +76,7 @@ dependencies {
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
 
     // só na versão compatível (ver buildTypes "compat")
-    "compatImplementation"("org.mozilla.geckoview:geckoview:+")
+    "compatImplementation"("org.mozilla.geckoview:geckoview:133.+")
 
     testImplementation("junit:junit:4.13.2")
     // org.json de verdade nos testes (o do Android é só uma "casca" fora do celular)

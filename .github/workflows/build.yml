@@ -103,8 +103,9 @@ jobs:
         id: compat
         continue-on-error: true
         run: |
+          # o que o navegador moderno traz junto (e se muda a versão de alguma biblioteca do app)
+          gradle -q :app:dependencies --configuration compatRuntimeClasspath --no-daemon | grep -E "geckoview|->" | sort -u | head -60 || true
           gradle assembleCompat --no-daemon
-          gradle -q :app:dependencies --configuration compatRuntimeClasspath --no-daemon | grep -i "geckoview" | head -3 || true
           cp app/build/outputs/apk/compat/*.apk meu-player-compat.apk
           ls -la meu-player.apk meu-player-compat.apk
 

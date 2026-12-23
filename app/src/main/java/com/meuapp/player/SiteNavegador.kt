@@ -194,10 +194,36 @@ internal fun MainActivity.configurarWebView() {
             return true
         }
 
+        // certificado recusado (página ou parte dela): anota para a Saúde dos sites e recusa, como o padrão
+        override fun onReceivedSslError(view: WebView?, handler: android.webkit.SslErrorHandler?, error: android.net.http.SslError?) {
+            runCatching {
+                FalhasPagina.anotar(applicationContext, android.net.Uri.parse(error?.url ?: "").host,
+                    webView.url?.let { android.net.Uri.parse(it).host }, FalhasPagina.CERTIFICADO, FalhasPagina.motivoSsl(error))
+            }
+            handler?.cancel()
+        }
+
         override fun onReceivedError(
             view: WebView?, request: WebResourceRequest?, error: WebResourceError?
         ) {
-            if (request?.isForMainFrame != true) return
+            if (request?.isForMainFrame != true) {
+                // parte da página que não carregou (visual, imagem, script): anota o servidor e o motivo
+                runCatching {
+                    val c = error?.errorCode ?: 0
+                    val desc = error?.description?.toString().orEmpty()
+                    if (c == android.webkit.WebViewClient.ERROR_UNKNOWN && desc.contains("ERR_ABORTED")) return@runCatching
+                    if (desc.contains("ERR_BLOCKED_BY_CLIENT") || desc.contains("ERR_CACHE_MISS")) return@runCatching
+                    val tipo = when {
+                        c == android.webkit.WebViewClient.ERROR_FAILED_SSL_HANDSHAKE || desc.contains("CERT", true) || desc.contains("SSL", true) -> FalhasPagina.CERTIFICADO
+                        c == android.webkit.WebViewClient.ERROR_HOST_LOOKUP || c == android.webkit.WebViewClient.ERROR_CONNECT ||
+                            c == android.webkit.WebViewClient.ERROR_TIMEOUT -> FalhasPagina.REDE
+                        else -> FalhasPagina.ERRO
+                    }
+                    FalhasPagina.anotar(applicationContext, request?.url?.host, webView.url?.let { android.net.Uri.parse(it).host }, tipo,
+                        desc.ifBlank { "erro $c" })
+                }
+                return
+            }
             val codigo = error?.errorCode ?: 0
             if (codigo == android.webkit.WebViewClient.ERROR_UNKNOWN && error?.description?.contains("ERR_ABORTED") == true) return
             val endereco = request.url.toString()

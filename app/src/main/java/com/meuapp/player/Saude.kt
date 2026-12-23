@@ -74,7 +74,7 @@ object Saude {
         if (VkEnvio.conectado(ctx)) lista += Alvo("conta:vk", "Conta do VK", "Envio dos vídeos ao VK", R.drawable.logo_vk, limiteSeg = 40) { testarContaVk(it) }
         if (OkEnvio.conectado(ctx)) lista += Alvo("conta:ok", "Conta do OK.ru", "Envio dos vídeos ao OK.ru", R.drawable.logo_ok, limiteSeg = 60) { testarContaOk(it) }
         if (Pcloud.conectado(ctx)) lista += Alvo("conta:pcloud", "Conta do pCloud", "Cópia das aulas na nuvem", R.drawable.logo_pc, limiteSeg = 40) { testarContaPcloud(it) }
-        lista += Alvo("aparelho", "Celular", "Espaço e downloads", R.drawable.ms_baixar, limiteSeg = 15) { testarAparelho(it) }
+        lista += Alvo("aparelho", "Celular", "Espaço, downloads e navegador interno", R.drawable.ms_baixar, limiteSeg = 15) { testarAparelho(it) }
         return lista
     }
 
@@ -501,7 +501,41 @@ object Saude {
                 if (esperando > 0) "$esperando esperando o Wi-Fi" else null
             ).joinToString(" · ").ifEmpty { "Nenhum com problema" },
             if (falhos > 0 || envios > 0) "Abra Meus downloads e toque em \"Tentar de novo\" nos que falharam." else null)
-        return listOf(espaco, baixar)
+        return listOf(espaco, baixar, navegador(ctx), paginas(ctx))
+    }
+
+    /** Navegador interno (o que mostra a aba Site): qual app faz esse papel e se é muito antigo. */
+    private fun navegador(ctx: Context): Etapa {
+        val pacote = runCatching { if (android.os.Build.VERSION.SDK_INT >= 26) android.webkit.WebView.getCurrentWebViewPackage() else null }.getOrNull()
+        val ua = runCatching { android.webkit.WebSettings.getDefaultUserAgent(ctx) }.getOrDefault("")
+        val versao = pacote?.versionName ?: Regex("Chrome/([\\d.]+)").find(ua)?.groupValues?.get(1)
+        val maior = versao?.substringBefore('.')?.toIntOrNull() ?: 0
+        val app = when (pacote?.packageName) {
+            "com.android.chrome" -> "Google Chrome"
+            "com.google.android.webview", "com.android.webview" -> "Android System WebView"
+            null -> "Android System WebView"
+            else -> pacote.packageName
+        }
+        val texto = "$app ${versao ?: "(versão desconhecida)"} · Android ${android.os.Build.VERSION.RELEASE}"
+        return if (maior in 1..110) Etapa("Navegador interno", Estado.AVISO, "$texto (antigo)",
+            "Atualize o \"$app\" na Play Store: alguns sites podem aparecer sem o visual ou sem funcionar na aba Site.")
+        else Etapa("Navegador interno", if (maior == 0) Estado.PULADO else Estado.OK, texto)
+    }
+
+    /** O que não carregou nas páginas da aba Site nas últimas 24 h (certificado, rede…). */
+    private fun paginas(ctx: Context): Etapa {
+        val fs = FalhasPagina.recentes(ctx, 24)
+        val cert = fs.filter { it.tipo == FalhasPagina.CERTIFICADO }
+        if (cert.isNotEmpty()) {
+            val lista = cert.distinctBy { it.servidor }.take(4).joinToString(" · ") { "${it.servidor} (${it.detalhe})" + if (it.pagina.isNotBlank()) " em ${it.pagina}" else "" }
+            return Etapa("Páginas da aba Site", Estado.AVISO, "Certificado recusado: $lista",
+                "Partes dessas páginas não carregaram (ex.: o visual). Toque em \"Copiar relatório\" e me envie.")
+        }
+        val outras = fs.filter { it.tipo == FalhasPagina.ERRO }.distinctBy { it.servidor }
+        return Etapa("Páginas da aba Site", Estado.OK,
+            if (outras.isEmpty()) "Nenhuma falha de carregamento nas últimas 24 h"
+            else "Carregando normalmente (${outras.size} servidor${if (outras.size == 1) "" else "es"} com falhas pontuais: " +
+                outras.take(3).joinToString(", ") { it.servidor } + ")")
     }
 
     // ------------------------------------------------------------ dados do curso intocados

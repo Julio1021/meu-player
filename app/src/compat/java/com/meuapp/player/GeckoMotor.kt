@@ -47,9 +47,6 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
     private var podeVoltar = false
     private var telaCheia = false
     private var urlAtual = ""
-    private var ultimoY = 0
-    private var pronto = false
-    private var aAbrir: String? = null
     private val prefs = act.getSharedPreferences("navegador_moderno", Context.MODE_PRIVATE)
 
     private fun dp(v: Int) = Ui.dp(act, v.toFloat())
@@ -63,7 +60,7 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
         barra.orientation = LinearLayout.HORIZONTAL; barra.gravity = Gravity.CENTER_VERTICAL
         barra.setBackgroundColor(cor(R.color.mp_superficie))
         barra.setPadding(dp(4), dp(4), dp(4), dp(4))
-        ouvinte.fecharTela?.let { f -> barra.addView(botao(R.drawable.ic_fechar, "Fechar o navegador moderno") { f() }, LinearLayout.LayoutParams(dp(44), dp(44))) }
+        barra.addView(botao(R.drawable.ic_fechar, "Fechar o navegador moderno") { ouvinte.fecharTela() }, LinearLayout.LayoutParams(dp(44), dp(44)))
         endereco.apply {
             setSingleLine(); textSize = 14f
             setTextColor(cor(R.color.mp_texto)); setHintTextColor(cor(R.color.mp_texto2))
@@ -105,17 +102,13 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
 
     private fun menu(ancora: View) {
         val p = PopupMenu(act, ancora)
-        if (ouvinte.adicionarCurso != null) p.menu.add(0, 4, 0, "Adicionar este curso às Playlists")
         p.menu.add(0, 1, 0, "Copiar endereço")
         p.menu.add(0, 2, 1, "Compartilhar")
-        if (ouvinte.desligar != null) p.menu.add(0, 3, 2, "Usar o navegador do celular")
         p.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> { (act.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(ClipData.newPlainText("endereço", urlAtual))
                     Ui.aviso(act, "Endereço copiado") }
                 2 -> runCatching { act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, urlAtual), "Compartilhar")) }
-                3 -> ouvinte.desligar?.invoke()
-                4 -> ouvinte.adicionarCurso?.invoke()
             }
             true
         }
@@ -130,18 +123,12 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
         s.contentDelegate = conteudo
         s.promptDelegate = Perguntas()
         s.permissionDelegate = permissoes
-        s.scrollDelegate = rolagem
         s.open(runtime)
         gecko.setSession(s)
         sessao = s
-        // a primeira página espera a ponte do login ficar pronta (até 4 s), para nada escapar
-        GeckoPonte.iniciar(act, runtime) {
-            pronto = true
-            aAbrir?.let { aAbrir = null; irPara(it) }
-        }
     }
 
-    override fun abrir(url: String) { if (pronto) irPara(url) else aAbrir = url }
+    override fun abrir(url: String) { irPara(url) }
 
     /** Texto da barra: endereço (com ou sem https://) ou pesquisa no Google. */
     private fun irPara(t: String) {
@@ -174,7 +161,6 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
             urlAtual = url.orEmpty()
             if (!endereco.hasFocus()) endereco.setText(urlAtual)
             if (urlAtual.startsWith("http")) prefs.edit().putString("ultima", urlAtual).apply()
-            GeckoPonte.mudouEndereco(urlAtual)
         }
 
         override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { podeVoltar = canGoBack }
@@ -234,14 +220,6 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
         }
         override fun onPageStop(session: GeckoSession, success: Boolean) {
             progresso.visibility = View.INVISIBLE
-            if (success && urlAtual.startsWith("http")) GeckoPonte.paginaCarregada(urlAtual)
-        }
-    }
-
-    private val rolagem = object : GeckoSession.ScrollDelegate {
-        override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
-            val dy = scrollY - ultimoY; ultimoY = scrollY
-            if (dy != 0) ouvinte.rolou(dy)
         }
     }
 
@@ -275,7 +253,6 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
             c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             c.hide(WindowInsetsCompat.Type.systemBars())
         } else c.show(WindowInsetsCompat.Type.systemBars())
-        ouvinte.telaCheia(sim)
     }
 
     // ---------------------------------------------------------------- permissões da página

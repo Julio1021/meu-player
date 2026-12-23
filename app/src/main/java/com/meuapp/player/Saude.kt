@@ -526,49 +526,18 @@ object Saude {
             "com.google.android.webview", null -> "Android System WebView"
             else -> pacote.packageName
         }
-        val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull()?.let { if (it.contains("64")) "64 bits" else "32 bits" }
-        val texto = "$app ${versao ?: "(versão desconhecida)"} · Android ${android.os.Build.VERSION.RELEASE}" + (abi?.let { " · celular de $it" } ?: "")
+        val texto = "$app ${versao ?: "(versão desconhecida)"} · Android ${android.os.Build.VERSION.RELEASE}"
         if (maior == 0) return Etapa("Navegador interno", Estado.PULADO, texto)
         if (!CompatSite.precisa(ctx)) return Etapa("Navegador interno", Estado.OK, texto)
         val compat = CompatSite.ligado(ctx)
         val travado = if (doFabricante) " — o fabricante não deixa atualizar" else " (antigo)"
-        val fora = CompatSite.sitesFora(ctx)
-        val pm = ctx.getSharedPreferences("navegador_moderno", android.content.Context.MODE_PRIVATE)
-        val sinc = pm.getLong("sinc_em", 0L)
-        val login = if (sinc > 0) " · login do navegador moderno passado ao app ${quandoTexto(sinc)}" +
-            (pm.getString("sinc_sites", null)?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") +
-            (if (pm.contains("espiao_ok")) " · leitura das páginas: " + (if (pm.getBoolean("espiao_ok", false)) "ok" else "bloqueada em ${pm.getString("espiao_site", "")}") else "")
-            else " · login do navegador moderno: ainda nada passado ao app"
-        val robos = if (pm.getBoolean("robos_limpos", false)) " (sem os cookies de proteção contra robôs" +
-            (pm.getInt("robos_limpos_n", 0).takeIf { it > 0 }?.let { "; $it copiados antes foram apagados" } ?: "") + ")" else ""
-        val ponteTxt = pm.getString("ext_estado", null)?.let { est ->
-            val con = pm.getLong("ext_conectou_em", 0L)
-            " · ponte do login: $est, " + (if (con > 0) "conectada ${quandoTexto(con)}, ${pm.getInt("ext_msgs", 0)} mensagens" else "ainda não conectou") +
-                (pm.getString("ext_falhas", null)?.takeIf { it.isNotBlank() }?.let { " (falhou: $it)" } ?: "") +
-                (pm.getString("ext_aviso", null)?.takeIf { it.isNotBlank() }?.let { " (aviso: $it)" } ?: "")
-        } ?: ""
-        val erroNav = pm.getString("nav_erro", null)?.takeIf { System.currentTimeMillis() - pm.getLong("nav_erro_em", 0L) < 86_400_000L }
-            ?.let { " · última página que não abriu no navegador moderno (${quandoTexto(pm.getLong("nav_erro_em", 0L))}): $it" } ?: ""
-        val moderno = if (NavegadorModerno.disponivel(ctx)) " · Navegador moderno embutido: " + (if (NavegadorModerno.naAba(ctx)) "em uso na aba Site" else "disponível") + ponteTxt + login + robos + erroNav +
-            NavegadorModerno.paginasCurso(ctx).takeIf { it.isNotEmpty() }?.let { " · últimas páginas de curso: " + it.joinToString("; ") }.orEmpty() +
-            (" · conferência das páginas: ${NavegadorModerno.numero(ctx, "diag_trocas")} trocas de endereço, " +
-                "${NavegadorModerno.numero(ctx, "diag_carregadas")} páginas carregadas, ${NavegadorModerno.numero(ctx, "diag_conferencias")} conferidas, " +
-                "${NavegadorModerno.numero(ctx, "diag_canceladas")} canceladas (página já trocada)" +
-                (pm.getInt("diag_sem_ouvinte", 0).takeIf { it > 0 }?.let { ", $it sem a tela principal escutando" } ?: "") +
-                (pm.getString("diag_ultima", null)?.let { "; última página vista: $it" } ?: "") +
-                (pm.getString("diag_erro", null)?.let { "; erro: $it" } ?: ""))
-            else " · Navegador moderno: só na versão compatível do app (meu-player-compat.apk)"
         return when {
-            compat -> Etapa("Navegador interno", Estado.OK, "$texto$travado · Modo compatível ligado: " +
-                "${CompatSite.convertidos} arquivo${if (CompatSite.convertidos == 1) "" else "s"} de visual convertido${if (CompatSite.convertidos == 1) "" else "s"} desde que o app abriu" +
-                " (pedidos: ${CompatSite.pedidos}, sem cópia: ${CompatSite.semCopia}; script ${if (CompatSite.scriptNoComeco) "no começo" else "ao aparecer"} da página)" +
-                (CompatSite.motivo?.let { " · última falha: $it" } ?: "") +
-                (if (fora.isNotEmpty()) " · desligado em: ${fora.joinToString(", ")} (a página recarregava)" else "") + moderno)
-            NavegadorModerno.disponivel(ctx) -> Etapa("Navegador interno", Estado.OK, "$texto$travado$moderno")
-            doFabricante -> Etapa("Navegador interno", Estado.AVISO, "$texto$travado$moderno",
-                "Para sites modernos que não abrem direito na aba Site, instale a versão compatível do app (meu-player-compat.apk).")
-            else -> Etapa("Navegador interno", Estado.AVISO, "$texto$travado$moderno",
-                "Atualize o \"$app\" na Play Store, ou instale a versão compatível do app (meu-player-compat.apk).")
+            compat -> Etapa("Navegador interno", Estado.OK, "$texto$travado · Modo compatível ligado: o app converte o visual dos sites modernos" +
+                if (CompatSite.convertidos > 0) " (${CompatSite.convertidos} arquivo${if (CompatSite.convertidos == 1) "" else "s"} nesta sessão)" else "")
+            doFabricante -> Etapa("Navegador interno", Estado.AVISO, "$texto$travado · Modo compatível desligado",
+                "Ligue o \"Modo compatível\" no menu da aba Site para os sites modernos aparecerem com o visual.")
+            else -> Etapa("Navegador interno", Estado.AVISO, "$texto$travado · Modo compatível desligado",
+                "Atualize o \"$app\" na Play Store, ou ligue o \"Modo compatível\" no menu da aba Site.")
         }
     }
 

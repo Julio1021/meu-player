@@ -81,8 +81,6 @@ internal fun MainActivity.configurarWebView() {
     }
 
     webView.addJavascriptInterface(Ponte(), "MeuPlayerApp")
-    // navegador interno antigo: script do modo compatível no começo de cada página
-    CompatSite.aplicarNoNavegador(this, webView)
     // Lê as respostas do site (antes dos scripts dele) procurando links de vídeo/download.
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
         runCatching {
@@ -169,15 +167,8 @@ internal fun MainActivity.configurarWebView() {
             }
         }
 
-        // Modo compatível: se o navegador não roda o script no começo da página, põe assim que ela aparece
-        override fun onPageCommitVisible(view: WebView?, url: String?) {
-            super.onPageCommitVisible(view, url)
-            runCatching { CompatSite.porScriptTarde(this@configurarWebView, webView) }
-        }
-
         override fun onPageFinished(view: WebView?, url: String?) {
             super.onPageFinished(view, url)
-            runCatching { CompatSite.porScriptTarde(this@configurarWebView, webView) }
             if (temBarraSite) barraSite.aoTerminar(url)
             principal.postDelayed({ guardarAcesso(webView.url) }, 4000)
             // celular lento: o login que a página guarda pode demorar mais; lê de novo (só se ainda na mesma página)
@@ -311,8 +302,6 @@ internal fun MainActivity.configurarWebView() {
                 if (m?.messageLevel() != android.webkit.ConsoleMessage.MessageLevel.ERROR) return@runCatching
                 val t = m.message()?.trim().orEmpty()
                 if (t.isEmpty()) return@runCatching
-                // avisos que não quebram nada: política só "observando" e textos informativos de rastreadores
-                if (t.startsWith("[Report Only]") || t.contains("snippet has been loaded", true)) return@runCatching
                 // de onde veio o erro (só o servidor e o nome do arquivo, sem endereço completo)
                 val fonte = runCatching { android.net.Uri.parse(m.sourceId()) }.getOrNull()
                 val arquivo = fonte?.lastPathSegment?.take(40)
@@ -421,11 +410,6 @@ internal fun MainActivity.configurarWebView() {
 internal fun MainActivity.configurarVoltar() {
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
-            val motor = motorModerno
-            if (motor != null) {
-                if (!motor.voltar()) BarraNavegacao.ir(this@configurarVoltar, R.id.nav_playlists)
-                return
-            }
             when {
                 temBarraSite && barraSite.voltar() -> {}
                 customView != null -> chromeClient.onHideCustomView()
@@ -569,11 +553,7 @@ internal fun MainActivity.tratarAcao(i: Intent) {
         when (acao) {
             "baixar" -> acaoBaixar()
             "inicio" -> irParaInicio()
-            "abrir" -> i.getStringExtra("url")?.let { u ->
-                val motor = motorModerno
-                if (motor != null) motor.abrir(u)
-                else { if (playerAberto) webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null); webView.loadUrl(u) }
-            }
+            "abrir" -> i.getStringExtra("url")?.let { u -> if (playerAberto) webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null); webView.loadUrl(u) }
             "investigar" -> if (VkInvestigacao.eh(webView.url ?: "")) investigarVk() else iniciarInvestigacao()
             "investigar_curso" -> investigarCurso()
             "investigar_concluir" -> iniciarInvestigacaoConcluir()

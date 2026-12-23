@@ -75,13 +75,6 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var webView: WebView
     internal lateinit var progress: ProgressBar
     internal lateinit var barraSite: BarraSite
-
-    /** Navegador moderno no lugar do navegador do celular (só na versão compatível, em celular antigo). */
-    internal var motorModerno: MotorModerno? = null
-    /** Recebe o login/pedidos do navegador moderno (versão compatível). */
-    private var ouvinteModerno: OuvinteModerno? = null
-    /** "Adicionar este curso às Playlists" (menu do navegador moderno). */
-    internal var conferirCursoAgora: (() -> Unit)? = null
     /** O painel de favoritos/atalhos da barra de endereço está aberto. */
     internal var painelSiteAberto = false
     internal lateinit var chromeClient: WebChromeClient
@@ -108,12 +101,6 @@ class MainActivity : AppCompatActivity() {
 
     /** Ponte chamada pelo inject.js (window.MeuPlayerApp). */
     inner class Ponte {
-        /** Modo compatível: converte o visual de um bloco <style> da página ("" = não precisa). */
-        @JavascriptInterface
-        fun compatCss(css: String?): String = runCatching {
-            if (css.isNullOrEmpty() || css.length > 2_000_000 || !CompatSite.ligado(this@MainActivity)) "" else CssCompat.converter(css)
-        }.getOrDefault("")
-
         @JavascriptInterface
         fun playerAberto(aberto: Boolean) = runOnUiThread {
             playerAberto = aberto
@@ -568,16 +555,10 @@ class MainActivity : AppCompatActivity() {
             setMargins(0, 0, Ui.dp(this@MainActivity, 16f), Ui.dp(this@MainActivity, 92f))
         })
         barra.extra = fab
-        ouvinteModerno = runCatching { escutarNavegadorModerno() }.getOrNull()
-        if (NavegadorModerno.naAba(this)) ligarMotorModerno(fab)
         intent?.let { tratarAcao(it) }
 
         val ui = getSharedPreferences("ui", MODE_PRIVATE)
-        if (motorModerno != null) {
-            // navegador moderno no lugar: o do celular fica parado (antes seguia abrindo a última
-            // página escondido, registrando e escolhendo cursos por conta própria e gastando internet)
-            webView.loadUrl("about:blank")
-        } else if (ui.getBoolean("motorVoltarInicio", false)) {
+        if (ui.getBoolean("motorVoltarInicio", false)) {
             // a página anterior derrubava o motor: não a reabre
             ui.edit().remove("motorVoltarInicio").apply()
             webView.loadUrl(URL_INICIAL)
@@ -658,35 +639,7 @@ class MainActivity : AppCompatActivity() {
         if (::barra.isInitialized && !playerAberto) barra.aoVoltar()
     }
 
-    /**
-     * Celular com navegador interno antigo + versão compatível: a aba Site mostra o navegador moderno
-     * (barra e página dele) no lugar do navegador do celular. A barra de baixo do app continua.
-     * O navegador do celular segue por trás, invisível (o resto do app continua igual).
-     */
-    private fun ligarMotorModerno(fab: View) {
-        val m = NavegadorModerno.criar(this, OuvinteMotor(
-            rolou = { dy -> if (temBarra) barra.rolou(dy) },
-            telaCheia = { sim -> if (temBarra) barra.bloqueada = sim },
-            adicionarCurso = { conferirCursoAgora?.invoke() ?: Ui.aviso(this, "Não deu para conferir esta página") },
-            desligar = {
-                NavegadorModerno.definirNaAba(this, false)
-                Ui.aviso(this, "Voltando ao navegador do celular")
-                recreate()
-            }
-        )) ?: return
-        motorModerno = m
-        findViewById<View>(R.id.topoSite).visibility = View.GONE
-        findViewById<View>(R.id.areaWeb).visibility = View.GONE
-        findViewById<LinearLayout>(R.id.coluna).addView(m.view, LinearLayout.LayoutParams(-1, 0, 1f))
-        barra.extra = null
-        fab.visibility = View.GONE
-        val pm = getSharedPreferences("navegador_moderno", MODE_PRIVATE).getString("ultima", null)
-        m.abrir(pm ?: getSharedPreferences("ui", MODE_PRIVATE).getString("ultimaPagina", null) ?: URL_INICIAL)
-    }
-
     override fun onDestroy() {
-        motorModerno?.fechar(); motorModerno = null
-        ouvinteModerno?.let { o -> NavegadorModerno.ponte?.pararDeEscutar(o) }; ouvinteModerno = null
         principal.removeCallbacksAndMessages(null)
         vigiaRede?.let { cb -> runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
         vigiaRede = null

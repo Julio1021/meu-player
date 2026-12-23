@@ -269,12 +269,7 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
         }
         if (CompatSite.precisa(act)) chave(corpo, R.drawable.ms_documento, "Modo compatível",
             "Converte o visual dos sites modernos para o navegador antigo deste celular", CompatSite.ligado(act)) {
-            CompatSite.definir(act, it)
-            principal?.let { m -> CompatSite.aplicarNoNavegador(m, m.webView); m.webView.reload() }
-        }
-        if (NavegadorModerno.disponivel(act) && CompatSite.precisa(act)) chave(corpo, R.drawable.ms_abrir_fora, "Usar o navegador moderno",
-            "A aba Site abre os sites com o motor do Firefox (embutido no app)", NavegadorModerno.naAba(act)) {
-            NavegadorModerno.definirNaAba(act, it); folha.dismiss(); act.recreate()
+            CompatSite.definir(act, it); principal?.webView?.reload()
         }
         if (NavegadorModerno.disponivel(act)) item(corpo, R.drawable.ms_abrir_fora, "Abrir no navegador moderno",
             "Para sites que não abrem direito aqui (motor do Firefox, embutido no app)") {

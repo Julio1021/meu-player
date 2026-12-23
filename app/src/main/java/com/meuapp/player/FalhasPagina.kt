@@ -19,7 +19,7 @@ object FalhasPagina {
     /** Erro informado pela própria página (programação do site), ex.: "x.at is not a function". */
     const val PAGINA = "pagina"
 
-    private const val MAX = 80
+    private const val MAX = 40
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("site_falhas", Context.MODE_PRIVATE)
 
     @Synchronized

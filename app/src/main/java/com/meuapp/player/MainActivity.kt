@@ -573,7 +573,11 @@ class MainActivity : AppCompatActivity() {
         intent?.let { tratarAcao(it) }
 
         val ui = getSharedPreferences("ui", MODE_PRIVATE)
-        if (ui.getBoolean("motorVoltarInicio", false)) {
+        if (motorModerno != null) {
+            // navegador moderno no lugar: o do celular fica parado (antes seguia abrindo a última
+            // página escondido, registrando e escolhendo cursos por conta própria e gastando internet)
+            webView.loadUrl("about:blank")
+        } else if (ui.getBoolean("motorVoltarInicio", false)) {
             // a página anterior derrubava o motor: não a reabre
             ui.edit().remove("motorVoltarInicio").apply()
             webView.loadUrl(URL_INICIAL)

@@ -75,23 +75,56 @@ object Gran {
         return m
     }
 
+    // Ritmo dos pedidos ao Gran: um curso grande (muitas matérias, várias páginas cada) dava
+    // centenas de pedidos em segundos e o site passava a recusar tudo (HTTP 429) por um tempo.
+    // Agora: um pedido a cada 350 ms no máximo e, se o site pedir pausa, o app espera e tenta de novo.
+    private val ritmo = Any()
+    @Volatile private var proximoPedido = 0L
+    @Volatile private var pausaAte = 0L
+    private const val INTERVALO = 350L
+
+    /** O site pediu pausa e ela ainda não acabou (em segundos; 0 = livre). */
+    fun pausaRestante(): Int = ((pausaAte - System.currentTimeMillis()) / 1000).toInt().coerceAtLeast(0)
+
+    private fun esperarVez() {
+        synchronized(ritmo) {
+            val agora = System.currentTimeMillis()
+            val vez = maxOf(agora, proximoPedido, pausaAte)
+            proximoPedido = vez + INTERVALO
+            if (vez > agora) Thread.sleep(vez - agora)
+        }
+    }
+
     private fun get(ctx: Context, url: String): String {
-        val c = URL(url).openConnection() as HttpURLConnection
-        try {
-            c.connectTimeout = 15_000; c.readTimeout = 40_000
-            CursoApi.cabecalhosPara(ctx, url).forEach { (k, v) -> c.setRequestProperty(k, v) }
-            c.setRequestProperty("Accept", "application/json, text/plain, */*")
-            if (url.startsWith(SITE)) c.setRequestProperty("X-Requested-With", "XMLHttpRequest")
-            val code = c.responseCode
-            if (code == 401 || code == 403 || code == 419) throw SemLogin("O Gran Cursos pediu login de novo (HTTP $code).")
-            if (code == 404) throw NaoAchado()
-            if (code == 429) throw IOException("Gran Cursos: o site recusou por excesso de pedidos (HTTP 429)")
-            if (code !in 200..299) throw IOException("Gran Cursos: HTTP $code")
-            val t = c.inputStream.use { String(it.readBytes()) }
-            // página em vez de dados: o site mandou para a tela de login
-            if (t.trimStart().startsWith("<")) throw SemLogin("O Gran Cursos mostrou a página de login.")
-            return t
-        } finally { c.disconnect() }
+        var tentativa = 0
+        while (true) {
+            esperarVez()
+            val c = URL(url).openConnection() as HttpURLConnection
+            try {
+                c.connectTimeout = 15_000; c.readTimeout = 40_000
+                CursoApi.cabecalhosPara(ctx, url).forEach { (k, v) -> c.setRequestProperty(k, v) }
+                c.setRequestProperty("Accept", "application/json, text/plain, */*")
+                if (url.startsWith(SITE)) c.setRequestProperty("X-Requested-With", "XMLHttpRequest")
+                val code = c.responseCode
+                if (code == 401 || code == 403 || code == 419) throw SemLogin("O Gran Cursos pediu login de novo (HTTP $code).")
+                if (code == 404) throw NaoAchado()
+                if (code == 429) {
+                    // pausa pedida pelo site (Retry-After, em segundos) ou crescente: 15 s, 30 s, 60 s
+                    val pedida = c.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(1, 600)
+                    val espera = (pedida ?: (15L shl tentativa).coerceAtMost(60)) * 1000
+                    pausaAte = maxOf(pausaAte, System.currentTimeMillis() + espera)
+                    tentativa++
+                    if (tentativa > 3 || espera > 90_000) throw IOException(
+                        "Gran Cursos: o site pediu uma pausa por excesso de pedidos (HTTP 429). Tente de novo em ${(espera / 60_000).coerceAtLeast(1)} min.")
+                    continue   // espera a pausa (esperarVez) e tenta de novo
+                }
+                if (code !in 200..299) throw IOException("Gran Cursos: HTTP $code")
+                val t = c.inputStream.use { String(it.readBytes()) }
+                // página em vez de dados: o site mandou para a tela de login
+                if (t.trimStart().startsWith("<")) throw SemLogin("O Gran Cursos mostrou a página de login.")
+                return t
+            } finally { c.disconnect() }
+        }
     }
 
     /** A resposta pode vir como lista ou como objeto com a lista dentro ("data", "aulas"…). */
@@ -202,10 +235,10 @@ object Gran {
         if (disciplinas.isEmpty()) throw IOException("O Gran Cursos não mostrou matérias em vídeo neste curso.")
         log.append("Gran Cursos · ${disciplinas.size} matérias\n")
 
-        // matérias em paralelo (poucos pedidos por vez, como o site)
-        val pool = Executors.newFixedThreadPool(4)
+        // matérias em paralelo (poucos pedidos por vez; o ritmo de get() segura o total)
+        val pool = Executors.newFixedThreadPool(2)
         val porMateria = try {
-            pool.invokeAll(disciplinas.map { (id, _) -> Callable { runCatching { aulas(ctx, ce, id, log) } } }, 3, TimeUnit.MINUTES)
+            pool.invokeAll(disciplinas.map { (id, _) -> Callable { runCatching { aulas(ctx, ce, id, log) } } }, 10, TimeUnit.MINUTES)
                 .map { f -> runCatching { f.get() }.getOrElse { Result.failure(it) } }
         } finally { pool.shutdownNow() }
         // lista incompleta não substitui a guardada: qualquer matéria que falhou interrompe (tenta de novo depois)

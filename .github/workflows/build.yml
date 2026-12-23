@@ -104,6 +104,7 @@ jobs:
         continue-on-error: true
         run: |
           gradle assembleCompat --no-daemon
+          gradle -q :app:dependencies --configuration compatRuntimeClasspath --no-daemon | grep -i "geckoview" | head -3 || true
           cp app/build/outputs/apk/compat/*.apk meu-player-compat.apk
           ls -la meu-player.apk meu-player-compat.apk
 

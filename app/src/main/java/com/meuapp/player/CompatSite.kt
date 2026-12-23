@@ -35,7 +35,57 @@ object CompatSite {
     /** O navegador interno é antigo demais para o visual dos sites atuais. */
     fun precisa(ctx: Context) = versaoNavegador(ctx) in 1 until VERSAO_MODERNA
 
-    fun ligado(ctx: Context) = precisa(ctx) && ctx.getSharedPreferences("site", Context.MODE_PRIVATE).getBoolean("compat", true)
+    fun ligado(ctx: Context): Boolean {
+        val p = ctx.getSharedPreferences("site", Context.MODE_PRIVATE)
+        // 12.5: a proteção da 12.3 pode ter tirado sites do modo compatível por um problema já corrigido
+        if (!p.getBoolean("compat_v2", false)) p.edit().remove("compat_fora").putBoolean("compat_v2", true).apply()
+        return precisa(ctx) && p.getBoolean("compat", true)
+    }
+
+    /** Sites tirados do modo compatível (para a Saúde dos sites mostrar). */
+    fun sitesFora(ctx: Context): Set<String> = semCompat(ctx)
+
+    // ------------------------------------------------------------ script no começo de cada página
+
+    /**
+     * Roda antes de qualquer coisa da página (só com o modo compatível ligado):
+     *  - tira a "assinatura" (integrity) dos arquivos de visual — o visual convertido não bate com a
+     *    assinatura do original, e o navegador recusaria o arquivo inteiro;
+     *  - se mesmo assim um arquivo de visual falhar, impede o site de recarregar a página sem parar
+     *    (sites feitos com Vite recarregam ao falhar um "preload" de CSS).
+     */
+    private const val JS_COMECO = """(function(){
+  if (window.__mpCompat) return; window.__mpCompat = true;
+  function ehVisual(el){ try { var r = (el.rel || '').toLowerCase(); return r.indexOf('stylesheet') >= 0 || (r === 'preload' && (el.as || '') === 'style'); } catch (e) { return false; } }
+  function limpar(el){ try { if (el && el.tagName === 'LINK' && el.hasAttribute('integrity') && ehVisual(el)) el.removeAttribute('integrity'); } catch (e) {} }
+  try {
+    var d = Object.getOwnPropertyDescriptor(HTMLLinkElement.prototype, 'integrity');
+    if (d && d.set) Object.defineProperty(HTMLLinkElement.prototype, 'integrity', { configurable: true, enumerable: d.enumerable,
+      get: d.get, set: function(v){ if (ehVisual(this)) return; d.set.call(this, v); } });
+  } catch (e) {}
+  try {
+    new MutationObserver(function(ms){ ms.forEach(function(m){
+      if (m.type === 'attributes') { limpar(m.target); return; }
+      for (var i = 0; i < m.addedNodes.length; i++) { var n = m.addedNodes[i]; limpar(n);
+        if (n.querySelectorAll) { var ls = n.querySelectorAll('link[integrity]'); for (var j = 0; j < ls.length; j++) limpar(ls[j]); } }
+    }); }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['integrity', 'rel'] });
+  } catch (e) {}
+  window.addEventListener('vite:preloadError', function(e){
+    try { var m = String((e.payload && e.payload.message) || e.payload || ''); if (/\.css/i.test(m)) { e.preventDefault(); e.stopImmediatePropagation(); } } catch (x) {}
+  }, true);
+})();"""
+
+    private val scripts = java.util.WeakHashMap<android.webkit.WebView, androidx.webkit.ScriptHandler>()
+
+    /** Põe (ou tira) o script do começo das páginas conforme o modo compatível. Chamar na linha principal. */
+    fun aplicarNoNavegador(ctx: Context, w: android.webkit.WebView) {
+        runCatching {
+            if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) return
+            val tem = scripts[w]
+            if (ligado(ctx) && tem == null) scripts[w] = androidx.webkit.WebViewCompat.addDocumentStartJavaScript(w, JS_COMECO, setOf("*"))
+            else if (!ligado(ctx) && tem != null) { tem.remove(); scripts.remove(w) }
+        }
+    }
 
     // ------------------------------------------------------------ proteção contra recarregar sem parar
 

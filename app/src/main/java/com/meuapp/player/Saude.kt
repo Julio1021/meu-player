@@ -531,9 +531,11 @@ object Saude {
         if (!CompatSite.precisa(ctx)) return Etapa("Navegador interno", Estado.OK, texto)
         val compat = CompatSite.ligado(ctx)
         val travado = if (doFabricante) " — o fabricante não deixa atualizar" else " (antigo)"
+        val fora = CompatSite.sitesFora(ctx)
         return when {
-            compat -> Etapa("Navegador interno", Estado.OK, "$texto$travado · Modo compatível ligado: o app converte o visual dos sites modernos" +
-                if (CompatSite.convertidos > 0) " (${CompatSite.convertidos} arquivo${if (CompatSite.convertidos == 1) "" else "s"} nesta sessão)" else "")
+            compat -> Etapa("Navegador interno", Estado.OK, "$texto$travado · Modo compatível ligado: " +
+                "${CompatSite.convertidos} arquivo${if (CompatSite.convertidos == 1) "" else "s"} de visual convertido${if (CompatSite.convertidos == 1) "" else "s"} desde que o app abriu" +
+                if (fora.isNotEmpty()) " · desligado em: ${fora.joinToString(", ")} (a página recarregava)" else "")
             doFabricante -> Etapa("Navegador interno", Estado.AVISO, "$texto$travado · Modo compatível desligado",
                 "Ligue o \"Modo compatível\" no menu da aba Site para os sites modernos aparecerem com o visual.")
             else -> Etapa("Navegador interno", Estado.AVISO, "$texto$travado · Modo compatível desligado",

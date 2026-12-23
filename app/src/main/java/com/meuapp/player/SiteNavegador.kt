@@ -81,6 +81,8 @@ internal fun MainActivity.configurarWebView() {
     }
 
     webView.addJavascriptInterface(Ponte(), "MeuPlayerApp")
+    // navegador interno antigo: script do modo compatível no começo de cada página
+    CompatSite.aplicarNoNavegador(this, webView)
     // Lê as respostas do site (antes dos scripts dele) procurando links de vídeo/download.
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
         runCatching {

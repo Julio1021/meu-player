@@ -269,7 +269,8 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
         }
         if (CompatSite.precisa(act)) chave(corpo, R.drawable.ms_documento, "Modo compatível",
             "Converte o visual dos sites modernos para o navegador antigo deste celular", CompatSite.ligado(act)) {
-            CompatSite.definir(act, it); principal?.webView?.reload()
+            CompatSite.definir(act, it)
+            principal?.let { m -> CompatSite.aplicarNoNavegador(m, m.webView); m.webView.reload() }
         }
         val n = principal?.bloqueados ?: 0
         chave(corpo, R.drawable.ms_ocultar, "Bloquear pop-ups e anúncios",

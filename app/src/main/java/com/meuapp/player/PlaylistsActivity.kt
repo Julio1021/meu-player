@@ -106,6 +106,10 @@ class PlaylistsActivity : AppCompatActivity() {
         val slug = CursoApi.cursoAtual(this)
         if (slug == null) { montar(); return }
         if (indice?.slug != slug) indice = null
+        // a tela aparece na hora (cabeçalho, curso e "carregando"): ler o curso pode demorar —
+        // um curso grande do Gran, montado pela primeira vez, leva alguns minutos
+        if (indice == null) carregando = true
+        montar()
         Thread {
             val doCache = runCatching { CursoApi.indice(this, slug, atualizar = false) }.getOrNull()
             // com o índice salvo, a lista aparece na hora; a atualização roda por trás, sem travar a tela
@@ -201,6 +205,12 @@ class PlaylistsActivity : AppCompatActivity() {
         val ind = indice
         if (ind == null) {
             if (carregando) {
+                // curso do Gran ainda sem lista guardada: avisa que a primeira vez demora
+                if (slug != null && Gran.eh(slug)) corpo.addView(Ui.texto(this,
+                    "Montando a lista do curso pela primeira vez — num curso grande isso leva alguns minutos. " +
+                        "Pode sair desta tela: a lista continua sendo montada." +
+                        (Gran.pausaRestante().takeIf { it > 0 }?.let { " O Gran pediu uma pausa; continuo em $it s." } ?: ""),
+                    13f, R.color.mp_texto2).apply { setPadding(dp(4), 0, dp(4), dp(12)) })
                 // esqueleto no formato da tela enquanto o curso chega
                 val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 repeat(3) { i -> linha.addView(Esqueleto.bloco(this, 58f, 14f), LinearLayout.LayoutParams(0, dp(58), 1f).apply { if (i > 0) leftMargin = dp(8) }) }

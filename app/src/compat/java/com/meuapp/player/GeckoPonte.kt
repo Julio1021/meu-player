@@ -22,7 +22,6 @@ import java.util.TimeZone
  * Assim as Playlists funcionam com o login feito no navegador moderno, como sempre funcionaram.
  */
 object GeckoPonte : PonteModerna {
-    private const val EXT_ID = "meuplayer@meuapp.com"
     private const val EXT_URI = "resource://android/assets/mp_gecko/"
 
     private val ui = Handler(Looper.getMainLooper())
@@ -47,16 +46,33 @@ object GeckoPonte : PonteModerna {
         if (iniciada) return
         iniciada = true
         ui.postDelayed({ liberar() }, 4000)   // não deixa a página esperando se algo demorar
+        estado("ext_estado", "instalando")
         runCatching {
-            runtime.webExtensionController.ensureBuiltIn(EXT_URI, EXT_ID).accept({ ext ->
-                ext?.setMessageDelegate(mensagens, "meuplayer")
+            // installBuiltIn (e não ensureBuiltIn): instala a versão desta atualização do app sempre,
+            // em vez de manter uma versão antiga já instalada
+            runtime.webExtensionController.installBuiltIn(EXT_URI).accept({ ext ->
+                if (ext == null) estado("ext_estado", "erro: o motor não devolveu a extensão")
+                else {
+                    ext.setMessageDelegate(mensagens, "meuplayer")
+                    estado("ext_estado", "instalada (${ext.metaData.version})")
+                }
                 ui.post { liberar() }
             }, { e ->
+                estado("ext_estado", "erro: ${e?.javaClass?.simpleName}: ${e?.message}".take(160))
                 Registro.erro(ctx, "Navegador moderno", "a ponte do login não instalou: ${e?.message}")
                 ui.post { liberar() }
             })
-        }.onFailure { Registro.erro(ctx, "Navegador moderno", "a ponte do login não instalou: ${it.message}"); liberar() }
+        }.onFailure {
+            estado("ext_estado", "erro: ${it.javaClass.simpleName}: ${it.message}".take(160))
+            Registro.erro(ctx, "Navegador moderno", "a ponte do login não instalou: ${it.message}"); liberar()
+        }
     }
+
+    /** Situação da ponte, para a Saúde dos sites. */
+    private fun estado(chave: String, valor: String) {
+        app?.getSharedPreferences("navegador_moderno", Context.MODE_PRIVATE)?.edit()?.putString(chave, valor)?.apply()
+    }
+    private var mensagensRecebidas = 0
 
     private fun liberar() {
         if (pronta) return
@@ -92,6 +108,8 @@ object GeckoPonte : PonteModerna {
     private val mensagens = object : WebExtension.MessageDelegate {
         override fun onConnect(port: WebExtension.Port) {
             porta = port
+            app?.getSharedPreferences("navegador_moderno", Context.MODE_PRIVATE)?.edit()
+                ?.putLong("ext_conectou_em", System.currentTimeMillis())?.apply()
             port.setDelegate(object : WebExtension.PortDelegate {
                 override fun onPortMessage(message: Any, port: WebExtension.Port) {
                     val m = message as? JSONObject ?: return
@@ -103,7 +121,15 @@ object GeckoPonte : PonteModerna {
     }
 
     private fun tratar(m: JSONObject) {
+        mensagensRecebidas++
+        if (mensagensRecebidas == 1 || mensagensRecebidas % 50 == 0)
+            app?.getSharedPreferences("navegador_moderno", Context.MODE_PRIVATE)?.edit()?.putInt("ext_msgs", mensagensRecebidas)?.apply()
         when (m.optString("tipo")) {
+            "oi" -> {
+                val f = m.optJSONArray("falhas")
+                estado("ext_falhas", if (f == null || f.length() == 0) "" else (0 until f.length()).joinToString("; ") { f.optString(it) }.take(200))
+            }
+            "aviso" -> estado("ext_aviso", m.optString("texto").take(160))
             "pedido" -> {
                 val o = ouvinte ?: return
                 val cab = HashMap<String, String>()

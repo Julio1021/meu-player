@@ -1,15 +1,35 @@
 {
   "manifest_version": 2,
   "name": "Meu Player — ponte do navegador moderno",
-  "version": "1.0",
+  "version": "1.2",
   "description": "Repassa ao app o login dos sites de aula (para as Playlists) e roda o espião do app nas páginas.",
-  "browser_specific_settings": { "gecko": { "id": "meuplayer@meuapp.com" } },
-  "permissions": ["nativeMessaging", "cookies", "webRequest", "tabs", "<all_urls>"],
-  "background": { "scripts": ["fundo.js"] },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "meuplayer@meuapp.com"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "geckoViewAddons",
+    "cookies",
+    "webRequest",
+    "tabs",
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": [
+      "fundo.js"
+    ]
+  },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["espiao_texto.js", "pagina.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "espiao_texto.js",
+        "pagina.js"
+      ],
       "run_at": "document_start",
       "all_frames": false
     }

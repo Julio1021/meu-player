@@ -50,6 +50,15 @@ object FalhasPagina {
             .reversed()
     }
 
+    private val RASTREADORES = listOf("googletagmanager.com", "google-analytics.com", "googleadservices.com", "doubleclick.net",
+        "facebook.net", "facebook.com", "connect.facebook.net", "hotjar.com", "clarity.ms", "tiktok.com", "analytics.tiktok.com",
+        "criteo.com", "taboola.com", "outbrain.com", "bing.com", "linkedin.com", "snap.licdn.com", "mc.yandex.ru", "top-fwz1.mail.ru",
+        "googlesyndication.com", "adservice.google.com", "pinterest.com", "twitter.com", "ads-twitter.com", "segment.io", "mixpanel.com")
+
+    /** Rastreador/anúncio: falha dele não atrapalha a página (e muitas vezes é o bloqueio de anúncios). */
+    fun ehRastreador(servidor: String): Boolean =
+        RASTREADORES.any { servidor == it || servidor.endsWith(".$it") } || SiteOpcoes.ehAnuncio(servidor)
+
     /** Motivo legível de um erro de certificado do navegador. */
     fun motivoSsl(e: SslError?): String = when (e?.primaryError) {
         SslError.SSL_UNTRUSTED -> "certificado de uma autoridade que o celular não conhece"

@@ -267,6 +267,10 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
         chave(corpo, R.drawable.ms_video, "Versão para computador", "Mostra o site como no PC (com zoom)", SiteOpcoes.computador(act)) {
             SiteOpcoes.definir(act, "computador", it); principal?.aplicarModoComputador(); folha.dismiss()
         }
+        if (CompatSite.precisa(act)) chave(corpo, R.drawable.ms_documento, "Modo compatível",
+            "Converte o visual dos sites modernos para o navegador antigo deste celular", CompatSite.ligado(act)) {
+            CompatSite.definir(act, it); principal?.webView?.reload()
+        }
         val n = principal?.bloqueados ?: 0
         chave(corpo, R.drawable.ms_ocultar, "Bloquear pop-ups e anúncios",
             if (n > 0) "$n bloqueado${if (n == 1) "" else "s"} nesta página" else "Janelas que abrem sozinhas e propagandas", SiteOpcoes.bloquear(act)) {

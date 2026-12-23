@@ -126,7 +126,9 @@ internal fun MainActivity.configurarWebView() {
                 return SiteOpcoes.vazio()
             }
             runCatching { registrarRequisicao(request) }
-            return runCatching { aplicarQualidade(request) }.getOrNull()
+            runCatching { aplicarQualidade(request) }.getOrNull()?.let { return it }
+            // navegador interno antigo: o visual (CSS) dos sites modernos vem convertido (Modo compatível)
+            return runCatching { CompatSite.interceptar(this@configurarWebView, request) }.getOrNull()
         }
 
         // O Android encerrou o motor da página (falta de memória): recria a tela em vez de fechar o app.

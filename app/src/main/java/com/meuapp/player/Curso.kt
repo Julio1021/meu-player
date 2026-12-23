@@ -123,6 +123,36 @@ object CursoApi {
         prefs(ctx).edit().putString("cursos", JSONArray().apply { lista.take(30).forEach { put(it) } }.toString()).apply()
     }
 
+    /** A lista de cursos como está (ordem e "usado por último"), para voltar depois de um teste. */
+    fun fotoCursos(ctx: Context): String = prefs(ctx).getString("cursos", "[]") ?: "[]"
+
+    /**
+     * Volta a ordem e as datas de uso da [foto], mantendo os nomes novos que o teste descobriu e os
+     * cursos que entraram nesse meio tempo (no começo, como cursos novos).
+     */
+    @Synchronized
+    fun voltarOrdemCursos(ctx: Context, foto: String) {
+        runCatching {
+            val antes = JSONArray(foto)
+            val agora = JSONArray(fotoCursos(ctx))
+            val atuais = (0 until agora.length()).mapNotNull { agora.optJSONObject(it) }.associateBy { it.optString("slug") }
+            val vistos = HashSet<String>()
+            val saida = JSONArray()
+            // os que apareceram durante o teste (o Júlio abriu um curso novo) ficam na frente
+            (0 until agora.length()).mapNotNull { agora.optJSONObject(it) }
+                .filter { o -> (0 until antes.length()).none { antes.optJSONObject(it)?.optString("slug") == o.optString("slug") } }
+                .forEach { if (vistos.add(it.optString("slug"))) saida.put(it) }
+            for (i in 0 until antes.length()) {
+                val o = antes.optJSONObject(i) ?: continue
+                val slug = o.optString("slug")
+                if (!vistos.add(slug)) continue
+                val nomeNovo = atuais[slug]?.optString("nome")?.takeIf { it.isNotBlank() && it != slug }
+                saida.put(JSONObject(o.toString()).apply { if (nomeNovo != null) put("nome", nomeNovo) })
+            }
+            prefs(ctx).edit().putString("cursos", saida.toString()).apply()
+        }
+    }
+
     /** Quando o curso foi usado por último (0 = desconhecido). */
     fun quandoUsado(ctx: Context, slug: String): Long = runCatching {
         val a = JSONArray(prefs(ctx).getString("cursos", "[]"))

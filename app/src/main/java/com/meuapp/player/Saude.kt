@@ -64,7 +64,8 @@ object Saude {
             .forEach { (slug, nome) ->
                 val p = Plataforma.de(slug)
                 val titulo = if (Qc.ehMaterial(slug)) "${p.nome} · materiais" else p.nome
-                lista += Alvo("curso:$slug", titulo, nome.ifBlank { slug }, p.logo, slug, limiteSeg = 180) { testarCurso(it, slug) }
+                val nomeVisivel = nome.takeIf { it.isNotBlank() && it != slug } ?: nomesLidos[slug] ?: "Curso cadastrado"
+                lista += Alvo("curso:$slug", titulo, nomeVisivel, p.logo, slug, limiteSeg = 180) { testarCurso(it, slug) }
             }
         // entrou no VK pela aba Site, mas as playlists não apareceram: testa o reconhecimento da conta
         if (CursoApi.cursos(ctx).none { Vk.eh(it.first) } && Vk.temLoginNoSite())
@@ -100,6 +101,8 @@ object Saude {
         val app = ctx.applicationContext
         recuperarCopias(app)
         if (!emAndamento.compareAndSet(false, true)) return false   // já tem um teste rodando
+        // o teste registra cada curso como "usado agora" (mudaria a ordem da lista de cursos): no fim, volta a de antes
+        val ordem = CursoApi.fotoCursos(app)
         try {
             val internet = alvos.firstOrNull { it.chave == "internet" }
             var semInternet = false
@@ -127,6 +130,7 @@ object Saude {
             } finally { pool.shutdown() }
             return true
         } finally {
+            runCatching { CursoApi.voltarOrdemCursos(app, ordem) }
             emAndamento.set(false)
         }
     }
@@ -147,7 +151,8 @@ object Saude {
         } finally {
             exec.shutdown()   // não interrompe: um teste atrasado termina e devolve os dados do curso
         }
-        val r = Resultado(a.chave, a.titulo, a.sub, a.logo, etapas, System.currentTimeMillis(), System.currentTimeMillis() - t0, a.slug)
+        val sub = a.slug?.let { nomesLidos[it] } ?: a.sub
+        val r = Resultado(a.chave, a.titulo, sub, a.logo, etapas, System.currentTimeMillis(), System.currentTimeMillis() - t0, a.slug)
         Registro.info(ctx, "Saúde", "${a.titulo}: ${r.estado} em ${r.ms / 1000} s" +
             r.etapas.filter { it.estado == Estado.FALHA || it.estado == Estado.AVISO }.joinToString("") { " · ${it.nome}: ${it.detalhe.take(120)}" })
         return r
@@ -212,6 +217,9 @@ object Saude {
 
     // ------------------------------------------------------------ um curso (site)
 
+    /** Nome do curso lido no teste (para o cartão mostrar o nome em vez do código). */
+    private val nomesLidos = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     private fun testarCurso(ctx: Context, slug: String): List<Etapa> {
         val site = Plataforma.de(slug).nome
         val etapas = ArrayList<Etapa>()
@@ -227,6 +235,7 @@ object Saude {
         if (ind.capitulos.isEmpty()) {
             etapas += Etapa("Lista de aulas", Estado.FALHA, "O site respondeu, mas sem nenhuma aula.", DICA_RELATORIO); return
         }
+        ind.nome.takeIf { it.isNotBlank() && it != slug }?.let { nomesLidos[slug] = it }
         etapas += Etapa("Lista de aulas", Estado.OK, "${ind.capitulos.size} aula${if (ind.capitulos.size == 1) "" else "s"}")
 
         // 2. vídeos de uma aula: a última assistida; senão as primeiras que têm vídeo (até 3 tentativas)
@@ -504,34 +513,44 @@ object Saude {
         return listOf(espaco, baixar, navegador(ctx), paginas(ctx))
     }
 
-    /** Navegador interno (o que mostra a aba Site): qual app faz esse papel e se é muito antigo. */
+    /** Navegador interno (o que mostra a aba Site): qual app faz esse papel, se é antigo e o Modo compatível. */
     private fun navegador(ctx: Context): Etapa {
         val pacote = runCatching { if (android.os.Build.VERSION.SDK_INT >= 26) android.webkit.WebView.getCurrentWebViewPackage() else null }.getOrNull()
         val ua = runCatching { android.webkit.WebSettings.getDefaultUserAgent(ctx) }.getOrDefault("")
         val versao = pacote?.versionName ?: Regex("Chrome/([\\d.]+)").find(ua)?.groupValues?.get(1)
         val maior = versao?.substringBefore('.')?.toIntOrNull() ?: 0
+        val doFabricante = pacote?.packageName == "com.android.webview"
         val app = when (pacote?.packageName) {
             "com.android.chrome" -> "Google Chrome"
-            "com.google.android.webview", "com.android.webview" -> "Android System WebView"
-            null -> "Android System WebView"
+            "com.android.webview" -> "WebView do fabricante"
+            "com.google.android.webview", null -> "Android System WebView"
             else -> pacote.packageName
         }
         val texto = "$app ${versao ?: "(versão desconhecida)"} · Android ${android.os.Build.VERSION.RELEASE}"
-        return if (maior in 1..110) Etapa("Navegador interno", Estado.AVISO, "$texto (antigo)",
-            "Atualize o \"$app\" na Play Store: alguns sites podem aparecer sem o visual ou sem funcionar na aba Site.")
-        else Etapa("Navegador interno", if (maior == 0) Estado.PULADO else Estado.OK, texto)
+        if (maior == 0) return Etapa("Navegador interno", Estado.PULADO, texto)
+        if (!CompatSite.precisa(ctx)) return Etapa("Navegador interno", Estado.OK, texto)
+        val compat = CompatSite.ligado(ctx)
+        val travado = if (doFabricante) " — o fabricante não deixa atualizar" else " (antigo)"
+        return when {
+            compat -> Etapa("Navegador interno", Estado.OK, "$texto$travado · Modo compatível ligado: o app converte o visual dos sites modernos" +
+                if (CompatSite.convertidos > 0) " (${CompatSite.convertidos} arquivo${if (CompatSite.convertidos == 1) "" else "s"} nesta sessão)" else "")
+            doFabricante -> Etapa("Navegador interno", Estado.AVISO, "$texto$travado · Modo compatível desligado",
+                "Ligue o \"Modo compatível\" no menu da aba Site para os sites modernos aparecerem com o visual.")
+            else -> Etapa("Navegador interno", Estado.AVISO, "$texto$travado · Modo compatível desligado",
+                "Atualize o \"$app\" na Play Store, ou ligue o \"Modo compatível\" no menu da aba Site.")
+        }
     }
 
     /** O que não carregou nas páginas da aba Site nas últimas 24 h (certificado, rede…). */
     private fun paginas(ctx: Context): Etapa {
         val fs = FalhasPagina.recentes(ctx, 24)
-        val cert = fs.filter { it.tipo == FalhasPagina.CERTIFICADO }
+        val cert = fs.filter { it.tipo == FalhasPagina.CERTIFICADO && !FalhasPagina.ehRastreador(it.servidor) }
         if (cert.isNotEmpty()) {
             val lista = cert.distinctBy { it.servidor }.take(4).joinToString(" · ") { "${it.servidor} (${it.detalhe})" + if (it.pagina.isNotBlank()) " em ${it.pagina}" else "" }
             return Etapa("Páginas da aba Site", Estado.AVISO, "Certificado recusado: $lista",
                 "Partes dessas páginas não carregaram (ex.: o visual). Toque em \"Copiar relatório\" e me envie.")
         }
-        val outras = fs.filter { it.tipo == FalhasPagina.ERRO }.distinctBy { it.servidor }
+        val outras = fs.filter { it.tipo == FalhasPagina.ERRO && !FalhasPagina.ehRastreador(it.servidor) }.distinctBy { it.servidor }
         return Etapa("Páginas da aba Site", Estado.OK,
             if (outras.isEmpty()) "Nenhuma falha de carregamento nas últimas 24 h"
             else "Carregando normalmente (${outras.size} servidor${if (outras.size == 1) "" else "es"} com falhas pontuais: " +

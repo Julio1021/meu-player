@@ -102,6 +102,14 @@ internal fun MainActivity.configurarWebView() {
             // navegou para outra página de verdade: esquece a que falhou sem internet
             if (url != null && url.startsWith("http")) urlSemRede = null
             url?.let { u -> runCatching { URL(u).let { origemPagina = "${it.protocol}://${it.host}" } } }
+            // modo compatível fazendo a página recarregar sem parar: tira o site dele e abre com o visual original
+            runCatching { CompatSite.aoAbrirPagina(this@configurarWebView, url) }.getOrNull()?.let { site ->
+                principal.post {
+                    if (isDestroyed) return@post
+                    Ui.aviso(this@configurarWebView, "Modo compatível desligado em $site: a página não abria com ele")
+                    webView.stopLoading(); url?.let { webView.loadUrl(it) }
+                }
+            }
             if (Midia.estado != null) {
                 Midia.estado = null
                 PlayerService.atualizar(this@configurarWebView)
@@ -288,6 +296,18 @@ internal fun MainActivity.configurarWebView() {
     }
 
     chromeClient = object : WebChromeClient() {
+        // erros da página que explicam visual que não aparece ou página recarregando (anotados para a Saúde dos sites)
+        override fun onConsoleMessage(m: android.webkit.ConsoleMessage?): Boolean {
+            runCatching {
+                if (m?.messageLevel() != android.webkit.ConsoleMessage.MessageLevel.ERROR) return@runCatching
+                val t = m.message() ?: return@runCatching
+                if (Regex("integrity|Refused to apply|stylesheet|ChunkLoadError|Loading CSS chunk|CORS|SyntaxError", RegexOption.IGNORE_CASE).containsMatchIn(t))
+                    FalhasPagina.anotar(applicationContext, webView.url?.let { android.net.Uri.parse(it).host }, null, FalhasPagina.ERRO,
+                        "página: " + Registro.semSegredos(t).take(150))
+            }
+            return false
+        }
+
         override fun onProgressChanged(view: WebView?, newProgress: Int) {
             if (temBarraSite) barraSite.aoProgresso(newProgress)
         }

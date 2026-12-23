@@ -36,7 +36,55 @@ object CompatSite {
     fun precisa(ctx: Context) = versaoNavegador(ctx) in 1 until VERSAO_MODERNA
 
     fun ligado(ctx: Context) = precisa(ctx) && ctx.getSharedPreferences("site", Context.MODE_PRIVATE).getBoolean("compat", true)
-    fun definir(ctx: Context, v: Boolean) = ctx.getSharedPreferences("site", Context.MODE_PRIVATE).edit().putBoolean("compat", v).apply()
+
+    // ------------------------------------------------------------ proteção contra recarregar sem parar
+
+    /** Sites em que o modo compatível não deu certo (a página ficou recarregando): ficam com o visual original. */
+    private fun semCompat(ctx: Context): Set<String> =
+        ctx.getSharedPreferences("site", Context.MODE_PRIVATE).getStringSet("compat_fora", emptySet()) ?: emptySet()
+
+    private fun base(host: String) = host.split('.').takeLast(if (host.endsWith(".com.br") || host.endsWith(".gov.br")) 3 else 2).joinToString(".")
+
+    private fun foraDoCompat(ctx: Context, host: String?) = host != null && base(host) in semCompat(ctx)
+
+    /** Servidores cujo visual foi convertido há pouco (para tirar do modo compatível junto com o site). */
+    private val convertidosAgora = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val carregamentos = java.util.ArrayDeque<Pair<String, Long>>()
+
+    /**
+     * Começou a abrir uma página. Se a mesma página abriu 3 vezes em 20 s com o modo compatível agindo,
+     * a conversão está fazendo a página recarregar: o site sai do modo compatível. Devolve o nome do
+     * site quando isso acontece (para avisar e recarregar uma vez com o visual original).
+     */
+    @Synchronized
+    fun aoAbrirPagina(ctx: Context, url: String?): String? {
+        if (!ligado(ctx)) return null
+        val host = runCatching { URL(url).host }.getOrNull() ?: return null
+        val pagina = url!!.substringBefore('#')
+        val agora = System.currentTimeMillis()
+        carregamentos.addLast(pagina to agora)
+        while (carregamentos.isNotEmpty() && agora - carregamentos.first().second > 20_000) carregamentos.removeFirst()
+        val vezes = carregamentos.count { it.first == pagina }
+        val converteu = convertidosAgora.values.any { agora - it < 20_000 }
+        if (vezes < 3 || !converteu || foraDoCompat(ctx, host)) return null
+        val novos = HashSet(semCompat(ctx)).apply {
+            add(base(host))
+            convertidosAgora.filterValues { agora - it < 20_000 }.keys.forEach { add(base(it)) }
+        }
+        ctx.getSharedPreferences("site", Context.MODE_PRIVATE).edit().putStringSet("compat_fora", novos).apply()
+        carregamentos.clear(); convertidosAgora.clear()
+        synchronized(prontos) { prontos.clear() }
+        Registro.info(ctx, "Site", "modo compatível desligado em ${base(host)}: a página recarregava sem parar")
+        return base(host)
+    }
+
+    /** Volta o modo compatível em todos os sites (ao religar o interruptor). */
+    fun liberarTodos(ctx: Context) = ctx.getSharedPreferences("site", Context.MODE_PRIVATE).edit().remove("compat_fora").apply()
+    fun definir(ctx: Context, v: Boolean) {
+        ctx.getSharedPreferences("site", Context.MODE_PRIVATE).edit().putBoolean("compat", v).apply()
+        if (v) liberarTodos(ctx)
+        synchronized(prontos) { prontos.clear() }
+    }
 
     private class Arquivo(val bytes: ByteArray, val cabecalhos: Map<String, String>)
 
@@ -53,10 +101,13 @@ object CompatSite {
         val aceita = request.requestHeaders.entries.firstOrNull { it.key.equals("Accept", true) }?.value.orEmpty()
         if (!caminho.endsWith(".css") && !aceita.startsWith("text/css")) return null
         if (!ligado(ctx)) return null
+        val pagina = request.requestHeaders.entries.firstOrNull { it.key.equals("Referer", true) }?.value?.let { runCatching { URL(it).host }.getOrNull() }
+        if (foraDoCompat(ctx, url.host) || foraDoCompat(ctx, pagina)) return null
         val chave = url.toString()
-        synchronized(prontos) { prontos[chave] }?.let { return resposta(it) }
+        synchronized(prontos) { prontos[chave] }?.let { url.host?.let { h -> convertidosAgora[h] = System.currentTimeMillis() }; return resposta(it) }
         val a = baixarEConverter(ctx, request) ?: return null
         synchronized(prontos) { prontos[chave] = a }
+        url.host?.let { h -> convertidosAgora[h] = System.currentTimeMillis() }
         return resposta(a)
     }
 
@@ -90,6 +141,18 @@ object CompatSite {
                 if (k.equals("Content-Length", true) || k.equals("Content-Encoding", true) || k.equals("Transfer-Encoding", true) ||
                     k.equals("Content-Type", true) || k.equals("Set-Cookie", true)) return@forEach
                 cab[k] = vs.joinToString(", ")
+            }
+            // visual pedido com "crossorigin": sem esta permissão o navegador recusa o arquivo (e o site
+            // pode recarregar tentando de novo). Usa a origem de quem pediu, como o servidor responderia.
+            if (cab.keys.none { it.equals("Access-Control-Allow-Origin", true) }) {
+                val origem = request.requestHeaders.entries.firstOrNull { it.key.equals("Origin", true) }?.value
+                    ?: request.requestHeaders.entries.firstOrNull { it.key.equals("Referer", true) }?.value
+                        ?.let { r -> runCatching { URL(r).let { "${it.protocol}://${it.host}" + if (it.port > 0) ":${it.port}" else "" } }.getOrNull() }
+                if (origem != null) {
+                    cab["Access-Control-Allow-Origin"] = origem
+                    cab["Access-Control-Allow-Credentials"] = "true"
+                    cab["Vary"] = listOfNotNull(cab["Vary"], "Origin").joinToString(", ")
+                } else cab["Access-Control-Allow-Origin"] = "*"
             }
             convertidos++
             Arquivo(convertido.toByteArray(Charsets.UTF_8), cab)

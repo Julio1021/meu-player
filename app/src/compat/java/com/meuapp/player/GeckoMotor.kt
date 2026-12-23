@@ -105,6 +105,7 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
 
     private fun menu(ancora: View) {
         val p = PopupMenu(act, ancora)
+        if (ouvinte.adicionarCurso != null) p.menu.add(0, 4, 0, "Adicionar este curso às Playlists")
         p.menu.add(0, 1, 0, "Copiar endereço")
         p.menu.add(0, 2, 1, "Compartilhar")
         if (ouvinte.desligar != null) p.menu.add(0, 3, 2, "Usar o navegador do celular")
@@ -114,6 +115,7 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
                     Ui.aviso(act, "Endereço copiado") }
                 2 -> runCatching { act.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, urlAtual), "Compartilhar")) }
                 3 -> ouvinte.desligar?.invoke()
+                4 -> ouvinte.adicionarCurso?.invoke()
             }
             true
         }

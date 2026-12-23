@@ -680,30 +680,55 @@ internal fun MainActivity.escutarNavegadorModerno(): OuvinteModerno? {
     val avaliar: (String, (String) -> Unit) -> Unit = { js, cb -> ponte.avaliar(js, cb) }
     val verificadoEm = HashMap<String, Long>()
     val avisados = HashSet<String>()
+    val chave = NavegadorModerno::semDetalhes
 
-    /** Confere se a página registrou um curso (e avisa quando é um curso novo nas Playlists). */
-    fun conferir(u: String, antes: Set<String>, desde: Long) {
+    /** Confere se a página registrou um curso; [resposta] = aviso pedido pelo botão do menu. */
+    fun conferir(u: String, antes: Set<String>, desde: Long, resposta: Boolean) {
         if (isDestroyed) return
         val topo = CursoApi.cursos(this).firstOrNull()
         val reconhecido = topo != null && CursoApi.quandoUsado(this, topo.first) >= desde
-        if (reconhecido && topo!!.first !in antes && avisados.add(topo.first)) {
-            val nome = topo.second.takeIf { it.isNotBlank() && it != topo.first }
+        val nome = topo?.second?.takeIf { it.isNotBlank() && it != topo.first }
+        if (reconhecido && topo!!.first !in antes && avisados.add(topo.first))
             Ui.aviso(this, if (nome != null) "Curso adicionado às Playlists: $nome" else "Curso adicionado às Playlists")
-        }
+        else if (resposta) Ui.aviso(this, when {
+            reconhecido -> "Já está nas Playlists" + (nome?.let { ": $it" } ?: "")
+            else -> "Esta página não foi reconhecida como curso: ${NavegadorModerno.resumo(u)}"
+        })
         NavegadorModerno.anotarPagina(this, u, if (reconhecido) topo!!.first else null)
     }
 
-    /** Lê o login e o curso da página (como a aba Site antiga), só se ela ainda estiver aberta. */
-    fun verificar(u: String) {
-        if (isDestroyed || NavegadorModerno.ultimaPagina != u) return
+    /** Lê o login e o curso da página aberta (como a aba Site antiga). */
+    fun ler(u: String, resposta: Boolean) {
         val agora = System.currentTimeMillis()
-        if (agora - (verificadoEm[u] ?: 0L) < 2_500) return
-        verificadoEm[u] = agora
+        NavegadorModerno.contar(this, "diag_conferencias")
         val antes = CursoApi.cursos(this).map { it.first }.toSet()
-        runCatching { guardarAcesso(u, avaliar) }
+        runCatching { guardarAcesso(u, avaliar) }.onFailure { e ->
+            NavegadorModerno.diag(this, "diag_erro", "${e.javaClass.simpleName}: ${e.message}".take(120))
+        }
         // parte da leitura volta depois (VK, OK.ru): confere em seguida e de novo um pouco depois
-        principal.postDelayed({ conferir(u, antes, agora) }, 1_500)
-        principal.postDelayed({ conferir(u, antes, agora) }, 6_000)
+        principal.postDelayed({ conferir(u, antes, agora, resposta) }, if (resposta) 2_500 else 1_500)
+        if (!resposta) principal.postDelayed({ conferir(u, antes, agora, false) }, 6_000)
+    }
+
+    /**
+     * Conferência automática, só se a mesma página continua aberta. Compara sem o que vem depois do
+     * "?" e do "#": as páginas de aula mudam isso o tempo todo (posição do vídeo, marcadores).
+     */
+    fun verificar(u: String) {
+        if (isDestroyed) return
+        val atual = NavegadorModerno.ultimaPagina
+        if (chave(atual) != chave(u)) { NavegadorModerno.contar(this, "diag_canceladas"); return }
+        val agora = System.currentTimeMillis()
+        if (agora - (verificadoEm[chave(u)] ?: 0L) < 2_500) return
+        verificadoEm[chave(u)] = agora
+        ler(atual, resposta = false)
+    }
+
+    // botão "Adicionar este curso às Playlists" do menu do navegador moderno
+    conferirCursoAgora = {
+        val u = motorModerno?.url?.takeIf { it.startsWith("http") } ?: NavegadorModerno.ultimaPagina
+        if (u.isBlank()) Ui.aviso(this, "Abra a página de uma aula primeiro")
+        else { NavegadorModerno.ultimaPagina = u; ler(u, resposta = true) }
     }
 
     val o = OuvinteModerno(
@@ -719,11 +744,14 @@ internal fun MainActivity.escutarNavegadorModerno(): OuvinteModerno? {
         // o endereço mudou — inclusive sem recarregar a página (sites como o Gran trocam de tela assim)
         endereco = { u ->
             NavegadorModerno.ultimaPagina = u
+            NavegadorModerno.contar(this, "diag_trocas")
+            NavegadorModerno.diag(this, "diag_ultima", NavegadorModerno.resumo(u))
             runCatching { URL(u).let { origemPagina = "${it.protocol}://${it.host}" } }
             listOf(1_500L, 6_000L).forEach { t -> principal.postDelayed({ verificar(u) }, t) }
         },
         // a página terminou de carregar: como a aba Site antiga, lê aos 4, 10 e 25 s
         pagina = { u ->
+            NavegadorModerno.contar(this, "diag_carregadas")
             listOf(4_000L, 10_000L, 25_000L).forEach { t -> principal.postDelayed({ verificar(u) }, t) }
             if (u.contains("qconcursos.com", true)) principal.postDelayed({ ponte.executar(JS_MATERIAIS_QC) }, 1500)
         }

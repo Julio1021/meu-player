@@ -80,6 +80,8 @@ class MainActivity : AppCompatActivity() {
     internal var motorModerno: MotorModerno? = null
     /** Recebe o login/pedidos do navegador moderno (versão compatível). */
     private var ouvinteModerno: OuvinteModerno? = null
+    /** "Adicionar este curso às Playlists" (menu do navegador moderno). */
+    internal var conferirCursoAgora: (() -> Unit)? = null
     /** O painel de favoritos/atalhos da barra de endereço está aberto. */
     internal var painelSiteAberto = false
     internal lateinit var chromeClient: WebChromeClient
@@ -661,6 +663,7 @@ class MainActivity : AppCompatActivity() {
         val m = NavegadorModerno.criar(this, OuvinteMotor(
             rolou = { dy -> if (temBarra) barra.rolou(dy) },
             telaCheia = { sim -> if (temBarra) barra.bloqueada = sim },
+            adicionarCurso = { conferirCursoAgora?.invoke() ?: Ui.aviso(this, "Não deu para conferir esta página") },
             desligar = {
                 NavegadorModerno.definirNaAba(this, false)
                 Ui.aviso(this, "Voltando ao navegador do celular")

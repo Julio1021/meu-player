@@ -24,6 +24,8 @@ class OuvinteMotor(
     val desligar: (() -> Unit)? = null,
     /** Tocou no X (só na tela própria). */
     val fecharTela: (() -> Unit)? = null,
+    /** Tocou em "Adicionar este curso às Playlists" (só na aba Site). */
+    val adicionarCurso: (() -> Unit)? = null,
 )
 
 /**
@@ -46,6 +48,24 @@ object NavegadorModerno {
     /** Sites do app e páginas que parecem de curso/aula (para a Saúde mostrar se foram reconhecidas). */
     private val SITE_APP = Regex("(^|\\.)(estrategia\\.com|estrategiaconcursos\\.com\\.br|grancursosonline\\.com\\.br|focusconcursos\\.com\\.br|direcaoconcursos\\.com\\.br|qconcursos\\.com|vk\\.com|vkvideo\\.ru|ok\\.ru)$", RegexOption.IGNORE_CASE)
     private val PARECE_CURSO = Regex("/(aluno|ldi|curso|cursos|course|aula|aulas|sala-de-aula|video|playlist|my_albums)(/|$)", RegexOption.IGNORE_CASE)
+
+    /** Endereço sem o que vem depois do "?" e do "#" (a mesma página, mesmo com a posição do vídeo mudando). */
+    fun semDetalhes(u: String): String = u.substringBefore('#').substringBefore('?').trimEnd('/')
+
+    /** site/caminho, sem "?" (para mostrar e para o relatório, sem códigos de acesso). */
+    fun resumo(u: String): String = runCatching {
+        android.net.Uri.parse(u).let { (it.host ?: "").removePrefix("www.") + it.path.orEmpty().take(90) }
+    }.getOrDefault(u.substringBefore('?').take(90))
+
+    // ---- diagnóstico (Saúde dos sites): contadores desde que o app abriu e o último valor de cada etapa
+    private val contadores = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    fun contar(ctx: Context, chave: String) {
+        val n = (contadores[chave] ?: 0) + 1
+        contadores[chave] = n
+        if (n <= 3 || n % 10 == 0) prefs(ctx).edit().putInt(chave, n).apply()
+    }
+    fun diag(ctx: Context, chave: String, valor: String) = prefs(ctx).edit().putString(chave, valor).apply()
+    fun numero(ctx: Context, chave: String): Int = contadores[chave] ?: prefs(ctx).getInt(chave, 0)
 
     /** Anota as últimas páginas de curso abertas no navegador moderno e se viraram curso nas Playlists. */
     fun anotarPagina(ctx: Context, url: String, slug: String?) {

@@ -548,7 +548,13 @@ object Saude {
         val erroNav = pm.getString("nav_erro", null)?.takeIf { System.currentTimeMillis() - pm.getLong("nav_erro_em", 0L) < 86_400_000L }
             ?.let { " · última página que não abriu no navegador moderno (${quandoTexto(pm.getLong("nav_erro_em", 0L))}): $it" } ?: ""
         val moderno = if (NavegadorModerno.disponivel(ctx)) " · Navegador moderno embutido: " + (if (NavegadorModerno.naAba(ctx)) "em uso na aba Site" else "disponível") + ponteTxt + login + erroNav +
-            NavegadorModerno.paginasCurso(ctx).takeIf { it.isNotEmpty() }?.let { " · últimas páginas de curso: " + it.joinToString("; ") }.orEmpty()
+            NavegadorModerno.paginasCurso(ctx).takeIf { it.isNotEmpty() }?.let { " · últimas páginas de curso: " + it.joinToString("; ") }.orEmpty() +
+            (" · conferência das páginas: ${NavegadorModerno.numero(ctx, "diag_trocas")} trocas de endereço, " +
+                "${NavegadorModerno.numero(ctx, "diag_carregadas")} páginas carregadas, ${NavegadorModerno.numero(ctx, "diag_conferencias")} conferidas, " +
+                "${NavegadorModerno.numero(ctx, "diag_canceladas")} canceladas (página já trocada)" +
+                (pm.getInt("diag_sem_ouvinte", 0).takeIf { it > 0 }?.let { ", $it sem a tela principal escutando" } ?: "") +
+                (pm.getString("diag_ultima", null)?.let { "; última página vista: $it" } ?: "") +
+                (pm.getString("diag_erro", null)?.let { "; erro: $it" } ?: ""))
             else " · Navegador moderno: só na versão compatível do app (meu-player-compat.apk)"
         return when {
             compat -> Etapa("Navegador interno", Estado.OK, "$texto$travado · Modo compatível ligado: " +

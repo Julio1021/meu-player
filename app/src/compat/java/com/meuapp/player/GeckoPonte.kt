@@ -100,8 +100,22 @@ object GeckoPonte : PonteModerna {
     fun sincronizar() { runCatching { porta?.postMessage(JSONObject().put("tipo", "sincronizar")) } }
 
     /** Avisos das telas com o navegador moderno. */
-    fun mudouEndereco(url: String) { runCatching { ouvinte?.endereco?.invoke(url) } }
-    fun paginaCarregada(url: String) { runCatching { ouvinte?.pagina?.invoke(url) }; sincronizar() }
+    fun mudouEndereco(url: String) {
+        val o = ouvinte
+        if (o == null) { semOuvinte(); return }
+        runCatching { o.endereco(url) }.onFailure { e -> estado("diag_erro", "endereço: ${e.javaClass.simpleName}: ${e.message}".take(120)) }
+    }
+    fun paginaCarregada(url: String) {
+        val o = ouvinte
+        if (o == null) semOuvinte()
+        else runCatching { o.pagina(url) }.onFailure { e -> estado("diag_erro", "página: ${e.javaClass.simpleName}: ${e.message}".take(120)) }
+        sincronizar()
+    }
+    /** A tela principal não estava escutando (para a Saúde). */
+    private fun semOuvinte() {
+        val p = app?.getSharedPreferences("navegador_moderno", Context.MODE_PRIVATE) ?: return
+        p.edit().putInt("diag_sem_ouvinte", p.getInt("diag_sem_ouvinte", 0) + 1).apply()
+    }
 
     // ---------------------------------------------------------------- mensagens da extensão
 

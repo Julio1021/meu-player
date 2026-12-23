@@ -539,7 +539,9 @@ object Saude {
             (pm.getString("sinc_sites", null)?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") +
             (if (pm.contains("espiao_ok")) " · leitura das páginas: " + (if (pm.getBoolean("espiao_ok", false)) "ok" else "bloqueada em ${pm.getString("espiao_site", "")}") else "")
             else " · login do navegador moderno: ainda nada passado ao app"
-        val moderno = if (NavegadorModerno.disponivel(ctx)) " · Navegador moderno embutido: " + (if (NavegadorModerno.naAba(ctx)) "em uso na aba Site" else "disponível") + login
+        val erroNav = pm.getString("nav_erro", null)?.takeIf { System.currentTimeMillis() - pm.getLong("nav_erro_em", 0L) < 86_400_000L }
+            ?.let { " · última página que não abriu no navegador moderno (${quandoTexto(pm.getLong("nav_erro_em", 0L))}): $it" } ?: ""
+        val moderno = if (NavegadorModerno.disponivel(ctx)) " · Navegador moderno embutido: " + (if (NavegadorModerno.naAba(ctx)) "em uso na aba Site" else "disponível") + login + erroNav
             else " · Navegador moderno: só na versão compatível do app (meu-player-compat.apk)"
         return when {
             compat -> Etapa("Navegador interno", Estado.OK, "$texto$travado · Modo compatível ligado: " +

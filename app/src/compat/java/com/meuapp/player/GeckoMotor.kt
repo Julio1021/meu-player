@@ -31,6 +31,7 @@ import org.mozilla.geckoview.GeckoSession.PromptDelegate
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.WebResponse
+import org.mozilla.geckoview.WebRequestError
 
 /**
  * Navegador moderno (GeckoView, o motor do Firefox) — só na versão compatível do app.
@@ -86,6 +87,14 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
         raiz.addView(gecko, LinearLayout.LayoutParams(-1, 0, 1f))
         abrirSessao()   // se o motor não abrir, a exceção sobe e quem chamou usa o navegador do celular
     }
+
+    /** Registro curto do que aconteceu na navegação (para o relatório da Saúde). */
+    private fun anotar(t: String, erro: Boolean = false) {
+        if (erro) Registro.erro(act, "Navegador moderno", t) else Registro.info(act, "Navegador moderno", t)
+        if (erro) prefs.edit().putString("nav_erro", t).putLong("nav_erro_em", System.currentTimeMillis()).apply()
+    }
+
+    private fun resumo(u: String) = runCatching { Uri.parse(u).let { (it.host ?: "") + (it.path ?: "").take(40) } }.getOrDefault(u.take(60))
 
     private fun botao(icone: Int, nome: String, f: (View) -> Unit) = ImageButton(act).apply {
         setImageResource(icone); contentDescription = nome
@@ -172,7 +181,15 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
         override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
             val u = request.uri
             val esquema = u.substringBefore(':').lowercase()
-            if (esquema in setOf("http", "https", "about", "data", "blob", "file", "moz-extension", "resource", "javascript")) return GeckoResult.fromValue(AllowOrDeny.ALLOW)
+            if (esquema in setOf("http", "https", "about", "data", "blob", "file", "moz-extension", "resource", "javascript")) {
+                // link que abriria outra janela (resultado de pesquisa, target=_blank): abre nesta mesma
+                if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_NEW && (esquema == "http" || esquema == "https")) {
+                    anotar("abrindo na mesma janela: ${resumo(u)}")
+                    view.post { session.loadUri(u) }
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
+                return GeckoResult.fromValue(AllowOrDeny.ALLOW)
+            }
             runCatching {
                 val i = if (esquema == "intent") Intent.parseUri(u, Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, Uri.parse(u))
                 i.addCategory(Intent.CATEGORY_BROWSABLE); i.component = null; i.selector = null
@@ -183,8 +200,27 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
 
         /** Link que abriria outra janela (target=_blank, login em janela): abre nesta mesma. */
         override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
-            session.loadUri(uri)
+            // o motor não deixa carregar dentro deste aviso: carrega logo depois, nesta mesma janela
+            if (uri.startsWith("http")) view.post { session.loadUri(uri) }
             return null
+        }
+
+        /** A página não abriu: mostra o motivo (sem isto a tela ficava parada, sem aviso). */
+        override fun onLoadError(session: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String>? {
+            val motivo = when (error.category) {
+                WebRequestError.ERROR_CATEGORY_NETWORK -> "sem conexão com o site"
+                WebRequestError.ERROR_CATEGORY_SECURITY -> "problema de segurança (certificado) no site"
+                WebRequestError.ERROR_CATEGORY_URI -> "endereço inválido"
+                WebRequestError.ERROR_CATEGORY_PROXY -> "problema de proxy"
+                WebRequestError.ERROR_CATEGORY_CONTENT -> "conteúdo que não deu para mostrar"
+                else -> "erro ${error.code}"
+            }
+            anotar("não abriu ${resumo(uri.orEmpty())}: $motivo (${error.code})", erro = true)
+            val alvo = uri.orEmpty().replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;")
+            val html = "<!DOCTYPE html><meta charset='utf-8'><meta name='viewport' content='width=device-width'>" +
+                "<body style='font-family:sans-serif;padding:28px;color:#333'><h2>A página não abriu</h2><p>Motivo: $motivo.</p>" +
+                "<p><a href=\"$alvo\" style='display:inline-block;padding:12px 18px;background:#1565c0;color:#fff;border-radius:22px;text-decoration:none'>Tentar de novo</a></p></body>"
+            return GeckoResult.fromValue("data:text/html;base64," + android.util.Base64.encodeToString(html.toByteArray(), android.util.Base64.NO_WRAP))
         }
     }
 

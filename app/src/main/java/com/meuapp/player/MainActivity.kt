@@ -75,6 +75,9 @@ class MainActivity : AppCompatActivity() {
     internal lateinit var webView: WebView
     internal lateinit var progress: ProgressBar
     internal lateinit var barraSite: BarraSite
+
+    /** Navegador moderno no lugar do navegador do celular (só na versão compatível, em celular antigo). */
+    internal var motorModerno: MotorModerno? = null
     /** O painel de favoritos/atalhos da barra de endereço está aberto. */
     internal var painelSiteAberto = false
     internal lateinit var chromeClient: WebChromeClient
@@ -561,6 +564,7 @@ class MainActivity : AppCompatActivity() {
             setMargins(0, 0, Ui.dp(this@MainActivity, 16f), Ui.dp(this@MainActivity, 92f))
         })
         barra.extra = fab
+        if (NavegadorModerno.naAba(this)) ligarMotorModerno(fab)
         intent?.let { tratarAcao(it) }
 
         val ui = getSharedPreferences("ui", MODE_PRIVATE)
@@ -645,7 +649,33 @@ class MainActivity : AppCompatActivity() {
         if (::barra.isInitialized && !playerAberto) barra.aoVoltar()
     }
 
+    /**
+     * Celular com navegador interno antigo + versão compatível: a aba Site mostra o navegador moderno
+     * (barra e página dele) no lugar do navegador do celular. A barra de baixo do app continua.
+     * O navegador do celular segue por trás, invisível (o resto do app continua igual).
+     */
+    private fun ligarMotorModerno(fab: View) {
+        val m = NavegadorModerno.criar(this, OuvinteMotor(
+            rolou = { dy -> if (temBarra) barra.rolou(dy) },
+            telaCheia = { sim -> if (temBarra) barra.bloqueada = sim },
+            desligar = {
+                NavegadorModerno.definirNaAba(this, false)
+                Ui.aviso(this, "Voltando ao navegador do celular")
+                recreate()
+            }
+        )) ?: return
+        motorModerno = m
+        findViewById<View>(R.id.topoSite).visibility = View.GONE
+        findViewById<View>(R.id.areaWeb).visibility = View.GONE
+        findViewById<LinearLayout>(R.id.coluna).addView(m.view, LinearLayout.LayoutParams(-1, 0, 1f))
+        barra.extra = null
+        fab.visibility = View.GONE
+        val pm = getSharedPreferences("navegador_moderno", MODE_PRIVATE).getString("ultima", null)
+        m.abrir(pm ?: getSharedPreferences("ui", MODE_PRIVATE).getString("ultimaPagina", null) ?: URL_INICIAL)
+    }
+
     override fun onDestroy() {
+        motorModerno?.fechar(); motorModerno = null
         principal.removeCallbacksAndMessages(null)
         vigiaRede?.let { cb -> runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
         vigiaRede = null

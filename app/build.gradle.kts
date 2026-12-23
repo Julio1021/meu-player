@@ -11,8 +11,8 @@ android {
         applicationId = "com.meuapp.player"
         minSdk = 24
         targetSdk = 35
-        versionCode = 260
-        versionName = "12.8"
+        versionCode = 261
+        versionName = "12.9"
     }
 
     // Chave fixa: sem ela, cada compilação no GitHub gera uma assinatura nova
@@ -40,12 +40,13 @@ android {
         }
     }
 
-    // O motor vem com as bibliotecas de celular (64 e 32 bits); as de computador (x86) ficam de fora.
+    // O motor vem só com as bibliotecas de celular de 64 bits (o celular antigo é de 64 bits); as de
+    // 32 bits e as de computador (x86) ficam de fora, para o APK compatível ficar bem menor.
     // Comprimidas no APK (o app normal não tem nenhuma, então nada muda nele).
     packaging {
         jniLibs {
             useLegacyPackaging = true
-            excludes += listOf("lib/x86/**", "lib/x86_64/**")
+            excludes += listOf("lib/x86/**", "lib/x86_64/**", "lib/armeabi-v7a/**")
         }
     }
 

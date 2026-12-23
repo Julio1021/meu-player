@@ -421,6 +421,11 @@ internal fun MainActivity.configurarWebView() {
 internal fun MainActivity.configurarVoltar() {
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
+            val motor = motorModerno
+            if (motor != null) {
+                if (!motor.voltar()) BarraNavegacao.ir(this@configurarVoltar, R.id.nav_playlists)
+                return
+            }
             when {
                 temBarraSite && barraSite.voltar() -> {}
                 customView != null -> chromeClient.onHideCustomView()
@@ -564,7 +569,11 @@ internal fun MainActivity.tratarAcao(i: Intent) {
         when (acao) {
             "baixar" -> acaoBaixar()
             "inicio" -> irParaInicio()
-            "abrir" -> i.getStringExtra("url")?.let { u -> if (playerAberto) webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null); webView.loadUrl(u) }
+            "abrir" -> i.getStringExtra("url")?.let { u ->
+                val motor = motorModerno
+                if (motor != null) motor.abrir(u)
+                else { if (playerAberto) webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null); webView.loadUrl(u) }
+            }
             "investigar" -> if (VkInvestigacao.eh(webView.url ?: "")) investigarVk() else iniciarInvestigacao()
             "investigar_curso" -> investigarCurso()
             "investigar_concluir" -> iniciarInvestigacaoConcluir()

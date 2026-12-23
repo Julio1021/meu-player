@@ -108,6 +108,14 @@ internal fun MainActivity.guardarAcesso(url: String?) {
                     val novo = CursoApi.cursos(this).none { it.first == slug }
                     CursoApi.registrarCurso(this, slug, "VK Vídeo")
                     if (novo || u.contains("/playlist/") || u.contains("my_albums")) CursoApi.selecionar(this, slug)
+                    // playlist aberta (de qualquer conta ou comunidade): entra nas Playlists do VK
+                    Vk.listaDaUrl(u)?.let { (donoLista, album) ->
+                        Thread {
+                            val nome = runCatching { Vk.lembrarLista(applicationContext, uid, donoLista, album) }
+                                .onFailure { Registro.erro(applicationContext, "VK", "não guardei a playlist aberta", it) }.getOrNull()
+                            if (nome != null) runOnUiThread { if (!isDestroyed) Ui.aviso(this, "Playlist \"$nome\" adicionada às Playlists do VK") }
+                        }.start()
+                    }
                 }
             }
         }

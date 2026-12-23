@@ -126,15 +126,82 @@ object Vk {
 
     // ---------------------------------------------------------------- listas (capítulos)
 
-    private fun listaDe(a: JSONObject) = JSONObject()
-        .put("id", a.optLong("id").toString()).put("t", a.optString("title").trim())
+    /**
+     * Código da lista no app: só o número para as listas da própria conta (como sempre foi) e
+     * "dono_lista" para as de outra conta ou comunidade (ex.: "-220754053_2").
+     */
+    internal fun codigoLista(dono: String, donoLista: String, album: String) = if (donoLista == dono) album else "${donoLista}_$album"
+
+    /** (dono da lista, número da lista) a partir do código do app. */
+    internal fun partesLista(dono: String, codigo: String): Pair<String, String> =
+        if ('_' in codigo) codigo.substringBeforeLast('_') to codigo.substringAfterLast('_') else dono to codigo
+
+    /**
+     * Endereço de uma playlist do VK aberto na aba Site → (dono, lista), ou null.
+     * vkvideo.ru/playlist/-123_45 · vk.com/video/playlist/-123_45 · vk.com/videos-123?section=album_45
+     */
+    internal fun listaDaUrl(url: String): Pair<String, String>? {
+        Regex("/playlist/(-?\\d+)_(\\d+)").find(url)?.let { return it.groupValues[1] to it.groupValues[2] }
+        Regex("/videos(-?\\d+)\\?(?:[^#]*&)?section=album_(\\d+)").find(url)?.let { return it.groupValues[1] to it.groupValues[2] }
+        return null
+    }
+
+    private fun listaDe(a: JSONObject, dono: String) = JSONObject()
+        .put("id", codigoLista(dono, a.optLong("owner_id").toString(), a.optLong("id").toString()))
+        .put("t", a.optString("title").trim())
         .put("n", a.optInt("count")).put("u", a.optLong("updated_time"))
 
-    /** Todas as listas de gravação da conta. */
+    // ------------------------------------------- playlists abertas na aba Site (de qualquer conta)
+
+    /** Playlists de outras contas/comunidades que o Júlio abriu na aba Site (ficam nas Playlists do VK). */
+    private fun extras(ctx: Context): JSONArray =
+        runCatching { JSONArray(prefs(ctx).getString("extras", "[]")) }.getOrDefault(JSONArray())
+
+    /**
+     * Playlist aberta na aba Site: as de outra conta entram nas Playlists do VK; as da própria
+     * conta já entram sozinhas (só faz a lista ser lida de novo). Devolve o nome da playlist
+     * quando ela é nova no app (para avisar), senão null. Chamar fora da linha principal.
+     */
+    fun lembrarLista(ctx: Context, uid: String, donoLista: String, album: String): String? {
+        val codigo = codigoLista(uid, donoLista, album)
+        if (!lembrando.add(codigo)) return null   // a página avisa várias vezes seguidas: um de cada vez
+        try { return lembrarListaAgora(ctx, uid, donoLista, album, codigo) } finally { lembrando.remove(codigo) }
+    }
+
+    private val lembrando: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    private fun lembrarListaAgora(ctx: Context, uid: String, donoLista: String, album: String, codigo: String): String? {
+        val slug = "vk-$uid"
+        val fi = File(pasta(ctx, slug), "indice.json")
+        val jaTem = lerJson(fi)?.optJSONArray("listas")?.let { l -> (0 until l.length()).any { l.optJSONObject(it)?.optString("id") == codigo } } == true
+        if (donoLista == uid) {
+            if (!jaTem) fi.delete()   // lista nova da própria conta: lê tudo de novo na próxima abertura
+            return null
+        }
+        if ((0 until extras(ctx).length()).any { extras(ctx).optJSONObject(it)?.optString("id") == codigo }) return null
+        val info = runCatching {
+            chamar(ctx, "video.getAlbumById", mapOf("owner_id" to donoLista, "album_id" to album), insistir = 3, anotar = false).optJSONObject("response")
+        }.getOrNull()
+        val titulo = info?.optString("title")?.trim().orEmpty().ifBlank { "Playlist $album" }
+        synchronized(this) {
+            val atual = extras(ctx)
+            if ((0 until atual.length()).any { atual.optJSONObject(it)?.optString("id") == codigo }) return null
+            atual.put(JSONObject().put("id", codigo).put("t", titulo).put("n", info?.optInt("count") ?: 0).put("u", 0))
+            prefs(ctx).edit().putString("extras", atual.toString()).apply()
+        }
+        Registro.info(ctx, "VK", "playlist de outra conta adicionada: $codigo")
+        return titulo
+    }
+
+    /** Todas as listas de gravação da conta (e as de outras contas que aparecerem no catálogo). */
     private fun baixarListas(ctx: Context, dono: String): JSONArray {
         val saida = JSONArray()
         val vistos = HashSet<String>()
-        fun add(a: JSONObject) { val id = a.optLong("id"); if (id > 0 && a.optLong("owner_id").toString() == dono && vistos.add("$id")) saida.put(listaDe(a)) }
+        fun add(a: JSONObject) {
+            if (a.optLong("id") <= 0 || a.optLong("owner_id") == 0L) return
+            val l = listaDe(a, dono)
+            if (vistos.add(l.getString("id"))) saida.put(l)
+        }
         // 1) método clássico, de 100 em 100
         val classico = runCatching {
             var off = 0
@@ -148,10 +215,14 @@ object Vk {
             }
             saida.length() > 0
         }.getOrDefault(false)
-        if (classico) return saida
-        // 2) o caminho do site (catálogo "Listas de gravação", página a página)
-        val r = chamar(ctx, "catalog.getVideo", mapOf("owner_id" to "0", "need_blocks" to "1", "url" to "/my_albums")).optJSONObject("response")
-            ?: throw IOException("VK: lista de gravações vazia.")
+        // 2) o caminho do site (catálogo "Listas de gravação", página a página): também traz listas
+        // que o método clássico não devolve (ex.: as salvas de outras contas). Se o clássico já
+        // trouxe as listas, o catálogo só completa — uma falha nele não atrapalha.
+        val pedido: JSONObject? = try {
+            chamar(ctx, "catalog.getVideo", mapOf("owner_id" to "0", "need_blocks" to "1", "url" to "/my_albums"), insistir = if (classico) 2 else 5, anotar = !classico)
+                .optJSONObject("response")
+        } catch (e: SemLogin) { throw e } catch (e: IOException) { if (classico) return saida else throw e }
+        val r = pedido ?: if (classico) return saida else throw IOException("VK: lista de gravações vazia.")
         r.optJSONArray("albums")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { x -> add(x) } }
         val sec = r.optJSONObject("catalog")?.optJSONArray("sections")?.optJSONObject(0)
         val secId = sec?.optString("id").orEmpty()
@@ -159,26 +230,34 @@ object Vk {
             .firstOrNull { it.optString("data_type") == "albums" }
         var voltas = 0
         while (bloco != null && bloco.optString("next_from").isNotBlank() && voltas++ < 60) {
-            val s = chamar(ctx, "catalog.getSection", mapOf("section_id" to secId,
-                "start_from" to "${bloco.optString("next_from")} ${bloco.optString("id")}", "count" to "")).optJSONObject("response") ?: break
+            val s = runCatching { chamar(ctx, "catalog.getSection", mapOf("section_id" to secId,
+                "start_from" to "${bloco.optString("next_from")} ${bloco.optString("id")}", "count" to ""), insistir = if (classico) 2 else 5, anotar = !classico) }
+                .getOrElse { e -> if (classico && e !is SemLogin) null else throw e }?.optJSONObject("response") ?: break
             val antes = saida.length()
             s.optJSONArray("albums")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { x -> add(x) } }
             val bs = s.optJSONObject("section")?.optJSONArray("blocks")
             bloco = (0 until (bs?.length() ?: 0)).mapNotNull { bs!!.optJSONObject(it) }.firstOrNull { it.optString("data_type") == "albums" }
             if (saida.length() == antes) break
         }
-        if (saida.length() == 0) throw IOException("VK: nenhuma lista de gravação encontrada.")
+        if (saida.length() == 0 && extras(ctx).length() == 0) throw IOException("VK: nenhuma lista de gravação encontrada.")
         return saida
     }
 
     fun indice(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
         val f = File(pasta(ctx, slug), "indice.json")
         var o = if (atualizar) null else lerJson(f)
+        // lista guardada há mais de 6 h: tenta ler de novo (listas criadas no VK aparecem sozinhas);
+        // sem rede ou com erro, fica a guardada
+        if (o != null && System.currentTimeMillis() - f.lastModified() > 6 * 3600_000L)
+            runCatching { JSONObject().put("listas", baixarListas(ctx, dono(slug))) }.getOrNull()?.let { o = it; gravar(f, it.toString()) }
         if (o == null) {
             o = JSONObject().put("listas", baixarListas(ctx, dono(slug)))
             gravar(f, o.toString())
         }
-        val ls = o.optJSONArray("listas") ?: JSONArray()
+        // playlists de outras contas abertas na aba Site (no fim, sem repetir)
+        val ls = JSONArray(o!!.optJSONArray("listas")?.toString() ?: "[]")
+        val ids = (0 until ls.length()).mapNotNull { ls.optJSONObject(it)?.optString("id") }.toMutableSet()
+        extras(ctx).let { ex -> for (i in 0 until ex.length()) ex.optJSONObject(i)?.let { x -> if (ids.add(x.optString("id"))) ls.put(x) } }
         val caps = (0 until ls.length()).mapNotNull { i ->
             val l = ls.optJSONObject(i) ?: return@mapNotNull null
             val n = l.optInt("n")
@@ -326,7 +405,9 @@ object Vk {
         val velho = o == null || System.currentTimeMillis() - f.lastModified() > 6 * 3600_000L
         if (rede && (o == null || velho)) {
             o = try {
-                JSONObject().put("v", baixarLista(ctx, dono(slug), cap.chapterId, progresso)).also { gravar(f, it.toString()) }
+                partesLista(dono(slug), cap.chapterId).let { (donoLista, album) ->
+                    JSONObject().put("v", baixarLista(ctx, donoLista, album, progresso)).also { gravar(f, it.toString()) }
+                }
             } catch (e: Exception) {
                 log.append("VK: ${e.javaClass.simpleName}: ${e.message}\n")
                 o ?: throw e

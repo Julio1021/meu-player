@@ -53,7 +53,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 internal fun MainActivity.guardarAcesso(
     url: String?,
     // onde ler a página: o navegador do celular (padrão) ou o navegador moderno (versão compatível)
-    avaliar: (String, (String) -> Unit) -> Unit = { js, cb -> avaliar(js) { cb(it ?: "null") } }
+    avaliar: (String, (String) -> Unit) -> Unit = { js, cb -> webView.evaluateJavascript(js) { cb(it ?: "null") } }
 ) {
     Regex("(cj|vestibulares)\\.estrategia\\.com/ldi/([^/?#]+)").find(url ?: "")?.groupValues?.let { g ->
         val slug = g[2]

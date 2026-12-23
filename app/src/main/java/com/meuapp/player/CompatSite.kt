@@ -73,7 +73,7 @@ object CompatSite {
     try { var f = new CSSStyleSheet(media ? { media: media } : undefined); f.__mp = true;
       f.replaceSync(txt.replace(/@import[^;]*;/g, '')); return f; } catch (e) { return null; }
   }
-  function item(el){ var x = dono.get(el); if (!x) { x = { el: el, folha: null }; dono.set(el, x); itens.push(x); } return x; }
+  function item(el){ var x = dono.get(el); if (!x) { x = { el: el, folha: null }; dono.set(el, x); } if (itens.indexOf(x) < 0) { itens.push(x); agendar(); } return x; }
   function deLink(el){
     try {
       if (el.tagName !== 'LINK' || (el.rel || '').toLowerCase().indexOf('stylesheet') < 0) return;

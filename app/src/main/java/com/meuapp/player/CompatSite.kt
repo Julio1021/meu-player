@@ -38,7 +38,7 @@ object CompatSite {
     fun ligado(ctx: Context): Boolean {
         val p = ctx.getSharedPreferences("site", Context.MODE_PRIVATE)
         // 12.5: a proteção da 12.3 pode ter tirado sites do modo compatível por um problema já corrigido
-        if (!p.getBoolean("compat_v2", false)) p.edit().remove("compat_fora").putBoolean("compat_v2", true).apply()
+        if (!p.getBoolean("compat_v3", false)) p.edit().remove("compat_fora").putBoolean("compat_v3", true).apply()
         return precisa(ctx) && p.getBoolean("compat", true)
     }
 
@@ -47,32 +47,67 @@ object CompatSite {
 
     // ------------------------------------------------------------ script no começo de cada página
 
+    /** Marca no endereço das cópias convertidas (o app atende essa cópia; o arquivo original não é tocado). */
+    const val MARCA = "__mpcompat"
+
     /**
-     * Roda antes de qualquer coisa da página (só com o modo compatível ligado):
-     *  - tira a "assinatura" (integrity) dos arquivos de visual — o visual convertido não bate com a
-     *    assinatura do original, e o navegador recusaria o arquivo inteiro;
-     *  - se mesmo assim um arquivo de visual falhar, impede o site de recarregar a página sem parar
-     *    (sites feitos com Vite recarregam ao falhar um "preload" de CSS).
+     * Desde a 12.6 o visual original da página carrega intocado (o site não percebe nada e não recarrega).
+     * Este script, rodando antes da página, pede ao app uma CÓPIA convertida de cada arquivo de visual e
+     * de cada bloco <style>, e a aplica por cima com "folhas adotadas" — sem pôr nada na página.
      */
     private const val JS_COMECO = """(function(){
   if (window.__mpCompat) return; window.__mpCompat = true;
-  function ehVisual(el){ try { var r = (el.rel || '').toLowerCase(); return r.indexOf('stylesheet') >= 0 || (r === 'preload' && (el.as || '') === 'style'); } catch (e) { return false; } }
-  function limpar(el){ try { if (el && el.tagName === 'LINK' && el.hasAttribute('integrity') && ehVisual(el)) el.removeAttribute('integrity'); } catch (e) {} }
+  if (typeof CSSStyleSheet !== 'function' || !('adoptedStyleSheets' in document)) return;
+  var MARCA = '__mpcompat', itens = [], dono = new WeakMap(), agendado = false;
+  function aplicar(){ agendado = false;
+    try {
+      itens = itens.filter(function(x){ return x.el.isConnected; });
+      itens.sort(function(a, b){ return a.el.compareDocumentPosition(b.el) & 4 ? -1 : 1; });
+      var meus = itens.map(function(x){ return x.folha; }).filter(Boolean);
+      var outros = document.adoptedStyleSheets.filter(function(f){ return !f.__mp; });
+      document.adoptedStyleSheets = outros.concat(meus);
+    } catch (e) {}
+  }
+  function agendar(){ if (!agendado) { agendado = true; setTimeout(aplicar, 0); } }
+  function folha(txt, media){
+    try { var f = new CSSStyleSheet(media ? { media: media } : undefined); f.__mp = true;
+      f.replaceSync(txt.replace(/@import[^;]*;/g, '')); return f; } catch (e) { return null; }
+  }
+  function item(el){ var x = dono.get(el); if (!x) { x = { el: el, folha: null }; dono.set(el, x); itens.push(x); } return x; }
+  function deLink(el){
+    try {
+      if (el.tagName !== 'LINK' || (el.rel || '').toLowerCase().indexOf('stylesheet') < 0) return;
+      var href = el.href; if (!/^https:/i.test(href) || href.indexOf(MARCA) >= 0) return;
+      var x = item(el); if (x.href === href) return; x.href = href;
+      fetch(href + (href.indexOf('?') < 0 ? '?' : '&') + MARCA + '=1', { credentials: 'omit', cache: 'force-cache' })
+        .then(function(r){ return r.ok ? r.text() : ''; })
+        .then(function(t){ if (t && x.href === href) { x.folha = folha(t, el.media && el.media !== 'all' ? el.media : ''); agendar(); } })
+        .catch(function(){});
+    } catch (e) {}
+  }
+  function deStyle(el){
+    try {
+      if (el.tagName !== 'STYLE' || !window.MeuPlayerApp || !MeuPlayerApp.compatCss) return;
+      var t = el.textContent || ''; var x = item(el); if (x.txt === t) return; x.txt = t;
+      var c = t ? MeuPlayerApp.compatCss(t) : '';
+      x.folha = c && c !== t ? folha(c, el.media && el.media !== 'all' ? el.media : '') : null; agendar();
+    } catch (e) {}
+  }
+  function ver(n){
+    if (!n || n.nodeType !== 1) return;
+    if (n.tagName === 'LINK') deLink(n); else if (n.tagName === 'STYLE') deStyle(n);
+    else if (n.querySelectorAll) { var l = n.querySelectorAll('link[rel~="stylesheet"],style'); for (var i = 0; i < l.length; i++) ver(l[i]); }
+  }
   try {
-    var d = Object.getOwnPropertyDescriptor(HTMLLinkElement.prototype, 'integrity');
-    if (d && d.set) Object.defineProperty(HTMLLinkElement.prototype, 'integrity', { configurable: true, enumerable: d.enumerable,
-      get: d.get, set: function(v){ if (ehVisual(this)) return; d.set.call(this, v); } });
+    new MutationObserver(function(ms){ var tirou = false; ms.forEach(function(m){
+      if (m.type === 'attributes') { ver(m.target); return; }
+      var alvo = m.target && m.target.nodeType === 1 ? m.target : m.target && m.target.parentNode;
+      if (alvo && alvo.tagName === 'STYLE') deStyle(alvo);
+      for (var i = 0; i < m.addedNodes.length; i++) ver(m.addedNodes[i]);
+      if (m.removedNodes.length) tirou = true;
+    }); if (tirou) agendar(); }).observe(document, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'rel'] });
   } catch (e) {}
-  try {
-    new MutationObserver(function(ms){ ms.forEach(function(m){
-      if (m.type === 'attributes') { limpar(m.target); return; }
-      for (var i = 0; i < m.addedNodes.length; i++) { var n = m.addedNodes[i]; limpar(n);
-        if (n.querySelectorAll) { var ls = n.querySelectorAll('link[integrity]'); for (var j = 0; j < ls.length; j++) limpar(ls[j]); } }
-    }); }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['integrity', 'rel'] });
-  } catch (e) {}
-  window.addEventListener('vite:preloadError', function(e){
-    try { var m = String((e.payload && e.payload.message) || e.payload || ''); if (/\.css/i.test(m)) { e.preventDefault(); e.stopImmediatePropagation(); } } catch (x) {}
-  }, true);
+  document.addEventListener('DOMContentLoaded', function(){ ver(document.documentElement); });
 })();"""
 
     private val scripts = java.util.WeakHashMap<android.webkit.WebView, androidx.webkit.ScriptHandler>()
@@ -147,34 +182,58 @@ object CompatSite {
         if (request.isForMainFrame || !request.method.equals("GET", true)) return null
         val url = request.url
         if (url.scheme != "https") return null
-        val caminho = (url.path ?: "").lowercase()
-        val aceita = request.requestHeaders.entries.firstOrNull { it.key.equals("Accept", true) }?.value.orEmpty()
-        if (!caminho.endsWith(".css") && !aceita.startsWith("text/css")) return null
-        if (!ligado(ctx)) return null
+        // só as cópias pedidas pelo script do modo compatível; o arquivo original da página segue intocado
+        if (url.getQueryParameter(MARCA) == null) return null
+        if (!ligado(ctx)) return vazio()
         val pagina = request.requestHeaders.entries.firstOrNull { it.key.equals("Referer", true) }?.value?.let { runCatching { URL(it).host }.getOrNull() }
-        if (foraDoCompat(ctx, url.host) || foraDoCompat(ctx, pagina)) return null
+        if (foraDoCompat(ctx, url.host) || foraDoCompat(ctx, pagina)) return vazio()
         val chave = url.toString()
         synchronized(prontos) { prontos[chave] }?.let { url.host?.let { h -> convertidosAgora[h] = System.currentTimeMillis() }; return resposta(it) }
-        val a = baixarEConverter(ctx, request) ?: return null
+        val a = baixarEConverter(ctx, request) ?: return vazio()
         synchronized(prontos) { prontos[chave] = a }
         url.host?.let { h -> convertidosAgora[h] = System.currentTimeMillis() }
         return resposta(a)
+    }
+
+    /** Sem cópia (o original já está aplicado): resposta vazia, sem o navegador ir à internet. */
+    private fun vazio() = WebResourceResponse("text/css", "utf-8", 204, "No Content",
+        mapOf("Access-Control-Allow-Origin" to "*"), ByteArrayInputStream(ByteArray(0)))
+
+    /** Endereço do arquivo original (sem a marca do modo compatível). */
+    internal fun semMarca(u: String): String {
+        val semFrag = u.substringBefore('#')
+        val q = semFrag.indexOf('?'); if (q < 0) return semFrag
+        val resto = semFrag.substring(q + 1).split('&').filter { it.isNotEmpty() && it.substringBefore('=') != MARCA }
+        return semFrag.substring(0, q) + if (resto.isEmpty()) "" else "?" + resto.joinToString("&")
+    }
+
+    /** A cópia é aplicada em outro lugar: endereços relativos dentro dela (fontes, imagens) viram completos. */
+    internal fun enderecosCompletos(css: String, base: String): String {
+        val b = runCatching { URL(base) }.getOrNull() ?: return css
+        return Regex("""url\(\s*(['"]?)([^'")]+)\1\s*\)""").replace(css) { m ->
+            val alvo = m.groupValues[2].trim()
+            if (alvo.isEmpty() || Regex("^(?i)(data:|https?:|//|#|blob:|about:)").containsMatchIn(alvo)) m.value
+            else runCatching { "url(\"" + URL(b, alvo).toString().replace("\"", "%22") + "\")" }.getOrDefault(m.value)
+        }
     }
 
     private fun resposta(a: Arquivo) =
         WebResourceResponse("text/css", "utf-8", 200, "OK", a.cabecalhos, ByteArrayInputStream(a.bytes))
 
     private fun baixarEConverter(ctx: Context, request: WebResourceRequest): Arquivo? = runCatching {
-        val c = URL(request.url.toString()).openConnection() as HttpURLConnection
+        val original = semMarca(request.url.toString())
+        val c = URL(original).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000; c.readTimeout = 30_000
             c.instanceFollowRedirects = true
             request.requestHeaders.forEach { (k, v) ->
-                if (!k.equals("Accept-Encoding", true) && !k.equals("Range", true) && !k.startsWith("If-", true)) c.setRequestProperty(k, v)
+                if (!k.equals("Accept-Encoding", true) && !k.equals("Range", true) && !k.startsWith("If-", true) &&
+                    !k.equals("Accept", true) && !k.equals("Origin", true) && !k.startsWith("Sec-Fetch", true)) c.setRequestProperty(k, v)
             }
+            c.setRequestProperty("Accept", "text/css,*/*;q=0.1")
             if (request.requestHeaders.keys.none { it.equals("User-Agent", true) })
                 c.setRequestProperty("User-Agent", SiteOpcoes.uaCelular(ctx))
-            CookieManager.getInstance().getCookie(request.url.toString())?.let { c.setRequestProperty("Cookie", it) }
+            CookieManager.getInstance().getCookie(original)?.let { c.setRequestProperty("Cookie", it) }
             if (c.responseCode != 200) return@runCatching null
             val tipo = c.contentType.orEmpty()
             if (tipo.isNotEmpty() && !tipo.contains("css", true)) return@runCatching null
@@ -183,8 +242,8 @@ object CompatSite {
             if (bytes.size > 4 * 1048576) return@runCatching null
             val charset = Regex("charset=([\\w-]+)", RegexOption.IGNORE_CASE).find(tipo)?.groupValues?.get(1)
                 ?.let { runCatching { charset(it) }.getOrNull() } ?: Charsets.UTF_8
-            val original = String(bytes, charset)
-            val convertido = CssCompat.converter(original)
+            val texto = String(bytes, charset)
+            val convertido = enderecosCompletos(CssCompat.converter(texto), c.url.toString())
             val cab = LinkedHashMap<String, String>()
             c.headerFields.forEach { (k, vs) ->
                 if (k == null || vs.isNullOrEmpty()) return@forEach
@@ -194,6 +253,8 @@ object CompatSite {
             }
             // visual pedido com "crossorigin": sem esta permissão o navegador recusa o arquivo (e o site
             // pode recarregar tentando de novo). Usa a origem de quem pediu, como o servidor responderia.
+            cab.keys.filter { it.startsWith("Access-Control-", true) || it.equals("Cache-Control", true) }.forEach { cab.remove(it) }
+            cab["Cache-Control"] = "max-age=3600"
             if (cab.keys.none { it.equals("Access-Control-Allow-Origin", true) }) {
                 val origem = request.requestHeaders.entries.firstOrNull { it.key.equals("Origin", true) }?.value
                     ?: request.requestHeaders.entries.firstOrNull { it.key.equals("Referer", true) }?.value

@@ -101,6 +101,12 @@ class MainActivity : AppCompatActivity() {
 
     /** Ponte chamada pelo inject.js (window.MeuPlayerApp). */
     inner class Ponte {
+        /** Modo compatível: converte o visual de um bloco <style> da página ("" = não precisa). */
+        @JavascriptInterface
+        fun compatCss(css: String?): String = runCatching {
+            if (css.isNullOrEmpty() || css.length > 2_000_000 || !CompatSite.ligado(this@MainActivity)) "" else CssCompat.converter(css)
+        }.getOrDefault("")
+
         @JavascriptInterface
         fun playerAberto(aberto: Boolean) = runOnUiThread {
             playerAberto = aberto

@@ -85,7 +85,7 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
         progresso.max = 100; progresso.progressTintList = ColorStateList.valueOf(cor(R.color.mp_destaque)); progresso.visibility = View.INVISIBLE
         raiz.addView(progresso, LinearLayout.LayoutParams(-1, dp(3)))
         raiz.addView(gecko, LinearLayout.LayoutParams(-1, 0, 1f))
-        abrirSessao()   // se o motor não abrir, a exceção sobe e quem chamou usa o navegador do celular
+        // a sessão só abre no fim da classe (último init), depois de os delegados existirem
     }
 
     /** Registro curto do que aconteceu na navegação (para o relatório da Saúde). */
@@ -351,4 +351,10 @@ class GeckoMotor(private val act: Activity, private val ouvinte: OuvinteMotor) :
             return r
         }
     }
+
+    // Por último, de propósito: em Kotlin as propriedades são criadas na ordem em que aparecem.
+    // Abrir a sessão antes daria a ela delegados vazios (sem aviso de troca de página, de
+    // carregamento, de erro, de tela cheia…). Se o motor não abrir, a exceção sobe e quem chamou
+    // segue com o navegador do celular.
+    init { abrirSessao() }
 }

@@ -694,7 +694,6 @@ internal fun MainActivity.escutarNavegadorModerno(): OuvinteModerno? {
             reconhecido -> "Já está nas Playlists" + (nome?.let { ": $it" } ?: "")
             else -> "Esta página não foi reconhecida como curso: ${NavegadorModerno.resumo(u)}"
         })
-        NavegadorModerno.anotarPagina(this, u, if (reconhecido) topo!!.first else null)
     }
 
     /** Lê o login e o curso da página aberta (como a aba Site antiga). */
@@ -705,6 +704,10 @@ internal fun MainActivity.escutarNavegadorModerno(): OuvinteModerno? {
         runCatching { guardarAcesso(u, avaliar) }.onFailure { e ->
             NavegadorModerno.diag(this, "diag_erro", "${e.javaClass.simpleName}: ${e.message}".take(120))
         }
+        // o que ESTA página registrou (lido na hora: outra conferência pode registrar outro curso logo depois)
+        val topo = CursoApi.cursos(this).firstOrNull()
+        val desta = topo?.takeIf { CursoApi.quandoUsado(this, it.first) >= agora }?.first
+        NavegadorModerno.anotarPagina(this, u, desta)
         // parte da leitura volta depois (VK, OK.ru): confere em seguida e de novo um pouco depois
         principal.postDelayed({ conferir(u, antes, agora, resposta) }, if (resposta) 2_500 else 1_500)
         if (!resposta) principal.postDelayed({ conferir(u, antes, agora, false) }, 6_000)

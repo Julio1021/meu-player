@@ -85,6 +85,7 @@ object Gran {
             val code = c.responseCode
             if (code == 401 || code == 403 || code == 419) throw SemLogin("O Gran Cursos pediu login de novo (HTTP $code).")
             if (code == 404) throw NaoAchado()
+            if (code == 429) throw IOException("Gran Cursos: o site recusou por excesso de pedidos (HTTP 429)")
             if (code !in 200..299) throw IOException("Gran Cursos: HTTP $code")
             val t = c.inputStream.use { String(it.readBytes()) }
             // página em vez de dados: o site mandou para a tela de login

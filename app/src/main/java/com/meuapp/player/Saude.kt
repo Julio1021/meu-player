@@ -539,6 +539,8 @@ object Saude {
             (pm.getString("sinc_sites", null)?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") +
             (if (pm.contains("espiao_ok")) " · leitura das páginas: " + (if (pm.getBoolean("espiao_ok", false)) "ok" else "bloqueada em ${pm.getString("espiao_site", "")}") else "")
             else " · login do navegador moderno: ainda nada passado ao app"
+        val robos = if (pm.getBoolean("robos_limpos", false)) " (sem os cookies de proteção contra robôs" +
+            (pm.getInt("robos_limpos_n", 0).takeIf { it > 0 }?.let { "; $it copiados antes foram apagados" } ?: "") + ")" else ""
         val ponteTxt = pm.getString("ext_estado", null)?.let { est ->
             val con = pm.getLong("ext_conectou_em", 0L)
             " · ponte do login: $est, " + (if (con > 0) "conectada ${quandoTexto(con)}, ${pm.getInt("ext_msgs", 0)} mensagens" else "ainda não conectou") +
@@ -547,7 +549,7 @@ object Saude {
         } ?: ""
         val erroNav = pm.getString("nav_erro", null)?.takeIf { System.currentTimeMillis() - pm.getLong("nav_erro_em", 0L) < 86_400_000L }
             ?.let { " · última página que não abriu no navegador moderno (${quandoTexto(pm.getLong("nav_erro_em", 0L))}): $it" } ?: ""
-        val moderno = if (NavegadorModerno.disponivel(ctx)) " · Navegador moderno embutido: " + (if (NavegadorModerno.naAba(ctx)) "em uso na aba Site" else "disponível") + ponteTxt + login + erroNav +
+        val moderno = if (NavegadorModerno.disponivel(ctx)) " · Navegador moderno embutido: " + (if (NavegadorModerno.naAba(ctx)) "em uso na aba Site" else "disponível") + ponteTxt + login + robos + erroNav +
             NavegadorModerno.paginasCurso(ctx).takeIf { it.isNotEmpty() }?.let { " · últimas páginas de curso: " + it.joinToString("; ") }.orEmpty() +
             (" · conferência das páginas: ${NavegadorModerno.numero(ctx, "diag_trocas")} trocas de endereço, " +
                 "${NavegadorModerno.numero(ctx, "diag_carregadas")} páginas carregadas, ${NavegadorModerno.numero(ctx, "diag_conferencias")} conferidas, " +

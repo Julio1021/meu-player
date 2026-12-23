@@ -160,7 +160,23 @@ object GeckoPonte : PonteModerna {
 
     // ---------------------------------------------------------------- cookies → navegador do app
 
+    /**
+     * Cookies de proteção contra robôs (Akamai, Cloudflare, PerimeterX, DataDome, Imperva): não são
+     * login — são a "impressão digital" de cada navegador. Os do navegador moderno, usados pelo app
+     * (outro navegador), fazem o site recusar os pedidos (ex.: Gran respondendo HTTP 429). Ficam de fora.
+     */
+    private val ROBO = Regex("^(_abck|bm_sz|ak_bmsc|bm_sv|bm_mi|bm_so|bm_ss|bm_s|bm_lso|sbsd|sbsd_o|__cf_bm|cf_clearance|_cfuvid|" +
+        "_px\\d?|_pxhd|_pxvid|_pxff_.*|pxcts|datadome|reese84|incap_ses_.*|visid_incap_.*|nlbi_.*)$", RegexOption.IGNORE_CASE)
+    fun ehRobo(nome: String) = ROBO.matches(nome)
+
     private val formatoData = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US).apply { timeZone = TimeZone.getTimeZone("GMT") }
+
+    private var robosLimpos = 0
+    private val limpouRobosSalvo by lazy { app?.getSharedPreferences("navegador_moderno", Context.MODE_PRIVATE)?.getBoolean("robos_limpos", false) ?: false }
+    private var limpouRobosAgora = false
+    private var limpouRobos: Boolean
+        get() = limpouRobosAgora || limpouRobosSalvo
+        set(v) { limpouRobosAgora = v }
 
     private fun guardarCookies(lista: JSONArray, completo: Boolean) {
         val cm = CookieManager.getInstance()
@@ -173,6 +189,15 @@ object GeckoPonte : PonteModerna {
             val host = dominio.removePrefix(".")
             val caminho = c.optString("caminho", "/").ifBlank { "/" }
             val url = "https://$host$caminho"
+            if (ehRobo(nome)) {
+                // uma vez: apaga os que versões anteriores já tinham copiado do navegador moderno
+                if (!limpouRobos) runCatching {
+                    cm.setCookie(url, "$nome=; Path=$caminho" + (if (!c.optBoolean("soHost")) "; Domain=$dominio" else "") +
+                        "; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT" + (if (c.optBoolean("seguro")) "; Secure" else ""))
+                    robosLimpos++
+                }
+                continue
+            }
             val sb = StringBuilder("$nome=${c.optString("valor")}; Path=$caminho")
             if (!c.optBoolean("soHost")) sb.append("; Domain=$dominio")
             if (c.optBoolean("removido")) sb.append("; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT")
@@ -186,6 +211,11 @@ object GeckoPonte : PonteModerna {
                 "strict" -> sb.append("; SameSite=Strict")
             }
             runCatching { cm.setCookie(url, sb.toString()); n++; sites += base(host) }
+        }
+        if (!limpouRobos && completo) {
+            limpouRobos = true
+            app?.getSharedPreferences("navegador_moderno", Context.MODE_PRIVATE)?.edit()?.putBoolean("robos_limpos", true)
+                ?.putInt("robos_limpos_n", robosLimpos)?.apply()
         }
         runCatching { cm.flush() }
         if (n > 0) app?.getSharedPreferences("navegador_moderno", Context.MODE_PRIVATE)?.edit()?.apply {

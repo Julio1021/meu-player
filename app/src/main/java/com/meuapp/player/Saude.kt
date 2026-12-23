@@ -533,7 +533,13 @@ object Saude {
         val compat = CompatSite.ligado(ctx)
         val travado = if (doFabricante) " — o fabricante não deixa atualizar" else " (antigo)"
         val fora = CompatSite.sitesFora(ctx)
-        val moderno = if (NavegadorModerno.disponivel(ctx)) " · Navegador moderno embutido: disponível (menu da aba Site › Abrir no navegador moderno)"
+        val pm = ctx.getSharedPreferences("navegador_moderno", android.content.Context.MODE_PRIVATE)
+        val sinc = pm.getLong("sinc_em", 0L)
+        val login = if (sinc > 0) " · login do navegador moderno passado ao app ${quandoTexto(sinc)}" +
+            (pm.getString("sinc_sites", null)?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") +
+            (if (pm.contains("espiao_ok")) " · leitura das páginas: " + (if (pm.getBoolean("espiao_ok", false)) "ok" else "bloqueada em ${pm.getString("espiao_site", "")}") else "")
+            else " · login do navegador moderno: ainda nada passado ao app"
+        val moderno = if (NavegadorModerno.disponivel(ctx)) " · Navegador moderno embutido: " + (if (NavegadorModerno.naAba(ctx)) "em uso na aba Site" else "disponível") + login
             else " · Navegador moderno: só na versão compatível do app (meu-player-compat.apk)"
         return when {
             compat -> Etapa("Navegador interno", Estado.OK, "$texto$travado · Modo compatível ligado: " +

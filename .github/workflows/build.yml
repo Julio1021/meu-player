@@ -108,6 +108,7 @@ jobs:
           gradle assembleCompat --no-daemon
           cp app/build/outputs/apk/compat/*.apk meu-player-compat.apk
           ls -la meu-player.apk meu-player-compat.apk
+          unzip -l meu-player-compat.apk | grep "mp_gecko" || true
 
       - name: Publicar Release
         if: github.ref == 'refs/heads/main' && steps.testes.outcome == 'success'

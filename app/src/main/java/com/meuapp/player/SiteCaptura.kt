@@ -677,6 +677,35 @@ internal class PedidoModerno(
 internal fun MainActivity.escutarNavegadorModerno(): OuvinteModerno? {
     val ponte = NavegadorModerno.ponte ?: return null
     if (!NavegadorModerno.disponivel(this)) return null
+    val avaliar: (String, (String) -> Unit) -> Unit = { js, cb -> ponte.avaliar(js, cb) }
+    val verificadoEm = HashMap<String, Long>()
+    val avisados = HashSet<String>()
+
+    /** Confere se a página registrou um curso (e avisa quando é um curso novo nas Playlists). */
+    fun conferir(u: String, antes: Set<String>, desde: Long) {
+        if (isDestroyed) return
+        val topo = CursoApi.cursos(this).firstOrNull()
+        val reconhecido = topo != null && CursoApi.quandoUsado(this, topo.first) >= desde
+        if (reconhecido && topo!!.first !in antes && avisados.add(topo.first)) {
+            val nome = topo.second.takeIf { it.isNotBlank() && it != topo.first }
+            Ui.aviso(this, if (nome != null) "Curso adicionado às Playlists: $nome" else "Curso adicionado às Playlists")
+        }
+        NavegadorModerno.anotarPagina(this, u, if (reconhecido) topo!!.first else null)
+    }
+
+    /** Lê o login e o curso da página (como a aba Site antiga), só se ela ainda estiver aberta. */
+    fun verificar(u: String) {
+        if (isDestroyed || NavegadorModerno.ultimaPagina != u) return
+        val agora = System.currentTimeMillis()
+        if (agora - (verificadoEm[u] ?: 0L) < 2_500) return
+        verificadoEm[u] = agora
+        val antes = CursoApi.cursos(this).map { it.first }.toSet()
+        runCatching { guardarAcesso(u, avaliar) }
+        // parte da leitura volta depois (VK, OK.ru): confere em seguida e de novo um pouco depois
+        principal.postDelayed({ conferir(u, antes, agora) }, 1_500)
+        principal.postDelayed({ conferir(u, antes, agora) }, 6_000)
+    }
+
     val o = OuvinteModerno(
         pedido = { u, metodo, principal, cab -> runCatching { registrarRequisicao(PedidoModerno(u, metodo, principal, cab)) } },
         ponte = { metodo, dados ->
@@ -687,15 +716,15 @@ internal fun MainActivity.escutarNavegadorModerno(): OuvinteModerno? {
                 }
             }
         },
-        endereco = { u -> NavegadorModerno.ultimaPagina = u; runCatching { URL(u).let { origemPagina = "${it.protocol}://${it.host}" } } },
+        // o endereço mudou — inclusive sem recarregar a página (sites como o Gran trocam de tela assim)
+        endereco = { u ->
+            NavegadorModerno.ultimaPagina = u
+            runCatching { URL(u).let { origemPagina = "${it.protocol}://${it.host}" } }
+            listOf(1_500L, 6_000L).forEach { t -> principal.postDelayed({ verificar(u) }, t) }
+        },
+        // a página terminou de carregar: como a aba Site antiga, lê aos 4, 10 e 25 s
         pagina = { u ->
-            // como a aba Site antiga: lê o login da página depois de 4 s, e de novo aos 10 e 25 s
-            val avaliar: (String, (String) -> Unit) -> Unit = { js, cb -> ponte.avaliar(js, cb) }
-            listOf(4_000L, 10_000L, 25_000L).forEach { t ->
-                principal.postDelayed({
-                    if (!isDestroyed && NavegadorModerno.ultimaPagina == u) runCatching { guardarAcesso(u, avaliar) }
-                }, t)
-            }
+            listOf(4_000L, 10_000L, 25_000L).forEach { t -> principal.postDelayed({ verificar(u) }, t) }
             if (u.contains("qconcursos.com", true)) principal.postDelayed({ ponte.executar(JS_MATERIAIS_QC) }, 1500)
         }
     )

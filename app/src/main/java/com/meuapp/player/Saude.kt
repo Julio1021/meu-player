@@ -547,7 +547,8 @@ object Saude {
         } ?: ""
         val erroNav = pm.getString("nav_erro", null)?.takeIf { System.currentTimeMillis() - pm.getLong("nav_erro_em", 0L) < 86_400_000L }
             ?.let { " · última página que não abriu no navegador moderno (${quandoTexto(pm.getLong("nav_erro_em", 0L))}): $it" } ?: ""
-        val moderno = if (NavegadorModerno.disponivel(ctx)) " · Navegador moderno embutido: " + (if (NavegadorModerno.naAba(ctx)) "em uso na aba Site" else "disponível") + ponteTxt + login + erroNav
+        val moderno = if (NavegadorModerno.disponivel(ctx)) " · Navegador moderno embutido: " + (if (NavegadorModerno.naAba(ctx)) "em uso na aba Site" else "disponível") + ponteTxt + login + erroNav +
+            NavegadorModerno.paginasCurso(ctx).takeIf { it.isNotEmpty() }?.let { " · últimas páginas de curso: " + it.joinToString("; ") }.orEmpty()
             else " · Navegador moderno: só na versão compatível do app (meu-player-compat.apk)"
         return when {
             compat -> Etapa("Navegador interno", Estado.OK, "$texto$travado · Modo compatível ligado: " +

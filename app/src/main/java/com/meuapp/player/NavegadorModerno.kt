@@ -43,6 +43,30 @@ object NavegadorModerno {
     /** Última página aberta no navegador moderno (para ler o login só se ela ainda estiver aberta). */
     @Volatile var ultimaPagina: String = ""
 
+    /** Sites do app e páginas que parecem de curso/aula (para a Saúde mostrar se foram reconhecidas). */
+    private val SITE_APP = Regex("(^|\\.)(estrategia\\.com|estrategiaconcursos\\.com\\.br|grancursosonline\\.com\\.br|focusconcursos\\.com\\.br|direcaoconcursos\\.com\\.br|qconcursos\\.com|vk\\.com|vkvideo\\.ru|ok\\.ru)$", RegexOption.IGNORE_CASE)
+    private val PARECE_CURSO = Regex("/(aluno|ldi|curso|cursos|course|aula|aulas|sala-de-aula|video|playlist|my_albums)(/|$)", RegexOption.IGNORE_CASE)
+
+    /** Anota as últimas páginas de curso abertas no navegador moderno e se viraram curso nas Playlists. */
+    fun anotarPagina(ctx: Context, url: String, slug: String?) {
+        runCatching {
+            val u = android.net.Uri.parse(url)
+            val host = u.host ?: return
+            val caminho = u.path.orEmpty()
+            if (!SITE_APP.containsMatchIn(host) || (slug == null && !PARECE_CURSO.containsMatchIn(caminho))) return
+            val linha = host.removePrefix("www.") + caminho.take(90) + " → " + (if (slug != null) "reconhecida ($slug)" else "não reconhecida")
+            val a = org.json.JSONArray(prefs(ctx).getString("paginas_curso", "[]"))
+            val lista = (0 until a.length()).map { a.optString(it) }.filter { it.substringBefore(" → ") != linha.substringBefore(" → ") }
+            val nova = org.json.JSONArray().put(linha).also { j -> lista.take(4).forEach { j.put(it) } }
+            prefs(ctx).edit().putString("paginas_curso", nova.toString()).apply()
+        }
+    }
+
+    /** As últimas páginas de curso abertas (para a Saúde). */
+    fun paginasCurso(ctx: Context): List<String> = runCatching {
+        val a = org.json.JSONArray(prefs(ctx).getString("paginas_curso", "[]")); (0 until a.length()).map { a.optString(it) }
+    }.getOrDefault(emptyList())
+
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("navegador_moderno", Context.MODE_PRIVATE)
 
     /** A aba Site usa o navegador moderno (celular com navegador antigo + versão compatível; dá para desligar). */

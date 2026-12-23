@@ -108,18 +108,15 @@ internal fun MainActivity.guardarAcesso(url: String?) {
                     val novo = CursoApi.cursos(this).none { it.first == slug }
                     CursoApi.registrarCurso(this, slug, "VK Vídeo")
                     if (novo || u.contains("/playlist/") || u.contains("my_albums")) CursoApi.selecionar(this, slug)
-                    // playlist aberta (de qualquer conta ou comunidade): entra nas Playlists do VK
-                    Vk.listaDaUrl(u)?.let { (donoLista, album) ->
-                        Thread {
-                            val nome = runCatching { Vk.lembrarLista(applicationContext, uid, donoLista, album) }
-                                .onFailure { Registro.erro(applicationContext, "VK", "não guardei a playlist aberta", it) }.getOrNull()
-                            if (nome != null) runOnUiThread { if (!isDestroyed) Ui.aviso(this, "Playlist \"$nome\" adicionada às Playlists do VK") }
-                        }.start()
-                    }
+                    // playlist da própria conta recém-criada: a lista de playlists é lida de novo
+                    Vk.listaDaUrl(u)?.let { (donoLista, album) -> Vk.notarListaAberta(applicationContext, uid, donoLista, album) }
                 }
             }
         }
     }
+    // VK: o app confirma a conta direto com o VK (não depende do script da página, que falha em
+    // celular lento ou com navegador antigo); de novo depois de 10 e 25 s, para páginas demoradas
+    if (VkInvestigacao.eh(url ?: "")) reconhecerVk(tentativa = 0)
     // OK.ru: a conta logada (para os álbuns de vídeo nas Playlists e o envio)
     if (Regex("^https://(m\\.)?ok\\.ru/").containsMatchIn(url ?: "")) {
         val u = url ?: ""
@@ -606,4 +603,24 @@ internal fun MainActivity.investigarQconcursos() {
             }
         }.start()
     }
+}
+
+/** Reconhece a conta do VK pelo login da aba Site; avisa uma vez quando as playlists passam a aparecer. */
+internal fun MainActivity.reconhecerVk(tentativa: Int) {
+    val app = applicationContext
+    Thread {
+        val r = runCatching { Vk.reconhecer(app) }.getOrNull()
+        runOnUiThread {
+            if (isDestroyed) return@runOnUiThread
+            if (r != null) {
+                if (r.second) CursoApi.selecionar(this, "vk-${r.first}")
+                if (Vk.primeiroAviso(app)) Ui.aviso(this, "VK conectado: suas playlists já aparecem em Playlists")
+            } else if (tentativa < 2) {
+                // página do VK ainda aberta: tenta de novo (celular lento, login terminando)
+                principal.postDelayed({
+                    if (!isDestroyed && VkInvestigacao.eh(webView.url ?: "")) reconhecerVk(tentativa + 1)
+                }, if (tentativa == 0) 10_000L else 25_000L)
+            }
+        }
+    }.start()
 }

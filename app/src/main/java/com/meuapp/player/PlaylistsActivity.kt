@@ -85,6 +85,11 @@ class PlaylistsActivity : AppCompatActivity() {
         }
         // YouTube: entra em "Meus cursos" quando há playlists na aba YouTube
         YtSite.garantir(this)
+        // VK: entrou no VK pela aba Site mas a conta ainda não apareceu (celular lento/antigo): tenta agora
+        if (CursoApi.cursos(this).none { Vk.eh(it.first) } && Vk.temLoginNoSite()) Thread {
+            val r = runCatching { Vk.reconhecer(applicationContext) }.getOrNull()
+            if (r != null) runOnUiThread { if (!isDestroyed) montar() }
+        }.start()
         // da internet só quando falta o índice, o login falhou ou ele tem mais de 6 h
         val slug = CursoApi.cursoAtual(this)
         val idade = slug?.let { CursoApi.idadeIndice(this, it) }

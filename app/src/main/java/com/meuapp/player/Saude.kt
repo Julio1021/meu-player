@@ -66,6 +66,9 @@ object Saude {
                 val titulo = if (Qc.ehMaterial(slug)) "${p.nome} · materiais" else p.nome
                 lista += Alvo("curso:$slug", titulo, nome.ifBlank { slug }, p.logo, slug, limiteSeg = 180) { testarCurso(it, slug) }
             }
+        // entrou no VK pela aba Site, mas as playlists não apareceram: testa o reconhecimento da conta
+        if (CursoApi.cursos(ctx).none { Vk.eh(it.first) } && Vk.temLoginNoSite())
+            lista += Alvo("vk:conta-site", "VK Vídeo", "Playlists do VK", R.drawable.logo_vk, limiteSeg = 40) { testarVkPlaylists(it) }
         if (VkEnvio.conectado(ctx)) lista += Alvo("conta:vk", "Conta do VK", "Envio dos vídeos ao VK", R.drawable.logo_vk, limiteSeg = 40) { testarContaVk(it) }
         if (OkEnvio.conectado(ctx)) lista += Alvo("conta:ok", "Conta do OK.ru", "Envio dos vídeos ao OK.ru", R.drawable.logo_ok, limiteSeg = 60) { testarContaOk(it) }
         if (Pcloud.conectado(ctx)) lista += Alvo("conta:pcloud", "Conta do pCloud", "Cópia das aulas na nuvem", R.drawable.logo_pc, limiteSeg = 40) { testarContaPcloud(it) }
@@ -443,6 +446,13 @@ object Saude {
         listOf(if (ok) Etapa("Login", Estado.OK, "Conectado (login válido)")
         else Etapa("Login", Estado.FALHA, "O VK não confirmou a conta.", "Abra o VK Vídeo na aba Site e entre de novo."))
     } catch (e: Throwable) { listOf(falha("Login", e, "VK Vídeo")) }
+
+    private fun testarVkPlaylists(ctx: Context): List<Etapa> {
+        val r = Vk.reconhecer(ctx, forcar = true)
+        return if (r != null) listOf(Etapa("Reconhecer a conta", Estado.OK, "Conta reconhecida: as playlists já aparecem em Playlists."))
+        else listOf(Etapa("Reconhecer a conta", Estado.FALHA, "Não reconheci a sua conta: ${Vk.motivoSemConta ?: "o VK não confirmou o login"}.",
+            "Abra o VK Vídeo na aba Site, entre na sua conta e teste de novo."))
+    }
 
     private fun testarContaOk(ctx: Context): List<Etapa> = try {
         val n = Ok.albuns(ctx).size

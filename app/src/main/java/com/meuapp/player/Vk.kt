@@ -47,6 +47,75 @@ object Vk {
 
     fun usuario(ctx: Context): String? = prefs(ctx).getString("uid", null)
 
+    // ---------------------------------------------------------------- reconhecer a conta
+
+    /** Endereços cujo login (cookies da aba Site) serve para o VK reconhecer a conta. */
+    private val ORIGENS_VK = listOf("https://vkvideo.ru", "https://m.vkvideo.ru", "https://vk.com", "https://m.vk.com", "https://id.vk.com", "https://login.vk.com")
+
+    /** Há login do VK guardado no navegador do app (alguma vez entrou no VK pela aba Site)? */
+    fun temLoginNoSite(): Boolean = runCatching {
+        ORIGENS_VK.any { o -> !CookieManager.getInstance().getCookie(o).isNullOrBlank() }
+    }.getOrDefault(false)
+
+    /** true só na primeira vez que a conta é reconhecida (para avisar uma vez). */
+    fun primeiroAviso(ctx: Context): Boolean {
+        if (prefs(ctx).getBoolean("avisou_conta", false)) return false
+        prefs(ctx).edit().putBoolean("avisou_conta", true).apply()
+        return true
+    }
+
+    /** Motivo da última vez que o VK não reconheceu a conta (para a Saúde dos sites). */
+    @Volatile var motivoSemConta: String? = null
+        private set
+
+    private val reconhecendo = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var ultimaTentativa = 0L
+
+    /**
+     * Reconhece a conta do VK com o login da aba Site, perguntando direto ao VK — sem depender
+     * do script da página, do tempo de carregamento nem da versão do navegador do celular.
+     * Cria o curso "VK Vídeo" nas Playlists. Devolve (id da conta, se é novo no app) ou null.
+     * [forcar] = pergunta mesmo se já reconhecida ou tentada há pouco. Chamar fora da linha principal.
+     */
+    fun reconhecer(ctx: Context, forcar: Boolean = false): Pair<String, Boolean>? {
+        val uid0 = usuario(ctx)
+        if (!forcar && uid0 != null && CursoApi.cursos(ctx).any { it.first == "vk-$uid0" }) return uid0 to false
+        if (!forcar && System.currentTimeMillis() - ultimaTentativa < 8_000) return null
+        if (!reconhecendo.compareAndSet(false, true)) return null
+        try {
+            ultimaTentativa = System.currentTimeMillis()
+            runCatching { CookieManager.getInstance().flush() }
+            // 1) login do vkvideo.ru (o normal); 2) o do vk.com (celular que recebeu a versão antiga do site)
+            var uid: String? = null
+            var motivo = "o VK não respondeu"
+            for (extra in listOf(emptyList(), ORIGENS_VK)) {
+                val r = try { chamarCru(ctx, "video.getWebToken", mapOf("app_id" to APP), null, comCookies = true, maisCookies = extra) }
+                    catch (e: Exception) { motivo = "sem conexão com o VK (${e.javaClass.simpleName})"; continue }
+                val resp = r.optJSONObject("response")
+                val tok = resp?.optString("token").orEmpty()
+                val id = resp?.optLong("user_id")?.takeIf { it > 0 }?.toString() ?: usuario(ctx)
+                if (tok.length >= 20 && id != null) {
+                    guardarToken(ctx, tok, resp!!.optLong("ttl"), id)
+                    uid = id
+                    break
+                }
+                motivo = r.optJSONObject("error")?.let { "o VK recusou o login (erro ${it.optInt("error_code")})" }
+                    ?: "o VK não confirmou o login (entre na sua conta no VK Vídeo)"
+            }
+            if (uid == null) {
+                motivoSemConta = motivo
+                Registro.info(ctx, "VK", "não reconheci a conta pelo login do site: $motivo")
+                return null
+            }
+            motivoSemConta = null
+            val slug = "vk-$uid"
+            val novo = CursoApi.cursos(ctx).none { it.first == slug }
+            CursoApi.registrarCurso(ctx, slug, "VK Vídeo")
+            if (novo) Registro.info(ctx, "VK", "conta reconhecida pelo login do site")
+            return uid to novo
+        } finally { reconhecendo.set(false) }
+    }
+
     @Volatile private var falhouNovo = 0L
 
     /** Código de acesso válido (renovado com o login do site quando vence). */
@@ -72,7 +141,8 @@ object Vk {
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
-    private fun chamarCru(ctx: Context, metodo: String, params: Map<String, String>, tok: String?, comCookies: Boolean = false, base: String = API): JSONObject {
+    private fun chamarCru(ctx: Context, metodo: String, params: Map<String, String>, tok: String?, comCookies: Boolean = false, base: String = API,
+                          maisCookies: List<String> = emptyList()): JSONObject {
         val c = URL("$base/$metodo?v=$V&client_id=$APP&vk_platform=mvkvideo_android").openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000; c.readTimeout = 40_000
@@ -83,7 +153,7 @@ object Vk {
             c.setRequestProperty("User-Agent", ua(ctx))
             c.setRequestProperty("Accept", "*/*")
             if (comCookies) {
-                val ck = listOfNotNull(CookieManager.getInstance().getCookie(base), CookieManager.getInstance().getCookie(SITE))
+                val ck = (listOf(base, SITE) + maisCookies).mapNotNull { CookieManager.getInstance().getCookie(it) }
                     .flatMap { it.split(';') }.map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.substringBefore('=') }
                 if (ck.isNotEmpty()) c.setRequestProperty("Cookie", ck.joinToString("; "))
             }
@@ -151,54 +221,31 @@ object Vk {
         .put("t", a.optString("title").trim())
         .put("n", a.optInt("count")).put("u", a.optLong("updated_time"))
 
-    // ------------------------------------------- playlists abertas na aba Site (de qualquer conta)
-
-    /** Playlists de outras contas/comunidades que o Júlio abriu na aba Site (ficam nas Playlists do VK). */
-    private fun extras(ctx: Context): JSONArray =
-        runCatching { JSONArray(prefs(ctx).getString("extras", "[]")) }.getOrDefault(JSONArray())
-
     /**
-     * Playlist aberta na aba Site: as de outra conta entram nas Playlists do VK; as da própria
-     * conta já entram sozinhas (só faz a lista ser lida de novo). Devolve o nome da playlist
-     * quando ela é nova no app (para avisar), senão null. Chamar fora da linha principal.
+     * Playlist da própria conta aberta na aba Site que ainda não está no app (acabou de ser
+     * criada): a lista de playlists é lida de novo na próxima abertura. As de outras contas não entram.
      */
-    fun lembrarLista(ctx: Context, uid: String, donoLista: String, album: String): String? {
-        val codigo = codigoLista(uid, donoLista, album)
-        if (!lembrando.add(codigo)) return null   // a página avisa várias vezes seguidas: um de cada vez
-        try { return lembrarListaAgora(ctx, uid, donoLista, album, codigo) } finally { lembrando.remove(codigo) }
+    fun notarListaAberta(ctx: Context, uid: String, donoLista: String, album: String) {
+        if (donoLista != uid) return
+        val fi = File(pasta(ctx, "vk-$uid"), "indice.json")
+        val jaTem = lerJson(fi)?.optJSONArray("listas")?.let { l -> (0 until l.length()).any { l.optJSONObject(it)?.optString("id") == album } } ?: return
+        if (!jaTem) fi.delete()
     }
 
-    private val lembrando: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
-
-    private fun lembrarListaAgora(ctx: Context, uid: String, donoLista: String, album: String, codigo: String): String? {
-        val slug = "vk-$uid"
-        val fi = File(pasta(ctx, slug), "indice.json")
-        val jaTem = lerJson(fi)?.optJSONArray("listas")?.let { l -> (0 until l.length()).any { l.optJSONObject(it)?.optString("id") == codigo } } == true
-        if (donoLista == uid) {
-            if (!jaTem) fi.delete()   // lista nova da própria conta: lê tudo de novo na próxima abertura
-            return null
-        }
-        if ((0 until extras(ctx).length()).any { extras(ctx).optJSONObject(it)?.optString("id") == codigo }) return null
-        val info = runCatching {
-            chamar(ctx, "video.getAlbumById", mapOf("owner_id" to donoLista, "album_id" to album), insistir = 3, anotar = false).optJSONObject("response")
-        }.getOrNull()
-        val titulo = info?.optString("title")?.trim().orEmpty().ifBlank { "Playlist $album" }
-        synchronized(this) {
-            val atual = extras(ctx)
-            if ((0 until atual.length()).any { atual.optJSONObject(it)?.optString("id") == codigo }) return null
-            atual.put(JSONObject().put("id", codigo).put("t", titulo).put("n", info?.optInt("count") ?: 0).put("u", 0))
-            prefs(ctx).edit().putString("extras", atual.toString()).apply()
-        }
-        Registro.info(ctx, "VK", "playlist de outra conta adicionada: $codigo")
-        return titulo
+    /** Tira da lista guardada as playlists de outras contas (entraram na versão 11.98). */
+    private fun limparOutras(o: JSONObject, dono: String): JSONObject {
+        val ls = o.optJSONArray("listas") ?: return o
+        val so = JSONArray()
+        for (i in 0 until ls.length()) ls.optJSONObject(i)?.takeIf { '_' !in it.optString("id") }?.let { so.put(it) }
+        return if (so.length() == ls.length()) o else JSONObject(o.toString()).put("listas", so)
     }
 
-    /** Todas as listas de gravação da conta (e as de outras contas que aparecerem no catálogo). */
+    /** Todas as listas de gravação da própria conta (só as dela: as de outras contas ficam de fora). */
     private fun baixarListas(ctx: Context, dono: String): JSONArray {
         val saida = JSONArray()
         val vistos = HashSet<String>()
         fun add(a: JSONObject) {
-            if (a.optLong("id") <= 0 || a.optLong("owner_id") == 0L) return
+            if (a.optLong("id") <= 0 || a.optLong("owner_id").toString() != dono) return
             val l = listaDe(a, dono)
             if (vistos.add(l.getString("id"))) saida.put(l)
         }
@@ -215,9 +262,8 @@ object Vk {
             }
             saida.length() > 0
         }.getOrDefault(false)
-        // 2) o caminho do site (catálogo "Listas de gravação", página a página): também traz listas
-        // que o método clássico não devolve (ex.: as salvas de outras contas). Se o clássico já
-        // trouxe as listas, o catálogo só completa — uma falha nele não atrapalha.
+        // 2) o caminho do site (catálogo "Listas de gravação", página a página): completa o que o
+        // método clássico não devolveu. Se o clássico já trouxe as listas, uma falha aqui não atrapalha.
         val pedido: JSONObject? = try {
             chamar(ctx, "catalog.getVideo", mapOf("owner_id" to "0", "need_blocks" to "1", "url" to "/my_albums"), insistir = if (classico) 2 else 5, anotar = !classico)
                 .optJSONObject("response")
@@ -239,25 +285,19 @@ object Vk {
             bloco = (0 until (bs?.length() ?: 0)).mapNotNull { bs!!.optJSONObject(it) }.firstOrNull { it.optString("data_type") == "albums" }
             if (saida.length() == antes) break
         }
-        if (saida.length() == 0 && extras(ctx).length() == 0) throw IOException("VK: nenhuma lista de gravação encontrada.")
+        if (saida.length() == 0) throw IOException("VK: nenhuma lista de gravação encontrada.")
         return saida
     }
 
     fun indice(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
         val f = File(pasta(ctx, slug), "indice.json")
-        var o = if (atualizar) null else lerJson(f)
-        // lista guardada há mais de 6 h: tenta ler de novo (listas criadas no VK aparecem sozinhas);
-        // sem rede ou com erro, fica a guardada
-        if (o != null && System.currentTimeMillis() - f.lastModified() > 6 * 3600_000L)
-            runCatching { JSONObject().put("listas", baixarListas(ctx, dono(slug))) }.getOrNull()?.let { o = it; gravar(f, it.toString()) }
+        prefs(ctx).takeIf { it.contains("extras") }?.edit()?.remove("extras")?.apply()   // da versão 11.98: só as playlists da conta
+        var o = if (atualizar) null else lerJson(f)?.let { limparOutras(it, dono(slug)) }
         if (o == null) {
             o = JSONObject().put("listas", baixarListas(ctx, dono(slug)))
             gravar(f, o.toString())
         }
-        // playlists de outras contas abertas na aba Site (no fim, sem repetir)
-        val ls = JSONArray(o!!.optJSONArray("listas")?.toString() ?: "[]")
-        val ids = (0 until ls.length()).mapNotNull { ls.optJSONObject(it)?.optString("id") }.toMutableSet()
-        extras(ctx).let { ex -> for (i in 0 until ex.length()) ex.optJSONObject(i)?.let { x -> if (ids.add(x.optString("id"))) ls.put(x) } }
+        val ls = o.optJSONArray("listas") ?: JSONArray()
         val caps = (0 until ls.length()).mapNotNull { i ->
             val l = ls.optJSONObject(i) ?: return@mapNotNull null
             val n = l.optInt("n")

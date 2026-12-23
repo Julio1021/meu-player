@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Certificados de segurança: os do celular + as raízes do Let's Encrypt (ISRG Root X1 e X2).
+  Android 7 e alguns mais antigos não confiam nelas; sem isto, as conexões do app com sites que
+  usam esse certificado falham só nesses aparelhos ("falha na conexão segura").
+  O resto continua como o padrão do Android (sem tráfego sem criptografia; sem certificados do usuário).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/isrg_root_x1" />
+            <certificates src="@raw/isrg_root_x2" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -90,6 +90,11 @@ class PlaylistsActivity : AppCompatActivity() {
             val r = runCatching { Vk.reconhecer(applicationContext) }.getOrNull()
             if (r != null) runOnUiThread { if (!isDestroyed) montar() }
         }.start()
+        // OK.ru: o mesmo, para quem já usou a parte de vídeos do OK.ru na aba Site
+        if (CursoApi.cursos(this).none { Ok.eh(it.first) } && Ok.temInteresse(this) && Ok.temLoginNoSite()) Thread {
+            val r = runCatching { Ok.reconhecer(applicationContext, registrar = true) }.getOrNull()
+            if (r != null) runOnUiThread { if (!isDestroyed) montar() }
+        }.start()
         // da internet só quando falta o índice, o login falhou ou ele tem mais de 6 h
         val slug = CursoApi.cursoAtual(this)
         val idade = slug?.let { CursoApi.idadeIndice(this, it) }

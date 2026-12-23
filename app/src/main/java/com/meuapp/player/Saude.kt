@@ -69,6 +69,8 @@ object Saude {
         // entrou no VK pela aba Site, mas as playlists não apareceram: testa o reconhecimento da conta
         if (CursoApi.cursos(ctx).none { Vk.eh(it.first) } && Vk.temLoginNoSite())
             lista += Alvo("vk:conta-site", "VK Vídeo", "Playlists do VK", R.drawable.logo_vk, limiteSeg = 40) { testarVkPlaylists(it) }
+        if (CursoApi.cursos(ctx).none { Ok.eh(it.first) } && Ok.temInteresse(ctx) && Ok.temLoginNoSite())
+            lista += Alvo("ok:conta-site", "OK.ru", "Álbuns de vídeo do OK.ru", R.drawable.logo_ok, limiteSeg = 60) { testarOkAlbuns(it) }
         if (VkEnvio.conectado(ctx)) lista += Alvo("conta:vk", "Conta do VK", "Envio dos vídeos ao VK", R.drawable.logo_vk, limiteSeg = 40) { testarContaVk(it) }
         if (OkEnvio.conectado(ctx)) lista += Alvo("conta:ok", "Conta do OK.ru", "Envio dos vídeos ao OK.ru", R.drawable.logo_ok, limiteSeg = 60) { testarContaOk(it) }
         if (Pcloud.conectado(ctx)) lista += Alvo("conta:pcloud", "Conta do pCloud", "Cópia das aulas na nuvem", R.drawable.logo_pc, limiteSeg = 40) { testarContaPcloud(it) }
@@ -165,8 +167,8 @@ object Saude {
             e is java.net.SocketTimeoutException -> "O site demorou demais para responder." to
                 "Pode ser instabilidade no site. Teste de novo daqui a pouco."
             e is java.net.ConnectException -> "A conexão com o site foi recusada." to "Teste de novo daqui a pouco."
-            e is javax.net.ssl.SSLException -> "Falha na conexão segura com o site." to
-                "Confira a data e a hora do celular e a internet (Wi-Fi de hotel/empresa pode bloquear)."
+            e is javax.net.ssl.SSLException -> "Falha na conexão segura com o site (${e.javaClass.simpleName})." to
+                "Confira a data e a hora do celular e a internet (Wi-Fi de hotel/empresa pode bloquear). Se continuar, me mande o relatório."
             e is org.json.JSONException -> "O site respondeu num formato diferente do esperado." to DICA_RELATORIO
             e is Aviso -> m.ifBlank { "Falhou" } to null
             e is IOException -> m.ifBlank { "Falha de rede (${e.javaClass.simpleName})" } to
@@ -452,6 +454,13 @@ object Saude {
         return if (r != null) listOf(Etapa("Reconhecer a conta", Estado.OK, "Conta reconhecida: as playlists já aparecem em Playlists."))
         else listOf(Etapa("Reconhecer a conta", Estado.FALHA, "Não reconheci a sua conta: ${Vk.motivoSemConta ?: "o VK não confirmou o login"}.",
             "Abra o VK Vídeo na aba Site, entre na sua conta e teste de novo."))
+    }
+
+    private fun testarOkAlbuns(ctx: Context): List<Etapa> {
+        val r = Ok.reconhecer(ctx, registrar = true, forcar = true)
+        return if (r != null) listOf(Etapa("Reconhecer a conta", Estado.OK, "Conta reconhecida: os álbuns já aparecem em Playlists."))
+        else listOf(Etapa("Reconhecer a conta", Estado.FALHA, "Não reconheci a sua conta: ${Ok.motivoSemConta ?: "o OK.ru não confirmou o login"}.",
+            "Abra o OK.ru na aba Site, entre na sua conta e teste de novo."))
     }
 
     private fun testarContaOk(ctx: Context): List<Etapa> = try {

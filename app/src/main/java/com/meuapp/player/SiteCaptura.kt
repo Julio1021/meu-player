@@ -135,6 +135,9 @@ internal fun MainActivity.guardarAcesso(url: String?) {
                 if (novo || Regex("/video/(c\\d+|myAlbums)").containsMatchIn(u)) CursoApi.selecionar(this, slug)
             }
         }
+        // o app confirma a conta direto com o OK.ru (não depende da página carregada no celular)
+        if (u.contains("/video")) Ok.marcarInteresse(applicationContext)
+        reconhecerOk(tentativa = 0, registrar = u.contains("/video") || Ok.temInteresse(applicationContext))
     }
     // respostas do site que citam um vídeo "documento" pendente: mostram onde o site o busca
     val pendentes = CursoApi.docsPendentes(this)
@@ -619,6 +622,27 @@ internal fun MainActivity.reconhecerVk(tentativa: Int) {
                 // página do VK ainda aberta: tenta de novo (celular lento, login terminando)
                 principal.postDelayed({
                     if (!isDestroyed && VkInvestigacao.eh(webView.url ?: "")) reconhecerVk(tentativa + 1)
+                }, if (tentativa == 0) 10_000L else 25_000L)
+            }
+        }
+    }.start()
+}
+
+/** Reconhece a conta do OK.ru pelo login da aba Site; avisa uma vez quando os álbuns passam a aparecer. */
+internal fun MainActivity.reconhecerOk(tentativa: Int, registrar: Boolean) {
+    val app = applicationContext
+    Thread {
+        val r = runCatching { Ok.reconhecer(app, registrar) }.getOrNull()
+        runOnUiThread {
+            if (isDestroyed) return@runOnUiThread
+            if (r != null) {
+                if (registrar && r.second) {
+                    CursoApi.selecionar(this, Ok.slugDe(r.first))
+                    if (Ok.primeiroAviso(app)) Ui.aviso(this, "OK.ru conectado: seus álbuns de vídeo já aparecem em Playlists")
+                }
+            } else if (tentativa < 2) {
+                principal.postDelayed({
+                    if (!isDestroyed && Regex("^https://(m\\.)?ok\\.ru/").containsMatchIn(webView.url ?: "")) reconhecerOk(tentativa + 1, registrar)
                 }, if (tentativa == 0) 10_000L else 25_000L)
             }
         }

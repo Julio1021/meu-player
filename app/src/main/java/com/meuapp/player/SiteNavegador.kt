@@ -161,6 +161,11 @@ internal fun MainActivity.configurarWebView() {
             super.onPageFinished(view, url)
             if (temBarraSite) barraSite.aoTerminar(url)
             principal.postDelayed({ guardarAcesso(webView.url) }, 4000)
+            // celular lento: o login que a página guarda pode demorar mais; lê de novo (só se ainda na mesma página)
+            val pagina = webView.url
+            listOf(10_000L, 25_000L).forEach { t ->
+                principal.postDelayed({ if (!isDestroyed && webView.url == pagina) guardarAcesso(pagina) }, t)
+            }
             principal.postDelayed({ MenuSite.registrar(this@configurarWebView, webView.url, webView.title) }, 1500)
             if (SiteOpcoes.computador(this@configurarWebView)) view?.evaluateJavascript("window.__mpComputador=true", null)
             view?.evaluateJavascript(injectJs, null)

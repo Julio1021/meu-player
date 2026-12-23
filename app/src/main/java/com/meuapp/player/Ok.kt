@@ -53,7 +53,7 @@ object Ok {
             c.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*")
             c.setRequestProperty("Accept-Language", "pt-BR,pt;q=0.9,en;q=0.8")
             c.setRequestProperty("Referer", "$SITE/")
-            CookieManager.getInstance().getCookie(SITE)?.let { c.setRequestProperty("Cookie", it) }
+            cookies()?.let { c.setRequestProperty("Cookie", it) }
             val code = c.responseCode
             if (code !in 200..299) throw IOException("OK.ru: HTTP $code")
             val txt = c.inputStream.use { String(it.readBytes()) }
@@ -62,6 +62,82 @@ object Ok {
                 throw SemLogin("Entre no OK.ru pela aba Site (com login) e tente de novo.")
             return txt
         } finally { c.disconnect() }
+    }
+
+    /** Login da aba Site: os cookies do ok.ru e do m.ok.ru juntos (o celular pode ter entrado por qualquer um). */
+    private fun cookies(): String? = runCatching {
+        listOf(SITE, "https://m.ok.ru").mapNotNull { CookieManager.getInstance().getCookie(it) }
+            .flatMap { it.split(';') }.map { it.trim() }.filter { it.isNotBlank() }
+            .distinctBy { it.substringBefore('=') }.joinToString("; ").ifBlank { null }
+    }.getOrNull()
+
+    // ---------------------------------------------------------------- reconhecer a conta
+
+    /** Número da conta logada numa página do OK.ru (os mesmos sinais que a página mostra). */
+    internal fun contaNaPagina(html: String): String? = listOf(
+        Regex("data-user-id=\"(\\d{5,})\""),
+        Regex("currentUserId(?:&quot;|\")\\s*:\\s*(?:&quot;|\")?(\\d{5,})"),
+        Regex("/profile/(\\d{5,})\\?st\\.cmd=userPage")
+    ).firstNotNullOfOrNull { it.find(html)?.groupValues?.get(1) }
+
+    /** A pessoa usou a parte de vídeos do OK.ru na aba Site (só então o OK.ru entra nas Playlists). */
+    fun marcarInteresse(ctx: Context) {
+        if (!prefs(ctx).getBoolean("videos", false)) prefs(ctx).edit().putBoolean("videos", true).apply()
+    }
+    fun temInteresse(ctx: Context) = prefs(ctx).getBoolean("videos", false)
+
+    /** Há login do OK.ru guardado no navegador do app? */
+    fun temLoginNoSite(): Boolean = cookies() != null
+
+    @Volatile var motivoSemConta: String? = null
+        private set
+    private val reconhecendo = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var ultimaTentativa = 0L
+
+    /**
+     * Reconhece a conta do OK.ru com o login da aba Site, lendo a página direto do OK.ru — sem
+     * depender do navegador do celular nem do tempo de carregamento. Com [registrar], põe o OK.ru
+     * nas Playlists. Devolve (conta, se é nova nas Playlists) ou null. Chamar fora da linha principal.
+     */
+    fun reconhecer(ctx: Context, registrar: Boolean, forcar: Boolean = false): Pair<String, Boolean>? {
+        val uid0 = usuario(ctx)
+        if (!forcar && uid0 != null && (!registrar || CursoApi.cursos(ctx).any { it.first == slugDe(uid0) })) return uid0 to false
+        if (!forcar && System.currentTimeMillis() - ultimaTentativa < 8_000) return null
+        if (!reconhecendo.compareAndSet(false, true)) return null
+        try {
+            ultimaTentativa = System.currentTimeMillis()
+            runCatching { CookieManager.getInstance().flush() }
+            var uid: String? = null
+            var motivo = "o OK.ru não respondeu"
+            // a página do celular e, se não der, a do computador
+            for (caminho in listOf("https://m.ok.ru/", "$SITE/video/myVideos")) {
+                val html = try { pagina(ctx, caminho) } catch (e: SemLogin) { motivo = "sem login no OK.ru (entre na sua conta pela aba Site)"; break }
+                    catch (e: Exception) { motivo = "sem conexão com o OK.ru (${e.javaClass.simpleName})"; continue }
+                uid = contaNaPagina(html)
+                if (uid != null) break
+                motivo = "não achei a conta na página do OK.ru"
+            }
+            if (uid == null) {
+                motivoSemConta = motivo
+                Registro.info(ctx, "OK", "não reconheci a conta pelo login do site: $motivo")
+                return null
+            }
+            motivoSemConta = null
+            guardarUsuario(ctx, uid)
+            if (!registrar) return uid to false
+            val slug = slugDe(uid)
+            val novo = CursoApi.cursos(ctx).none { it.first == slug }
+            CursoApi.registrarCurso(ctx, slug, "OK.ru")
+            if (novo) Registro.info(ctx, "OK", "conta reconhecida pelo login do site")
+            return uid to novo
+        } finally { reconhecendo.set(false) }
+    }
+
+    /** true só na primeira vez que a conta aparece nas Playlists (para avisar uma vez). */
+    fun primeiroAviso(ctx: Context): Boolean {
+        if (prefs(ctx).getBoolean("avisou_conta", false)) return false
+        prefs(ctx).edit().putBoolean("avisou_conta", true).apply()
+        return true
     }
 
     /** Texto de um atributo HTML (&quot; &amp; &#39; &#x27; …) de volta ao normal. */

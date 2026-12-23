@@ -535,6 +535,8 @@ object Saude {
         return when {
             compat -> Etapa("Navegador interno", Estado.OK, "$texto$travado · Modo compatível ligado: " +
                 "${CompatSite.convertidos} arquivo${if (CompatSite.convertidos == 1) "" else "s"} de visual convertido${if (CompatSite.convertidos == 1) "" else "s"} desde que o app abriu" +
+                " (pedidos: ${CompatSite.pedidos}, sem cópia: ${CompatSite.semCopia}; script ${if (CompatSite.scriptNoComeco) "no começo" else "ao aparecer"} da página)" +
+                (CompatSite.motivo?.let { " · última falha: $it" } ?: "") +
                 if (fora.isNotEmpty()) " · desligado em: ${fora.joinToString(", ")} (a página recarregava)" else "")
             doFabricante -> Etapa("Navegador interno", Estado.AVISO, "$texto$travado · Modo compatível desligado",
                 "Ligue o \"Modo compatível\" no menu da aba Site para os sites modernos aparecerem com o visual.")

@@ -107,15 +107,36 @@ object CompatSite {
       if (m.removedNodes.length) tirou = true;
     }); if (tirou) agendar(); }).observe(document, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'rel'] });
   } catch (e) {}
-  document.addEventListener('DOMContentLoaded', function(){ ver(document.documentElement); });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ ver(document.documentElement); });
+  else ver(document.documentElement);
 })();"""
 
     private val scripts = java.util.WeakHashMap<android.webkit.WebView, androidx.webkit.ScriptHandler>()
 
     /** Põe (ou tira) o script do começo das páginas conforme o modo compatível. Chamar na linha principal. */
+    /** O navegador roda o script no começo da página (senão ele é posto quando a página aparece). */
+    val scriptNoComeco: Boolean by lazy {
+        runCatching { androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT) }.getOrDefault(false)
+    }
+    @Volatile var pedidos = 0
+        private set
+    @Volatile var semCopia = 0
+        private set
+    /** Por que a última cópia não saiu (para a Saúde dos sites). */
+    @Volatile var motivo: String? = null
+        private set
+
+    /** Reserva: põe o script na página já aberta (não repete: o script se marca na página). */
+    fun porScriptTarde(ctx: Context, w: android.webkit.WebView) {
+        if (!ligado(ctx)) return
+        val host = runCatching { URL(w.url).host }.getOrNull() ?: return
+        if (foraDoCompat(ctx, host)) return
+        w.evaluateJavascript(JS_COMECO, null)
+    }
+
     fun aplicarNoNavegador(ctx: Context, w: android.webkit.WebView) {
         runCatching {
-            if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) return
+            if (!scriptNoComeco) return
             val tem = scripts[w]
             if (ligado(ctx) && tem == null) scripts[w] = androidx.webkit.WebViewCompat.addDocumentStartJavaScript(w, JS_COMECO, setOf("*"))
             else if (!ligado(ctx) && tem != null) { tem.remove(); scripts.remove(w) }
@@ -184,6 +205,7 @@ object CompatSite {
         if (url.scheme != "https") return null
         // só as cópias pedidas pelo script do modo compatível; o arquivo original da página segue intocado
         if (url.getQueryParameter(MARCA) == null) return null
+        pedidos++
         if (!ligado(ctx)) return vazio()
         val pagina = request.requestHeaders.entries.firstOrNull { it.key.equals("Referer", true) }?.value?.let { runCatching { URL(it).host }.getOrNull() }
         if (foraDoCompat(ctx, url.host) || foraDoCompat(ctx, pagina)) return vazio()
@@ -196,8 +218,8 @@ object CompatSite {
     }
 
     /** Sem cópia (o original já está aplicado): resposta vazia, sem o navegador ir à internet. */
-    private fun vazio() = WebResourceResponse("text/css", "utf-8", 204, "No Content",
-        mapOf("Access-Control-Allow-Origin" to "*"), ByteArrayInputStream(ByteArray(0)))
+    private fun vazio() = run { semCopia++; WebResourceResponse("text/css", "utf-8", 204, "No Content",
+        mapOf("Access-Control-Allow-Origin" to "*"), ByteArrayInputStream(ByteArray(0))) }
 
     /** Endereço do arquivo original (sem a marca do modo compatível). */
     internal fun semMarca(u: String): String {
@@ -234,9 +256,9 @@ object CompatSite {
             if (request.requestHeaders.keys.none { it.equals("User-Agent", true) })
                 c.setRequestProperty("User-Agent", SiteOpcoes.uaCelular(ctx))
             CookieManager.getInstance().getCookie(original)?.let { c.setRequestProperty("Cookie", it) }
-            if (c.responseCode != 200) return@runCatching null
+            if (c.responseCode != 200) { motivo = "o servidor respondeu ${c.responseCode}"; return@runCatching null }
             val tipo = c.contentType.orEmpty()
-            if (tipo.isNotEmpty() && !tipo.contains("css", true)) return@runCatching null
+            if (tipo.isNotEmpty() && !tipo.contains("css", true)) { motivo = "não era visual (${tipo.substringBefore(';')})"; return@runCatching null }
             if (c.contentLengthLong > 4L * 1048576) return@runCatching null
             val bytes = c.inputStream.use { it.readBytes() }
             if (bytes.size > 4 * 1048576) return@runCatching null
@@ -268,5 +290,5 @@ object CompatSite {
             convertidos++
             Arquivo(convertido.toByteArray(Charsets.UTF_8), cab)
         } finally { c.disconnect() }
-    }.getOrNull()
+    }.onFailure { motivo = (it.javaClass.simpleName + ": " + it.message.orEmpty()).take(80) }.getOrNull()
 }

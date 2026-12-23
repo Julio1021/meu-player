@@ -169,8 +169,15 @@ internal fun MainActivity.configurarWebView() {
             }
         }
 
+        // Modo compatível: se o navegador não roda o script no começo da página, põe assim que ela aparece
+        override fun onPageCommitVisible(view: WebView?, url: String?) {
+            super.onPageCommitVisible(view, url)
+            runCatching { CompatSite.porScriptTarde(this@configurarWebView, webView) }
+        }
+
         override fun onPageFinished(view: WebView?, url: String?) {
             super.onPageFinished(view, url)
+            runCatching { CompatSite.porScriptTarde(this@configurarWebView, webView) }
             if (temBarraSite) barraSite.aoTerminar(url)
             principal.postDelayed({ guardarAcesso(webView.url) }, 4000)
             // celular lento: o login que a página guarda pode demorar mais; lê de novo (só se ainda na mesma página)

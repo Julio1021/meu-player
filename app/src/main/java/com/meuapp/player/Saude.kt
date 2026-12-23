@@ -526,7 +526,8 @@ object Saude {
             "com.google.android.webview", null -> "Android System WebView"
             else -> pacote.packageName
         }
-        val texto = "$app ${versao ?: "(versão desconhecida)"} · Android ${android.os.Build.VERSION.RELEASE}"
+        val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull()?.let { if (it.contains("64")) "64 bits" else "32 bits" }
+        val texto = "$app ${versao ?: "(versão desconhecida)"} · Android ${android.os.Build.VERSION.RELEASE}" + (abi?.let { " · celular de $it" } ?: "")
         if (maior == 0) return Etapa("Navegador interno", Estado.PULADO, texto)
         if (!CompatSite.precisa(ctx)) return Etapa("Navegador interno", Estado.OK, texto)
         val compat = CompatSite.ligado(ctx)

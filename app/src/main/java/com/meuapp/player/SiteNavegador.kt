@@ -304,6 +304,8 @@ internal fun MainActivity.configurarWebView() {
                 if (m?.messageLevel() != android.webkit.ConsoleMessage.MessageLevel.ERROR) return@runCatching
                 val t = m.message()?.trim().orEmpty()
                 if (t.isEmpty()) return@runCatching
+                // avisos que não quebram nada: política só "observando" e textos informativos de rastreadores
+                if (t.startsWith("[Report Only]") || t.contains("snippet has been loaded", true)) return@runCatching
                 // de onde veio o erro (só o servidor e o nome do arquivo, sem endereço completo)
                 val fonte = runCatching { android.net.Uri.parse(m.sourceId()) }.getOrNull()
                 val arquivo = fonte?.lastPathSegment?.take(40)

@@ -47,6 +47,7 @@
     avancar: '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="translate(24 0) scale(-1 1)"><path d="' + P_REPLAY + '"/></g>' + DEZ + '</svg>',
     fechar: svgM('M313-440l196 196q12 12 11.5 28T508-188q-12 11-28 11.5T452-188L188-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l264-264q11-11 27.5-11t28.5 11q12 12 12 28.5T508-715L313-520h447q17 0 28.5 11.5T800-480q0 17-11.5 28.5T760-440H313Z'),
     girar: svg('M16.48 2.52c3.27 1.55 5.61 4.72 5.97 8.48h1.5C23.44 4.84 18.29 0 12 0l-.66.03 3.81 3.81 1.33-1.32zm-6.25-.77c-.59-.59-1.54-.59-2.12 0L1.75 8.11c-.59.59-.59 1.54 0 2.12l12.02 12.02c.59.59 1.54.59 2.12 0l6.36-6.36c.59-.59.59-1.54 0-2.12L10.23 1.75zm4.6 19.44L2.81 9.17l6.36-6.36 12.02 12.02-6.36 6.36zm-7.31.29C4.25 19.94 1.91 16.76 1.55 13H.05C.56 19.16 5.71 24 12 24l.66-.03-3.81-3.81-1.33 1.32z'),
+    mais: svgM('M480-160q-33 0-56.5-23.5T400-240q0-33 23.5-56.5T480-320q33 0 56.5 23.5T560-240q0 33-23.5 56.5T480-160Zm0-240q-33 0-56.5-23.5T400-480q0-33 23.5-56.5T480-560q33 0 56.5 23.5T560-480q0 33-23.5 56.5T480-400Zm0-240q-33 0-56.5-23.5T400-720q0-33 23.5-56.5T480-800q33 0 56.5 23.5T560-720q0 33-23.5 56.5T480-640Z'),
     baixar: svgM('M480-337q-8 0-15-2.5t-13-8.5L308-492q-12-12-11.5-28t11.5-28q12-12 28.5-12.5T365-549l75 75v-286q0-17 11.5-28.5T480-800q17 0 28.5 11.5T520-760v286l75-75q12-12 28.5-11.5T652-548q11 12 11.5 28T652-492L508-348q-6 6-13 8.5t-15 2.5ZM240-160q-33 0-56.5-23.5T160-240v-80q0-17 11.5-28.5T200-360q17 0 28.5 11.5T240-320v80h480v-80q0-17 11.5-28.5T760-360q17 0 28.5 11.5T800-320v80q0 33-23.5 56.5T720-160H240Z'),
     ajuste: svg('M19 12h-2v3h-3v2h5v-5zM7 9h3V7H5v5h2V9zm14-6H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16.01H3V4.99h18v14.02z')
   };
@@ -139,6 +140,7 @@
           '<button class="res vidro" aria-label="Qualidade">…</button>' +
           '<button class="vel vidro" aria-label="Velocidade">1x</button>' +
           '<button class="ic vidro baixar" aria-label="Baixar vídeo">' + IC.baixar + '</button>' +
+          '<button class="ic vidro mais" aria-label="Opções do Meu Player: adicionar à playlist" style="display:none">' + IC.mais + '</button>' +
           '<button class="ic vidro ajuste" aria-label="Preencher tela">' + IC.ajuste + '</button>' +
         '</div>' +
         '<div class="centro">' +
@@ -186,7 +188,7 @@
     var sr = host.attachShadow({ mode: 'closed' });
     sr.innerHTML = '<style>' + CSS + '</style>' + HTML;
     ['mp', 'palco', 'toque', 'ui', 'titulo', 'fechar', 'ajuste', 'vel', 'volta', 'play', 'avanca',
-     'baixar', 'res', 'base', 'balao', 'pilula', 'atual', 'barra', 'total', 'girar', 'esq', 'dir', 'turbo', 'menu', 'opcoes', 'menutit'
+     'baixar', 'mais', 'res', 'base', 'balao', 'pilula', 'atual', 'barra', 'total', 'girar', 'esq', 'dir', 'turbo', 'menu', 'opcoes', 'menutit'
     ].forEach(function (c) { $[c] = sr.querySelector('.' + c); });
     document.documentElement.appendChild(host);
     ligarUi();
@@ -206,6 +208,18 @@
       if (!video) return;
       try {
         if (App && App.baixarVideo) App.baixarVideo(video.currentSrc || video.src || '', $.titulo.textContent || document.title || 'videoaula');
+      } catch (e) {}
+      agendarOcultar();
+    };
+    // Qconcursos: ⋮ abre o menu do app (já está em… / adicionar à playlist)
+    $.mais.onclick = function () {
+      var id = idQc(video);
+      if (!id) return;
+      var h1 = document.querySelector('h1');
+      try {
+        if (App && App.qcVideoMenu) App.qcVideoMenu(JSON.stringify({
+          id: id, t: $.titulo.textContent || '', pagina: ((h1 && h1.textContent) || document.title.split('|')[0] || '').replace(/\s+/g, ' ').trim(),
+          caminho: location.pathname }));
       } catch (e) {}
       agendarOcultar();
     };
@@ -567,7 +581,31 @@
     ouvintes = [];
   }
 
+  /* ---------- Qconcursos ---------- */
+  var RX_QC = /proteus\.grupoq\.io\/videos\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//i;
+  function ehQc() { return location.hostname.indexOf('qconcursos.com') >= 0; }
+  /** Id do vídeo do Qconcursos (servidor Proteus), ou null. */
+  function idQc(v) {
+    if (!v || !ehQc()) return null;
+    var fontes = [v.currentSrc, v.src, v.getAttribute && v.getAttribute('src')];
+    try { v.querySelectorAll('source').forEach(function (s) { fontes.push(s.src, s.getAttribute('src')); }); } catch (e) {}
+    for (var i = 0; i < fontes.length; i++) { var m = RX_QC.exec(fontes[i] || ''); if (m) return m[1].toLowerCase(); }
+    return null;
+  }
+  /** Qconcursos: o título do quadro do vídeo (cabeçalho do bloco que tem só esse vídeo). */
+  function tituloDoQuadro(no) {
+    var p = no && no.parentNode;
+    for (var i = 0; i < 10 && p && p !== document.body; i++) {
+      if (p.querySelectorAll && p.querySelectorAll('video').length > 1) break;
+      var h = p.querySelector && p.querySelector('h1,h2,h3,h4,h5,h6,[class*="title" i],[class*="titulo" i]');
+      if (h) { var t = (h.textContent || '').replace(/\s+/g, ' ').trim(); if (t && t.length <= 200) return t; }
+      p = p.parentNode;
+    }
+    return '';
+  }
+
   function tituloPara(no) {
+    if (ehQc()) { var q = tituloDoQuadro(no); if (q) return q; }
     var hs = document.querySelectorAll('h1,h2,h3,h4'), t = '';
     for (var i = 0; i < hs.length; i++) {
       if (hs[i].compareDocumentPosition(no) & Node.DOCUMENT_POSITION_FOLLOWING) t = hs[i].textContent;
@@ -586,6 +624,7 @@
     marcador = document.createComment('meu-player');
     v.parentNode.insertBefore(marcador, v);
     $.titulo.textContent = tituloPara(marcador);
+    $.mais.style.display = idQc(v) ? '' : 'none';
 
     estiloOrig = v.getAttribute('style');
     controlsOrig = v.controls;

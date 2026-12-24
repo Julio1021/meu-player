@@ -160,8 +160,9 @@ class PlaylistsActivity : AppCompatActivity() {
                 background = Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(18).toFloat() }
                 setPadding(dp(10), dp(9), dp(10), dp(9))
                 isClickable = true; foreground = ripple()
-                contentDescription = "Curso: $nomeCurso, ${plat.nome}. Toque para ver seus cursos"
+                contentDescription = "Curso: $nomeCurso, ${plat.nome}. Toque para ver seus cursos; segure para as opções do curso"
                 setOnClickListener { escolherCurso() }
+                setOnLongClickListener { opcoesCurso(slug, nomeCurso) {}; true }
             }
             chip.addView(Plataforma.selo(this, slug, 36), LinearLayout.LayoutParams(dp(36), dp(36)))
             val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, dp(6), 0) }
@@ -1487,6 +1488,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 } else startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "abrir").putExtra("url", CursoApi.urlDoCurso(slug))
                     .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             },
+            "Copiar lista de títulos" to { fecharLista(); copiarTitulos(slug, nome) },
             "Remover da lista" to {
                 MaterialAlertDialogBuilder(this)
                     .setTitle("Remover \"$nome\"?")
@@ -1507,6 +1509,98 @@ class PlaylistsActivity : AppCompatActivity() {
             .setTitle(nome)
             .setItems(acoes.map { it.first }.toTypedArray()) { _, i -> acoes[i].second() }
             .show()
+    }
+
+    /**
+     * "Copiar lista de títulos": todos os vídeos da playlist em texto (posição, capítulo, título e
+     * duração), na ordem atual — para conferir ou mandar para organizar. Sem links nem login.
+     * Lê o que já está guardado no aparelho; capítulo ainda não aberto pode ser buscado no site.
+     */
+    private fun copiarTitulos(slug: String, nome: String) {
+        val aviso = MaterialAlertDialogBuilder(this).setTitle("Lendo a playlist…").setMessage("Começando…").setCancelable(false).show()
+        Thread {
+            val sb = StringBuilder()
+            var total = 0
+            var naoLidos = 0
+            val erroGeral = runCatching {
+                val ind = indice?.takeIf { it.slug == slug } ?: CursoApi.indice(this, slug, atualizar = false)
+                val caps = ind.capitulos
+                caps.forEachIndexed { i, cap ->
+                    runOnUiThread { if (!isDestroyed) aviso.setMessage("Capítulo ${i + 1} de ${caps.size}\n${cap.nome}") }
+                    val secs = runCatching { CursoApi.secoes(this, slug, cap, false) { _, _ -> } }.getOrElse { naoLidos++; emptyList() }
+                    if (secs.sumOf { it.videos.size } == 0) return@forEachIndexed
+                    sb.append('\n').append('[').append(cap.nome.trim()).append(']')
+                    if (cap.descricao.isNotBlank()) sb.append(" — ").append(cap.descricao.trim())
+                    sb.append('\n')
+                    secs.forEach { sec ->
+                        if (sec.videos.isEmpty()) return@forEach
+                        val tituloSec = sec.titulo.trim()
+                        if (secs.size > 1 && tituloSec.isNotBlank() && tituloSec != cap.nome.trim()) sb.append("  — ").append(tituloSec).append('\n')
+                        sec.videos.forEach { v ->
+                            total++
+                            sb.append(String.format(java.util.Locale.ROOT, "%03d", total)).append(" · ").append(v.nome.replace('\n', ' ').trim())
+                            if (v.duracao > 0) sb.append(" · ").append(duracaoTexto(v.duracao))
+                            sb.append('\n')
+                        }
+                    }
+                }
+            }.exceptionOrNull()
+            val cabecalho = "Playlist: $nome — ${Plataforma.de(slug).nome} ($total ${if (total == 1) "vídeo" else "vídeos"})\n" +
+                (if (naoLidos > 0) "($naoLidos ${if (naoLidos == 1) "capítulo não pôde ser lido" else "capítulos não puderam ser lidos"})\n" else "")
+            val texto = cabecalho + sb.toString()
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                aviso.dismiss()
+                if (total == 0) {
+                    MaterialAlertDialogBuilder(this).setTitle("Nada para copiar")
+                        .setMessage(erroGeral?.message?.let { "Não deu para ler a playlist: $it" } ?: "Esta playlist ainda não tem vídeos guardados. Abra um capítulo e tente de novo.")
+                        .setPositiveButton("OK", null).show()
+                    return@runOnUiThread
+                }
+                resultadoTitulos(slug, texto, total)
+            }
+        }.start()
+    }
+
+    private fun duracaoTexto(s: Int) = if (s >= 3600) String.format(java.util.Locale.ROOT, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+        else String.format(java.util.Locale.ROOT, "%d:%02d", s / 60, s % 60)
+
+    /** Lista pronta: copiar (listas comuns) ou salvar como .txt em Downloads (listas enormes). */
+    private fun resultadoTitulos(slug: String, texto: String, total: Int) {
+        val grande = texto.length > 400_000   // acima disso a área de transferência do Android pode recusar
+        val d = MaterialAlertDialogBuilder(this).setTitle("Lista de títulos ($total ${if (total == 1) "vídeo" else "vídeos"})")
+            .setMessage(texto.lineSequence().take(8).joinToString("\n") + if (total > 6) "\n…" else "")
+            .setNeutralButton("Fechar", null)
+            .setNegativeButton("Salvar .txt") { _, _ -> salvarTitulos(slug, texto) }
+        if (!grande) d.setPositiveButton("Copiar") { _, _ ->
+            getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(android.content.ClipData.newPlainText("Lista de títulos", texto))
+            Ui.aviso(this, "Lista copiada ($total ${if (total == 1) "vídeo" else "vídeos"})")
+        }
+        d.show()
+    }
+
+    /** Salva a lista em Downloads (lista-de-titulos-<curso>.txt). */
+    private fun salvarTitulos(slug: String, texto: String) {
+        val arquivo = "lista-de-titulos-" + slug.replace(Regex("[^A-Za-z0-9_-]+"), "_").take(60) + ".txt"
+        val ok = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val valores = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, arquivo)
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, valores) ?: error("sem acesso a Downloads")
+                contentResolver.openOutputStream(uri)!!.use { it.write(texto.toByteArray()) }
+                "Downloads/$arquivo"
+            } else {
+                val f = java.io.File(getExternalFilesDir(null), arquivo)
+                f.writeText(texto)
+                f.path
+            }
+        }
+        ok.onSuccess { Ui.aviso(this, "Salvo em $it") }
+            .onFailure { Ui.aviso(this, "Não deu para salvar: ${it.message}") }
     }
 
     /** Se o app fechou sozinho da última vez, mostra o motivo para copiar e enviar. */

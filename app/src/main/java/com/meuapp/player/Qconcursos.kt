@@ -293,8 +293,7 @@ object Qc {
         val slug = "qc-ma-$chave"
         val f = java.io.File(pasta(ctx, slug), "indice_qc3.json")
         val atual = lerJson(f)
-        val antigos = atual.optJSONArray("caps")?.optJSONObject(0)?.optJSONArray("s")?.optJSONObject(0)?.optJSONArray("v") ?: JSONArray()
-        val lista = (0 until antigos.length()).mapNotNull { antigos.optJSONObject(it) }.toMutableList()
+        val lista = listaOriginal(atual).toMutableList()
         val ids = lista.map { it.optString("id") }.toMutableSet()
         var novos = 0
         videos.forEach { (id, t) ->
@@ -303,12 +302,7 @@ object Qc {
             if (ids.add(id)) { lista.add(JSONObject().put("id", id).put("t", t.ifBlank { "Videoaula ${lista.size + 1}" }).put("n", "")); novos++ }
         }
         val nomeFinal = nome.ifBlank { atual.optString("nome").ifBlank { padrao } }
-        val v = JSONArray().apply { lista.forEach { put(it) } }
-        val o = JSONObject().put("nome", nomeFinal).put("material", true)
-            .put("caps", JSONArray().put(JSONObject().put("id", "ma-$chave").put("t", nomeFinal).put("de", "Materiais de apoio")
-                .put("s", JSONArray().put(secao("ma-$chave", "Videoaulas", v)))))
-            .put("videos", JSONArray(lista.map { it.optString("id") }))
-        gravar(f, o.toString())
+        gravar(f, montarMaterial(chave, nomeFinal, lista, atual.optJSONArray("org")).toString())
         // o link de cada vídeo já é conhecido
         val fc = cacheVideos(ctx, slug)
         val cache = lerJson(fc)
@@ -316,6 +310,59 @@ object Qc {
         gravar(fc, cache.toString())
         CursoApi.registrarCurso(ctx, slug, nomeFinal)
         return slug to novos
+    }
+
+    /** Lista original (ordem do site) de uma playlist de materiais: guardada em "orig" quando está organizada. */
+    private fun listaOriginal(o: JSONObject): List<JSONObject> {
+        val a = o.optJSONArray("orig")
+            ?: o.optJSONArray("caps")?.optJSONObject(0)?.optJSONArray("s")?.optJSONObject(0)?.optJSONArray("v") ?: JSONArray()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+    }
+
+    /** Índice da playlist de materiais: na ordem do site (um capítulo) ou organizado ([org] = matéria > tema). */
+    private fun montarMaterial(chave: String, nome: String, lista: List<JSONObject>, org: JSONArray?): JSONObject {
+        val v = JSONArray().apply { lista.forEach { put(it) } }
+        val o = JSONObject().put("nome", nome).put("material", true).put("videos", JSONArray(lista.map { it.optString("id") }))
+        if (org != null && org.length() > 0) {
+            o.put("org", org).put("orig", v)
+            o.put("caps", QcOrganizacao.capitulos(chave, lista, org) { id, t, vs -> secao(id, t, vs) })
+        } else {
+            o.put("caps", JSONArray().put(JSONObject().put("id", "ma-$chave").put("t", nome).put("de", "Materiais de apoio")
+                .put("s", JSONArray().put(secao("ma-$chave", "Videoaulas", v)))))
+        }
+        return o
+    }
+
+    /** A playlist de materiais está organizada por matéria. */
+    fun organizada(ctx: Context, slug: String): Boolean =
+        ehMaterial(slug) && (lerJson(java.io.File(pasta(ctx, slug), "indice_qc3.json")).optJSONArray("org")?.length() ?: 0) > 0
+
+    /** Confere o texto de organização com a playlist (sem mudar nada): o que entraria e o que ficaria de fora. */
+    fun previaOrganizacao(ctx: Context, slug: String, texto: String): QcOrganizacao.Casamento {
+        val atual = lerJson(java.io.File(pasta(ctx, slug), "indice_qc3.json"))
+        val cache = lerJson(cacheVideos(ctx, slug))
+        val original = listaOriginal(atual).map { x ->
+            val id = x.optString("id"); Triple(id, x.optString("t"), cache.optJSONObject(id)?.optInt("d") ?: 0)
+        }
+        return QcOrganizacao.casar(QcOrganizacao.ler(texto), original)
+    }
+
+    /** Aplica a organização conferida em [previaOrganizacao]. */
+    @Synchronized
+    fun aplicarOrganizacao(ctx: Context, slug: String, c: QcOrganizacao.Casamento) {
+        val chave = slug.removePrefix("qc-ma-")
+        val f = java.io.File(pasta(ctx, slug), "indice_qc3.json")
+        val atual = lerJson(f)
+        gravar(f, montarMaterial(chave, atual.optString("nome"), listaOriginal(atual), QcOrganizacao.paraJson(c)).toString())
+    }
+
+    /** Volta à ordem do site (a organização é esquecida; a lista original nunca foi apagada). */
+    @Synchronized
+    fun voltarOrdemDoSite(ctx: Context, slug: String) {
+        val chave = slug.removePrefix("qc-ma-")
+        val f = java.io.File(pasta(ctx, slug), "indice_qc3.json")
+        val atual = lerJson(f)
+        gravar(f, montarMaterial(chave, atual.optString("nome"), listaOriginal(atual), null).toString())
     }
 
     /** Cabeçalhos para o site e para o servidor de vídeo (login pelos cookies do app). */

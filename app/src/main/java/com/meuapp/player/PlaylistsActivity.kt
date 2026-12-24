@@ -36,6 +36,18 @@ class PlaylistsActivity : AppCompatActivity() {
     private fun cor(id: Int) = Ui.cor(this, id)
     private fun ripple() = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
 
+    /** Playlist do Qconcursos esperando o arquivo .txt da organização (escolhido no seletor de arquivos). */
+    private var organizandoSlug: String? = null
+    private val escolherOrganizacao = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val slug = organizandoSlug ?: return@registerForActivityResult
+        organizandoSlug = null
+        if (uri == null) return@registerForActivityResult
+        val texto = runCatching { contentResolver.openInputStream(uri)!!.use { String(it.readBytes()) } }.getOrNull()
+        if (texto.isNullOrBlank()) Ui.aviso(this, "Não consegui ler o arquivo") else conferirOrganizacao(slug, texto)
+    }
+
     /** Login do pCloud (para escolher uma pasta como curso): ao voltar conectado, abre as pastas. */
     private val loginPcloud = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -1489,6 +1501,11 @@ class PlaylistsActivity : AppCompatActivity() {
                     .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             },
             "Copiar lista de títulos" to { fecharLista(); copiarTitulos(slug, nome) },
+        ) + (if (Qc.ehMaterial(slug)) listOf<Pair<String, () -> Unit>>(
+            "Organizar por matéria…" to { fecharLista(); pedirOrganizacao(slug) }
+        ) + (if (Qc.organizada(this, slug)) listOf<Pair<String, () -> Unit>>(
+            "Voltar à ordem do site" to { fecharLista(); voltarOrdemDoSite(slug, nome) }
+        ) else emptyList()) else emptyList()) + listOf<Pair<String, () -> Unit>>(
             "Remover da lista" to {
                 MaterialAlertDialogBuilder(this)
                     .setTitle("Remover \"$nome\"?")
@@ -1560,6 +1577,82 @@ class PlaylistsActivity : AppCompatActivity() {
                 resultadoTitulos(slug, texto, total)
             }
         }.start()
+    }
+
+    // ---------------------------------------------------------------- organizar por matéria (Qconcursos)
+
+    /** De onde vem o texto da organização: área de transferência ou arquivo .txt. */
+    private fun pedirOrganizacao(slug: String) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Organizar por matéria")
+            .setMessage("Use o texto de organização (matéria › tema › vídeos) que recebeu. " +
+                "Antes de aplicar, o app mostra quantos vídeos encontrou. Dá para voltar à ordem do site quando quiser.")
+            .setPositiveButton("Escolher arquivo .txt") { _, _ ->
+                organizandoSlug = slug
+                runCatching { escolherOrganizacao.launch(arrayOf("text/*", "application/octet-stream")) }
+                    .onFailure { organizandoSlug = null; Ui.aviso(this, "Não deu para abrir os arquivos") }
+            }
+            .setNegativeButton("Colar texto copiado") { _, _ ->
+                val txt = runCatching {
+                    getSystemService(android.content.ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
+                }.getOrNull()
+                if (txt.isNullOrBlank()) Ui.aviso(this, "Nada copiado. Copie o texto da organização e tente de novo.")
+                else conferirOrganizacao(slug, txt)
+            }
+            .setNeutralButton("Cancelar", null)
+            .show()
+    }
+
+    /** Mostra o que a organização faria (matérias, temas, vídeos achados e de fora) e aplica se confirmar. */
+    private fun conferirOrganizacao(slug: String, texto: String) {
+        Thread {
+            val c = runCatching { Qc.previaOrganizacao(this, slug, texto) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val r = c.getOrNull()
+                if (r == null || r.colocados == 0) {
+                    MaterialAlertDialogBuilder(this).setTitle("Não deu para organizar")
+                        .setMessage(c.exceptionOrNull()?.message ?: ("Nenhum vídeo do texto foi encontrado nesta playlist. " +
+                            "Confira se é o texto desta playlist (matérias com \"=== Nome ===\", temas numerados e os vídeos embaixo)."))
+                        .setPositiveButton("OK", null).show()
+                    return@runOnUiThread
+                }
+                val sb = StringBuilder()
+                sb.append("${r.materias.size} ${if (r.materias.size == 1) "matéria" else "matérias"} · ${r.temas.size} temas · ${r.colocados} vídeos no lugar\n\n")
+                r.materias.forEach { m ->
+                    val ts = r.temas.filter { it.first.materia == m }
+                    sb.append("• $m: ${ts.size} ${if (ts.size == 1) "tema" else "temas"}, ${ts.sumOf { it.second.size }} vídeos\n")
+                }
+                if (r.semLugar > 0) sb.append("\n${r.semLugar} ${if (r.semLugar == 1) "vídeo da playlist não está" else "vídeos da playlist não estão"} no texto: " +
+                    "ficam no fim, em \"${QcOrganizacao.SEM_MATERIA}\".")
+                if (r.naoAchados.isNotEmpty()) sb.append("\n\n${r.naoAchados.size} ${if (r.naoAchados.size == 1) "título do texto não foi encontrado" else "títulos do texto não foram encontrados"}:\n" +
+                    r.naoAchados.take(5).joinToString("\n") { "– " + it.take(70) } + if (r.naoAchados.size > 5) "\n…" else "")
+                MaterialAlertDialogBuilder(this).setTitle("Organizar a playlist?")
+                    .setMessage(sb.toString())
+                    .setPositiveButton("Organizar") { _, _ ->
+                        runCatching { Qc.aplicarOrganizacao(this, slug, r) }
+                            .onSuccess {
+                                Registro.info(this, "Playlists", "organizada por matéria: ${r.materias.size} matérias, ${r.temas.size} temas, ${r.colocados} vídeos, ${r.semLugar} sem lugar")
+                                CursoApi.selecionar(this, slug); indice = null; erro = null; carregar(atualizar = false)
+                                Ui.aviso(this, "Playlist organizada: ${r.materias.size} matérias, ${r.temas.size} temas")
+                            }
+                            .onFailure { Ui.aviso(this, "Não deu para organizar: ${it.message}") }
+                    }
+                    .setNegativeButton("Cancelar", null).show()
+            }
+        }.start()
+    }
+
+    private fun voltarOrdemDoSite(slug: String, nome: String) {
+        MaterialAlertDialogBuilder(this).setTitle("Voltar à ordem do site?")
+            .setMessage("\"$nome\" volta a ser uma lista única, na ordem do site. O progresso e os downloads continuam. " +
+                "Dá para organizar de novo depois.")
+            .setPositiveButton("Voltar") { _, _ ->
+                runCatching { Qc.voltarOrdemDoSite(this, slug) }
+                    .onSuccess { CursoApi.selecionar(this, slug); indice = null; erro = null; carregar(atualizar = false); Ui.aviso(this, "Ordem do site de volta") }
+                    .onFailure { Ui.aviso(this, "Não deu: ${it.message}") }
+            }
+            .setNegativeButton("Cancelar", null).show()
     }
 
     private fun duracaoTexto(s: Int) = if (s >= 3600) String.format(java.util.Locale.ROOT, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- para o botão "Voltar ao Meu Player" saber se ele está instalado -->
+    <queries>
+        <package android:name="com.meuapp.player" />
+    </queries>
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_lancador"
+        android:roundIcon="@mipmap/ic_lancador"
+        android:label="Navegador Moderno"
+        android:supportsRtl="true"
+        android:theme="@style/Tema">
+
+        <!-- O Meu Player abre esta tela com o endereço (extra "url"). Também abre pelo ícone. -->
+        <activity
+            android:name=".NavegadorActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode|density"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.meuapp.navegador.ABRIR" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

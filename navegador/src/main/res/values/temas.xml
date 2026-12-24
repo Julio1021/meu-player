@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fundo">#121318</color>
+    <color name="barra">#1C1D24</color>
+    <color name="campo">#2A2C35</color>
+    <color name="texto">#ECEDF2</color>
+    <color name="texto2">#9A9CA8</color>
+    <color name="icone">#D6D8E0</color>
+    <color name="destaque">#5B8CFF</color>
+    <color name="icone_fundo">#2F6BFF</color>
+
+    <style name="Tema" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/fundo</item>
+        <item name="android:statusBarColor">@color/barra</item>
+        <item name="android:navigationBarColor">@color/fundo</item>
+        <item name="colorAccent">@color/destaque</item>
+        <item name="colorPrimary">@color/barra</item>
+    </style>
+</resources>

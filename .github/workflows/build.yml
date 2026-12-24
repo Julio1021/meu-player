@@ -27,14 +27,14 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Compilar APK
-        run: gradle assembleDebug --no-daemon
+        run: gradle :app:assembleDebug --no-daemon
 
       # Testes automáticos (qualidade, nomes, ordem do VK, leitura dos sites…). O APK sempre é
       # compilado e guardado; mas, se algum teste falhar, a versão NÃO é publicada no link do APK.
       - name: Testes
         id: testes
         continue-on-error: true
-        run: gradle testDebugUnitTest --no-daemon
+        run: gradle :app:testDebugUnitTest --no-daemon
 
       # Resumo dos testes na página da compilação (e cada falha marcada como erro)
       - name: Resumo dos testes
@@ -69,7 +69,7 @@ jobs:
         if: github.ref != 'refs/heads/main'
         continue-on-error: true
         run: |
-          gradle lintDebug --no-daemon || true
+          gradle :app:lintDebug --no-daemon || true
           # mostra o resumo no próprio registro da compilação
           grep -E ": (Error|Warning):" app/build/reports/lint-results-debug.txt | grep -v "Warning: .*(NewerVersionAvailable|GradleDependency|UnusedResources|IconMissingDensityFolder|ObsoleteSdkInt|SetTextI18n|HardcodedText)" | head -400 || true
 
@@ -97,17 +97,15 @@ jobs:
       - name: Preparar APK
         run: cp app/build/outputs/apk/debug/*.apk meu-player.apk
 
-      # Versão compatível: o mesmo app + navegador moderno embutido (para celular com navegador
-      # interno antigo). Se ela falhar, a versão normal é publicada do mesmo jeito.
-      - name: Compilar versão compatível
-        id: compat
+      # App separado Navegador Moderno (motor do Firefox), aberto pelo Meu Player nos sites que o
+      # navegador interno de um celular antigo não mostra. Se ele falhar, o Meu Player sai do mesmo jeito.
+      - name: Compilar Navegador Moderno
+        id: navegador
         continue-on-error: true
         run: |
-          # o que o navegador moderno traz junto (e se muda a versão de alguma biblioteca do app)
-          gradle -q :app:dependencies --configuration compatRuntimeClasspath --no-daemon | grep -E "geckoview|->" | sort -u | head -60 || true
-          gradle assembleCompat --no-daemon
-          cp app/build/outputs/apk/compat/*.apk meu-player-compat.apk
-          ls -la meu-player.apk meu-player-compat.apk
+          gradle :navegador:assembleDebug --no-daemon
+          cp navegador/build/outputs/apk/debug/*.apk navegador-moderno.apk
+          ls -la meu-player.apk navegador-moderno.apk
 
       - name: Publicar Release
         if: github.ref == 'refs/heads/main' && steps.testes.outcome == 'success'
@@ -118,6 +116,6 @@ jobs:
           body: "Compilado do commit ${{ github.sha }}"
           files: |
             meu-player.apk
-            meu-player-compat.apk
+            navegador-moderno.apk
           fail_on_unmatched_files: false
           make_latest: true

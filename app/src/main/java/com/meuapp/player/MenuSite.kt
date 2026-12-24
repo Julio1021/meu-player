@@ -271,8 +271,9 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
             "Converte o visual dos sites modernos para o navegador antigo deste celular", CompatSite.ligado(act)) {
             CompatSite.definir(act, it); principal?.webView?.reload()
         }
-        if (NavegadorModerno.disponivel(act)) item(corpo, R.drawable.ms_abrir_fora, "Abrir no navegador moderno",
-            "Para sites que não abrem direito aqui (motor do Firefox, embutido no app)") {
+        if (NavegadorModerno.mostrar(act)) item(corpo, R.drawable.ms_abrir_fora, "Abrir no Navegador Moderno",
+            if (NavegadorModerno.instalado(act)) "Para sites que não abrem direito aqui (app separado, motor do Firefox)"
+            else "Para sites que não abrem direito aqui — toque para instalar") {
             folha.dismiss(); NavegadorModerno.abrir(act, atual)
         }
         val n = principal?.bloqueados ?: 0

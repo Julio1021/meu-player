@@ -100,6 +100,46 @@ class MainActivity : AppCompatActivity() {
     internal var playerAberto = false
 
     /** Ponte chamada pelo inject.js (window.MeuPlayerApp). */
+    /** Vídeos soltos já perguntados nesta abertura do app (a mesma página não pergunta de novo). */
+    private val soltosPerguntados = HashSet<String>()
+
+    /**
+     * Qconcursos, página de disciplina/assunto com vídeos soltos: pergunta para qual playlist vão
+     * (uma de materiais que já existe ou uma nova com o nome da página). Só os que ainda não estão
+     * em nenhuma playlist contam; repetidos nunca entram de novo.
+     */
+    internal fun perguntarVideosSoltosQc(pagina: String, caminho: String, videos: List<Pair<String, String>>) {
+        if (isDestroyed || isFinishing) return
+        val chave = caminho + "|" + videos.map { it.first }.sorted().joinToString(",")
+        if (!soltosPerguntados.add(chave)) return
+        val ja = runCatching { Qc.idsNasPlaylistsDeMateriais(this) }.getOrDefault(emptySet())
+        val novos = videos.count { it.first !in ja }
+        if (novos == 0) return   // todos já estão em alguma playlist
+        val nomePagina = pagina.ifBlank { "Vídeos do Qconcursos" }.take(70)
+        // títulos que faltarem: "Assunto da página – Vídeo N"
+        val comTitulo = videos.mapIndexed { i, (id, t) -> id to t.ifBlank { "$nomePagina – Vídeo ${i + 1}" } }
+        val existentes = CursoApi.cursos(this).filter { Qc.ehMaterial(it.first) }
+        val opcoes = existentes.map { it.second.ifBlank { it.first } } + "Nova playlist: $nomePagina"
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("${videos.size} ${if (videos.size == 1) "vídeo nesta página" else "vídeos nesta página"}" +
+                (if (novos < videos.size) " ($novos novos)" else "") + " — adicionar a qual playlist?")
+            .setItems(opcoes.toTypedArray()) { _, i ->
+                val (chaveLista, nome) = if (i < existentes.size) existentes[i].first.removePrefix("qc-ma-") to ""
+                    else ("pagina-" + Integer.toHexString(caminho.hashCode())) to "$nomePagina — Qconcursos"
+                Thread {
+                    runCatching { Qc.guardarMateriais(applicationContext, chaveLista, nome, comTitulo, "$nomePagina — Qconcursos") }
+                        .onSuccess { (slug, n) ->
+                            CursoApi.selecionar(applicationContext, slug)
+                            CursoApi.salvarCabecalhos(applicationContext, emptyMap(), SiteOpcoes.uaCelular(applicationContext))
+                            runOnUiThread { aviso(when (n) { 0 -> "Esses vídeos já estavam na playlist"; 1 -> "1 vídeo adicionado à playlist"; else -> "$n vídeos adicionados à playlist" }) }
+                        }
+                        .onFailure { Registro.erro(applicationContext, "Qconcursos", "não guardou os vídeos soltos", it) }
+                }.start()
+            }
+            .setNegativeButton("Agora não", null)
+            .show()
+    }
+
     inner class Ponte {
         @JavascriptInterface
         fun playerAberto(aberto: Boolean) = runOnUiThread {
@@ -132,6 +172,7 @@ class MainActivity : AppCompatActivity() {
             val videos = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
                 .map { it.optString("id").lowercase() to it.optString("t").trim() }.filter { it.first.length == 36 }
             if (videos.isEmpty()) return
+            if (o.optBoolean("soltos")) { runOnUiThread { perguntarVideosSoltosQc(o.optString("nome"), o.optString("caminho"), videos) }; return }
             val autorId = o.optString("autorId").filter { it.isDigit() }
             val chave = when {
                 autorId.isNotBlank() -> "autor-$autorId"
@@ -671,9 +712,36 @@ internal const val JS_MATERIAIS_QC = """
     var m = RX.exec(s); return m ? m[1].toLowerCase() : null;
   }
   var ultimo = '';
+  // título de um vídeo solto: o cabeçalho do bloco que tem só esse vídeo
+  function tituloSolto(el){
+    var p = el;
+    for (var i = 0; i < 10 && p; i++) {
+      p = p.parentElement; if (!p || p === document.body) break;
+      if (p.querySelectorAll('video').length > 1) break;
+      var h = p.querySelector('h1,h2,h3,h4,h5,h6,[class*="title" i],[class*="titulo" i]');
+      if (h && !h.contains(el)) { var t = txt(h); if (t && t.length <= 200) return t; }
+    }
+    return '';
+  }
+  // páginas de disciplina/assunto (www.qconcursos.com) com vídeos soltos: o app pergunta se adiciona
+  function soltos(){
+    if (location.hostname.indexOf('www.qconcursos.com') < 0) return;
+    var vistos = {}, vids = [];
+    document.querySelectorAll('video, video source').forEach(function(el){
+      var id = idDe(el); if (!id || vistos[id]) return;
+      vistos[id] = 1;
+      var v = el.tagName === 'SOURCE' ? el.parentElement : el;
+      vids.push({id: id, t: tituloSolto(v).split('\n')[0].slice(0, 200)});
+    });
+    if (!vids.length) return;
+    var pagina = txt(document.querySelector('h1')) || document.title.split('|')[0].trim();
+    var dados = JSON.stringify({soltos: true, videos: vids, nome: pagina, caminho: location.pathname});
+    if (dados === ultimo) return; ultimo = dados;
+    try { MeuPlayerApp.materiaisQc(dados); } catch (e) {}
+  }
   function coletar(){
     var p = location.pathname;
-    if (p.indexOf('/materiais-de-apoio') < 0) return;
+    if (p.indexOf('/materiais-de-apoio') < 0) { soltos(); return; }
     var unico = /\/materiais-de-apoio\/[^\/?#]+/.test(p);
     var autor = null, autorNome = '';
     var q = new URLSearchParams(location.search);

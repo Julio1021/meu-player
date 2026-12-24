@@ -860,7 +860,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             pTitulo.contentDescription = "Renomear este vídeo"
             pTitulo.setOnClickListener { controle?.let { renomearVideo(it.currentMediaItemIndex, null) } }
         }
-        pSub.text = listOfNotNull(PlaylistAtual.nomeCapitulo.ifBlank { null }, secao.ifBlank { null },
+        // seção com o mesmo nome do capítulo (ex.: playlist organizada por tema): o nome aparece uma vez só
+        val secaoTxt = secao.takeIf { it.isNotBlank() && !it.trim().equals(PlaylistAtual.nomeCapitulo.trim(), ignoreCase = true) }
+        pSub.text = listOfNotNull(PlaylistAtual.nomeCapitulo.ifBlank { null }, secaoTxt,
             if (n > 0) "${c.currentMediaItemIndex + 1} de $n" else null).joinToString("  ·  ")
         // logotipo do site do curso antes do nome do capítulo
         if (PlaylistAtual.slug.isNotBlank() && pSub.compoundDrawablesRelative[0] == null) {

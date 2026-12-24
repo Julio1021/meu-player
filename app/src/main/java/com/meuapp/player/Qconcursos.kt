@@ -333,15 +333,12 @@ object Qc {
         return o
     }
 
-    /** Ids de todos os vídeos que já estão em alguma playlist de materiais (para não oferecer repetidos). */
-    fun idsNasPlaylistsDeMateriais(ctx: Context): Set<String> {
-        val raiz = java.io.File(ctx.filesDir, "cursos")
-        val ids = HashSet<String>()
-        raiz.listFiles()?.filter { it.isDirectory && it.name.startsWith("qc-ma-") }?.forEach { d ->
-            listaOriginal(lerJson(java.io.File(d, "indice_qc3.json"))).forEach { ids += it.optString("id") }
+    /** Playlists de materiais (que estão na lista de cursos) que já têm o vídeo [id]: (slug, nome). */
+    fun playlistsComVideo(ctx: Context, id: String): List<Pair<String, String>> =
+        CursoApi.cursos(ctx).filter { ehMaterial(it.first) }.mapNotNull { (slug, nome) ->
+            val o = lerJson(java.io.File(pasta(ctx, slug), "indice_qc3.json"))
+            if (listaOriginal(o).any { it.optString("id") == id }) slug to nome.ifBlank { o.optString("nome").ifBlank { slug } } else null
         }
-        return ids
-    }
 
     /** A playlist de materiais está organizada por matéria. */
     fun organizada(ctx: Context, slug: String): Boolean =

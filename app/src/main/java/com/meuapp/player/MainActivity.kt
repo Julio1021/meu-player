@@ -100,43 +100,53 @@ class MainActivity : AppCompatActivity() {
     internal var playerAberto = false
 
     /** Ponte chamada pelo inject.js (window.MeuPlayerApp). */
-    /** Vídeos soltos já perguntados nesta abertura do app (a mesma página não pergunta de novo). */
-    private val soltosPerguntados = HashSet<String>()
-
     /**
-     * Qconcursos, página de disciplina/assunto com vídeos soltos: pergunta para qual playlist vão
-     * (uma de materiais que já existe ou uma nova com o nome da página). Só os que ainda não estão
-     * em nenhuma playlist contam; repetidos nunca entram de novo.
+     * Menu do ⋮ de um vídeo do Qconcursos (aba Site): mostra se ele já está numa playlist e deixa
+     * adicioná-lo a uma playlist de materiais (a última usada primeiro) ou a uma nova, com o nome da página.
      */
-    internal fun perguntarVideosSoltosQc(pagina: String, caminho: String, videos: List<Pair<String, String>>) {
+    internal fun menuVideoQc(id: String, tituloLido: String, pagina: String, caminho: String) {
         if (isDestroyed || isFinishing) return
-        val chave = caminho + "|" + videos.map { it.first }.sorted().joinToString(",")
-        if (!soltosPerguntados.add(chave)) return
-        val ja = runCatching { Qc.idsNasPlaylistsDeMateriais(this) }.getOrDefault(emptySet())
-        val novos = videos.count { it.first !in ja }
-        if (novos == 0) return   // todos já estão em alguma playlist
         val nomePagina = pagina.ifBlank { "Vídeos do Qconcursos" }.take(70)
-        // títulos que faltarem: "Assunto da página – Vídeo N"
-        val comTitulo = videos.mapIndexed { i, (id, t) -> id to t.ifBlank { "$nomePagina – Vídeo ${i + 1}" } }
-        val existentes = CursoApi.cursos(this).filter { Qc.ehMaterial(it.first) }
-        val opcoes = existentes.map { it.second.ifBlank { it.first } } + "Nova playlist: $nomePagina"
+        val titulo = tituloLido.ifBlank { "$nomePagina – vídeo" }
+        val onde = runCatching { Qc.playlistsComVideo(this, id) }.getOrDefault(emptyList())
+        val itens = ArrayList<Pair<String, () -> Unit>>()
+        onde.forEach { (slug, nome) ->
+            itens += "✓ Já está em: $nome" to { CursoApi.selecionar(this, slug); BarraNavegacao.ir(this, R.id.nav_playlists) }
+        }
+        itens += (if (onde.isEmpty()) "Adicionar à playlist…" else "Adicionar a outra playlist…") to {
+            escolherPlaylistQc(id, titulo, nomePagina, caminho, onde.map { it.first }.toSet())
+        }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("${videos.size} ${if (videos.size == 1) "vídeo nesta página" else "vídeos nesta página"}" +
-                (if (novos < videos.size) " ($novos novos)" else "") + " — adicionar a qual playlist?")
+            .setTitle(titulo.take(120))
+            .setItems(itens.map { it.first }.toTypedArray()) { _, i -> itens[i].second() }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    private fun escolherPlaylistQc(id: String, titulo: String, nomePagina: String, caminho: String, jaEm: Set<String>) {
+        // a última playlist usada vem primeiro (a lista de cursos já está nessa ordem)
+        val existentes = CursoApi.cursos(this).filter { Qc.ehMaterial(it.first) && it.first !in jaEm }
+        val opcoes = existentes.map { it.second.ifBlank { it.first } } + "+ Nova playlist: $nomePagina"
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Adicionar a qual playlist?")
             .setItems(opcoes.toTypedArray()) { _, i ->
-                val (chaveLista, nome) = if (i < existentes.size) existentes[i].first.removePrefix("qc-ma-") to ""
-                    else ("pagina-" + Integer.toHexString(caminho.hashCode())) to "$nomePagina — Qconcursos"
+                val (chave, nome, nomeMostrado) = if (i < existentes.size)
+                    Triple(existentes[i].first.removePrefix("qc-ma-"), "", existentes[i].second)
+                else ("pagina-" + Integer.toHexString(caminho.hashCode())).let { Triple(it, "$nomePagina — Qconcursos", "$nomePagina — Qconcursos") }
                 Thread {
-                    runCatching { Qc.guardarMateriais(applicationContext, chaveLista, nome, comTitulo, "$nomePagina — Qconcursos") }
+                    runCatching { Qc.guardarMateriais(applicationContext, chave, nome, listOf(id to titulo), "$nomePagina — Qconcursos") }
                         .onSuccess { (slug, n) ->
                             CursoApi.selecionar(applicationContext, slug)
                             CursoApi.salvarCabecalhos(applicationContext, emptyMap(), SiteOpcoes.uaCelular(applicationContext))
-                            runOnUiThread { aviso(when (n) { 0 -> "Esses vídeos já estavam na playlist"; 1 -> "1 vídeo adicionado à playlist"; else -> "$n vídeos adicionados à playlist" }) }
+                            runOnUiThread { aviso(if (n > 0) "Adicionado a \"${nomeMostrado.take(50)}\"" else "Já estava em \"${nomeMostrado.take(50)}\"") }
                         }
-                        .onFailure { Registro.erro(applicationContext, "Qconcursos", "não guardou os vídeos soltos", it) }
+                        .onFailure { e ->
+                            Registro.erro(applicationContext, "Qconcursos", "não adicionou o vídeo à playlist", e)
+                            runOnUiThread { aviso("Não deu para adicionar: ${e.message}") }
+                        }
                 }.start()
             }
-            .setNegativeButton("Agora não", null)
+            .setNegativeButton("Cancelar", null)
             .show()
     }
 
@@ -172,7 +182,6 @@ class MainActivity : AppCompatActivity() {
             val videos = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
                 .map { it.optString("id").lowercase() to it.optString("t").trim() }.filter { it.first.length == 36 }
             if (videos.isEmpty()) return
-            if (o.optBoolean("soltos")) { runOnUiThread { perguntarVideosSoltosQc(o.optString("nome"), o.optString("caminho"), videos) }; return }
             val autorId = o.optString("autorId").filter { it.isDigit() }
             val chave = when {
                 autorId.isNotBlank() -> "autor-$autorId"
@@ -193,6 +202,14 @@ class MainActivity : AppCompatActivity() {
                 CursoApi.salvarCabecalhos(applicationContext, emptyMap(), SiteOpcoes.uaCelular(applicationContext))
                 if (novos > 0) runOnUiThread { aviso(if (novos == 1) "Videoaula adicionada em Meus cursos" else "$novos videoaulas adicionadas em Meus cursos") }
             }.onFailure { Registro.erro(applicationContext, "Qconcursos", "não guardou os materiais de apoio", it) }
+        }
+
+        /** Qconcursos: o botão ⋮ de um vídeo de página de disciplina/assunto foi tocado. */
+        @JavascriptInterface
+        fun qcVideoMenu(json: String) {
+            val o = runCatching { JSONObject(json) }.getOrNull() ?: return
+            val id = o.optString("id").lowercase().takeIf { it.length == 36 } ?: return
+            runOnUiThread { menuVideoQc(id, o.optString("t").trim(), o.optString("pagina").trim(), o.optString("caminho")) }
         }
 
         /** Chamado pelo botão de download do player. */
@@ -723,25 +740,41 @@ internal const val JS_MATERIAIS_QC = """
     }
     return '';
   }
-  // páginas de disciplina/assunto (www.qconcursos.com) com vídeos soltos: o app pergunta se adiciona
-  function soltos(){
+  // páginas de disciplina/assunto (www.qconcursos.com): um botão ⋮ em cada vídeo para pôr numa playlist
+  function botoes(){
     if (location.hostname.indexOf('www.qconcursos.com') < 0) return;
-    var vistos = {}, vids = [];
-    document.querySelectorAll('video, video source').forEach(function(el){
-      var id = idDe(el); if (!id || vistos[id]) return;
-      vistos[id] = 1;
-      var v = el.tagName === 'SOURCE' ? el.parentElement : el;
-      vids.push({id: id, t: tituloSolto(v).split('\n')[0].slice(0, 200)});
-    });
-    if (!vids.length) return;
     var pagina = txt(document.querySelector('h1')) || document.title.split('|')[0].trim();
-    var dados = JSON.stringify({soltos: true, videos: vids, nome: pagina, caminho: location.pathname});
-    if (dados === ultimo) return; ultimo = dados;
-    try { MeuPlayerApp.materiaisQc(dados); } catch (e) {}
+    document.querySelectorAll('video').forEach(function(v){
+      var id = idDe(v);
+      if (!id) { var s = v.querySelector('source'); id = s && idDe(s); }
+      if (!id) return;
+      var caixa = v.closest('.plyr') || v.parentElement;
+      if (!caixa) return;
+      var b = caixa.querySelector(':scope > .mp-qc-menu');
+      if (b) { b.setAttribute('data-id', id); return; }
+      try { if (getComputedStyle(caixa).position === 'static') caixa.style.position = 'relative'; } catch (e) {}
+      b = document.createElement('div');
+      b.className = 'mp-qc-menu';
+      b.setAttribute('data-id', id);
+      b.setAttribute('role', 'button');
+      b.setAttribute('aria-label', 'Opções do Meu Player: adicionar à playlist');
+      b.textContent = '\u22EE';
+      b.style.cssText = 'position:absolute;top:8px;right:8px;z-index:2147483000;width:38px;height:38px;border-radius:19px;' +
+        'background:rgba(0,0,0,.55);color:#fff;font:700 24px/38px sans-serif;text-align:center;cursor:pointer;' +
+        'box-shadow:0 1px 4px rgba(0,0,0,.4);-webkit-tap-highlight-color:transparent;user-select:none';
+      var parar = function(e){ e.stopPropagation(); };
+      ['pointerdown','mousedown','touchstart','touchend','mouseup'].forEach(function(n){ b.addEventListener(n, parar, true); });
+      b.addEventListener('click', function(e){
+        e.preventDefault(); e.stopPropagation();
+        var t = tituloSolto(v).split('\n')[0].slice(0, 200);
+        try { MeuPlayerApp.qcVideoMenu(JSON.stringify({id: b.getAttribute('data-id'), t: t, pagina: pagina, caminho: location.pathname})); } catch (x) {}
+      }, true);
+      caixa.appendChild(b);
+    });
   }
   function coletar(){
     var p = location.pathname;
-    if (p.indexOf('/materiais-de-apoio') < 0) { soltos(); return; }
+    if (p.indexOf('/materiais-de-apoio') < 0) { botoes(); return; }
     var unico = /\/materiais-de-apoio\/[^\/?#]+/.test(p);
     var autor = null, autorNome = '';
     var q = new URLSearchParams(location.search);

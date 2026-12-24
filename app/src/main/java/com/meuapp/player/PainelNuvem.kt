@@ -238,6 +238,19 @@ object PainelNuvem {
                 interruptor(a, VkEnvio.soWifi(a), true) { VkEnvio.definir(a, soWifi = it) })
             linha(a, c, "Liberar espaço depois de enviar", "Apaga do celular; a aula toca direto do VK",
                 interruptor(a, VkEnvio.apagar(a), true) { VkEnvio.definir(a, apagar = it) })
+            linha(a, c, "Criar lista no VK", "Uma lista nova na sua conta, com o nome que quiser") {
+                f.dismiss()
+                criarListaVk(a) { nova ->
+                    MaterialAlertDialogBuilder(a)
+                        .setTitle("Lista \"${nova.second.take(60)}\" criada")
+                        .setMessage("Quer que as próximas aulas enviadas vão para ela?")
+                        .setPositiveButton("Sim, usar") { _, _ ->
+                            VkEnvio.definirDestino(a, VkEnvio.FIXA, nova)
+                            Ui.aviso(a, "Os envios vão para \"${nova.second.take(50)}\"")
+                        }
+                        .setNegativeButton("Não agora", null).show()
+                }
+            }
             linha(a, c, "Ordenar uma lista pelo nome", "Põe os vídeos de uma lista sua em ordem (Aula 01, Aula 02…)") {
                 f.dismiss(); ordenarLista(a)
             }
@@ -330,45 +343,136 @@ object PainelNuvem {
 
     /** Lê as listas da conta e deixa escolher uma (as novas aulas vão sempre para ela). */
     private fun escolherLista(a: Activity, pronto: () -> Unit) {
-        lerListas(a) { todas ->
+        lerListas(a, aceitarVazia = true) { todas ->
+            val opcoes = listOf("+ Criar nova lista…") + todas.map { it.second }
             MaterialAlertDialogBuilder(a)
                 .setTitle("Escolha a lista")
-                .setItems(todas.map { it.second }.toTypedArray()) { _, i ->
-                    VkEnvio.definirDestino(a, VkEnvio.FIXA, todas[i]); pronto()
+                .setItems(opcoes.toTypedArray()) { _, i ->
+                    if (i == 0) criarListaVk(a, todas) { nova ->
+                        VkEnvio.definirDestino(a, VkEnvio.FIXA, nova)
+                        Ui.aviso(a, "Lista criada: os envios vão para \"${nova.second.take(50)}\"")
+                        pronto()
+                    } else { VkEnvio.definirDestino(a, VkEnvio.FIXA, todas[i - 1]); pronto() }
                 }
                 .setNegativeButton("Cancelar", null)
                 .show()
         }
     }
 
+    // ---------------------------------------------------------------- criar lista
+
+    private val PRIVACIDADES = listOf("Só eu" to "only_me", "Amigos" to "friends", "Todos" to "all")
+
+    /**
+     * Cria uma lista de vídeos na conta do VK: nome (sugerido: o curso aberto nas Playlists) e quem
+     * pode ver. Se já houver uma com o mesmo nome, pergunta se usa a existente. [existentes]: listas
+     * já lidas (null = lê agora). [criada] recebe (id, nome) na linha principal.
+     */
+    private fun criarListaVk(a: Activity, existentes: List<Pair<String, String>>? = null, criada: (Pair<String, String>) -> Unit) {
+        val sugestao = runCatching { CursoApi.cursos(a).firstOrNull()?.second }.getOrNull().orEmpty().take(MAX_NOME_LISTA)
+        val caixa = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(a, 22), dp(a, 8), dp(a, 22), 0) }
+        val campo = com.google.android.material.textfield.TextInputEditText(a).apply {
+            setText(sugestao); setSelection(text?.length ?: 0)
+            hint = "Nome da lista"
+            filters = arrayOf(android.text.InputFilter.LengthFilter(MAX_NOME_LISTA))
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setSingleLine()
+        }
+        caixa.addView(com.google.android.material.textfield.TextInputLayout(a).apply { addView(campo) }, LinearLayout.LayoutParams(-1, -2))
+        caixa.addView(Ui.texto(a, "Quem pode ver", 13f, R.color.mp_texto2).apply { setPadding(0, dp(a, 14), 0, dp(a, 2)) })
+        val grupo = android.widget.RadioGroup(a).apply { orientation = android.widget.RadioGroup.HORIZONTAL }
+        PRIVACIDADES.forEachIndexed { i, (rotulo, _) ->
+            grupo.addView(com.google.android.material.radiobutton.MaterialRadioButton(a).apply { id = 7100 + i; text = rotulo },
+                android.widget.RadioGroup.LayoutParams(0, -2, 1f))
+        }
+        grupo.check(7100)
+        caixa.addView(grupo, LinearLayout.LayoutParams(-1, -2))
+        val d = MaterialAlertDialogBuilder(a)
+            .setTitle("Criar lista no VK")
+            .setView(caixa)
+            .setPositiveButton("Criar", null)
+            .setNegativeButton("Cancelar", null)
+            .create()
+        d.setOnShowListener {
+            d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val nome = campo.text?.toString().orEmpty().replace(Regex("\\s+"), " ").trim()
+                if (nome.isEmpty()) { campo.error = "Digite um nome"; return@setOnClickListener }
+                val privacidade = PRIVACIDADES.getOrNull(grupo.checkedRadioButtonId - 7100)?.second ?: "only_me"
+                d.dismiss()
+                criarNoVk(a, nome, privacidade, existentes, criada)
+            }
+        }
+        d.show()
+    }
+
+    private const val MAX_NOME_LISTA = 128
+
+    /** Confere se já existe uma lista com esse nome e cria (fora da linha principal). */
+    private fun criarNoVk(a: Activity, nome: String, privacidade: String, existentes: List<Pair<String, String>>?, criada: (Pair<String, String>) -> Unit,
+                          mesmoAssim: Boolean = false) {
+        Ui.aviso(a, "Criando a lista no VK…")
+        Thread {
+            val r = runCatching {
+                if (Vk.usuario(a) == null) throw java.io.IOException("Entre no VK Vídeo pela aba Site.")
+                val todas = existentes ?: listasDaConta(a)
+                val igual = if (mesmoAssim) null else todas.firstOrNull { it.second.trim().equals(nome, ignoreCase = true) }
+                if (igual != null) return@runCatching igual to true
+                val resp = Vk.chamar(a, "video.addAlbum", mapOf("title" to nome, "privacy" to privacidade))
+                val id = (resp.optJSONObject("response")?.optLong("album_id") ?: resp.optLong("response")).takeIf { it > 0 }
+                    ?: throw java.io.IOException("O VK não confirmou a lista.")
+                Registro.info(a, "VK", "lista criada pelo app: \"${nome.take(60)}\" ($privacidade)")
+                (id.toString() to nome) to false
+            }
+            a.runOnUiThread {
+                if (a.isDestroyed) return@runOnUiThread
+                r.onSuccess { (lista, jaExistia) ->
+                    if (!jaExistia) { criada(lista); return@onSuccess }
+                    MaterialAlertDialogBuilder(a)
+                        .setTitle("Já existe \"${lista.second.take(60)}\"")
+                        .setMessage("Você já tem uma lista com esse nome no VK. Quer usar ela, em vez de criar outra igual?")
+                        .setPositiveButton("Usar a existente") { _, _ -> criada(lista) }
+                        .setNeutralButton("Criar outra mesmo assim") { _, _ -> criarNoVk(a, nome, privacidade, existentes, criada, mesmoAssim = true) }
+                        .setNegativeButton("Cancelar", null).show()
+                }.onFailure { e ->
+                    MaterialAlertDialogBuilder(a).setTitle("Não consegui criar a lista")
+                        .setMessage(if (e is SemLogin) (e.message ?: "Entre no VK Vídeo pela aba Site.") else (e.message ?: "Erro desconhecido"))
+                        .setPositiveButton("Ok", null).show()
+                }
+            }
+        }.start()
+    }
+
     /** Listas de vídeos da conta do VK: (id, nome). */
     /** Quantos vídeos cada lista tem (da última leitura), para mostrar na escolha. */
     private val qtdListas = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
-    private fun lerListas(a: Activity, aoLer: (List<Pair<String, String>>) -> Unit) {
+    /** Listas de vídeos da conta (id, nome). Rodar fora da linha principal. */
+    private fun listasDaConta(a: Activity): List<Pair<String, String>> {
+        val dono = Vk.usuario(a) ?: throw java.io.IOException("entre no VK Vídeo pela aba Site")
+        val todas = ArrayList<Pair<String, String>>()
+        var off = 0
+        while (off < 1000) {
+            val resp = Vk.chamar(a, "video.getAlbums", mapOf("owner_id" to dono, "count" to "100", "offset" to "$off", "need_system" to "0", "extended" to "1"))
+                .optJSONObject("response") ?: break
+            val its = resp.optJSONArray("items") ?: break
+            for (i in 0 until its.length()) its.optJSONObject(i)?.let { x ->
+                todas += x.optLong("id").toString() to x.optString("title")
+                if (x.has("count")) qtdListas[x.optLong("id").toString()] = x.optInt("count")
+            }
+            off += its.length()
+            if (its.length() == 0 || off >= resp.optInt("count")) break
+        }
+        return todas
+    }
+
+    private fun lerListas(a: Activity, aceitarVazia: Boolean = false, aoLer: (List<Pair<String, String>>) -> Unit) {
         Ui.aviso(a, "Lendo suas listas do VK…")
         Thread {
-            val r = runCatching {
-                val dono = Vk.usuario(a) ?: throw java.io.IOException("entre no VK Vídeo pela aba Site")
-                val todas = ArrayList<Pair<String, String>>()
-                var off = 0
-                while (off < 1000) {
-                    val resp = Vk.chamar(a, "video.getAlbums", mapOf("owner_id" to dono, "count" to "100", "offset" to "$off", "need_system" to "0", "extended" to "1"))
-                        .optJSONObject("response") ?: break
-                    val its = resp.optJSONArray("items") ?: break
-                    for (i in 0 until its.length()) its.optJSONObject(i)?.let { x ->
-                        todas += x.optLong("id").toString() to x.optString("title")
-                        if (x.has("count")) qtdListas[x.optLong("id").toString()] = x.optInt("count")
-                    }
-                    off += its.length()
-                    if (its.length() == 0 || off >= resp.optInt("count")) break
-                }
-                todas
-            }
+            val r = runCatching { listasDaConta(a) }
             a.runOnUiThread {
                 if (a.isDestroyed) return@runOnUiThread
                 r.onSuccess { todas ->
-                    if (todas.isEmpty()) { Ui.aviso(a, "Nenhuma lista encontrada"); return@onSuccess }
+                    if (todas.isEmpty() && !aceitarVazia) { Ui.aviso(a, "Nenhuma lista encontrada"); return@onSuccess }
                     aoLer(todas)
                 }.onFailure { Ui.aviso(a, "Não consegui ler as listas: ${it.message}") }
             }

@@ -46,6 +46,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 
@@ -187,7 +188,14 @@ internal fun PlaylistPlayerActivity.montarLinhas(destino: LinearLayout, aoTocar:
             aoTocar()
         }
         if (Vk.eh(PlaylistAtual.slug)) linha.setOnLongClickListener {
-            renomearVideo(i, t.getChildAt(0) as? TextView); true
+            val rotulo = t.getChildAt(0) as? TextView
+            MaterialAlertDialogBuilder(this)
+                .setTitle(item.mediaMetadata.title?.toString()?.take(80) ?: "Aula")
+                .setItems(arrayOf("Renomear", "Consertar esta aula no VK")) { _, op ->
+                    if (op == 0) renomearVideo(i, rotulo) else consertarAulaVk(item)
+                }
+                .show()
+            true
         }
         if (atual) linhaAtual = linha
         caixa.addView(linha)
@@ -466,4 +474,41 @@ internal fun PlaylistPlayerActivity.mostrarLista() {
     folha.setOnDismissListener { listaMontadaPara = -1; atualizarTopo() }
     folha.show()
     linhaAtual?.let { l -> rolagem.post { rolagem.scrollTo(0, (topoNaLista(l, lista) - dp(120)).coerceAtLeast(0)) } }
+}
+
+
+/**
+ * VK: a aula está com o vídeo em partes quebrado no servidor. Explica o conserto (reenviar ao VK,
+ * só no Wi-Fi) e põe na fila. Nada é apagado sem perguntar.
+ */
+internal fun PlaylistPlayerActivity.consertarAulaVk(item: androidx.media3.common.MediaItem) {
+    val id = item.mediaId
+    VkConserto.impedimento(this, id, PlaylistAtual.slug, PlaylistAtual.chapterId)?.let { motivo ->
+        MaterialAlertDialogBuilder(this).setTitle("Consertar esta aula no VK").setMessage(motivo).setPositiveButton("Ok", null).show()
+        return
+    }
+    VkConserto.obter(this, id.removePrefix("vk-"))?.let { t ->
+        MaterialAlertDialogBuilder(this).setTitle("Já está sendo consertada")
+            .setMessage("Agora: ${VkConserto.nomeFase(t.optString("f"))}. Acompanhe pela notificação.")
+            .setPositiveButton("Ok", null).show()
+        return
+    }
+    val titulo = item.mediaMetadata.title?.toString().orEmpty()
+    val dur = PlaylistAtual.duracoes[id] ?: 0
+    MaterialAlertDialogBuilder(this)
+        .setTitle("Consertar esta aula no VK")
+        .setMessage("O VK só refaz o vídeo em partes de uma aula quando ela é enviada de novo. O app vai:\n\n" +
+            "1. Baixar o arquivo da aula na melhor qualidade\n" +
+            "2. Enviar de novo ao VK (privado, mesmo nome, mesma lista)\n" +
+            "3. Esperar o VK preparar e conferir se toca\n" +
+            "4. Pôr na mesma posição da lista, com o progresso da aula\n\n" +
+            "Baixar e enviar só acontecem no Wi-Fi: nos dados móveis, ele espera. " +
+            (if (dur > 0) "A aula tem ${Nomes.tempo(dur)}; o gasto é o tamanho dela duas vezes (baixar e enviar). " else "O gasto é o tamanho da aula duas vezes (baixar e enviar). ") +
+            "Acompanhe pela notificação.\n\nNo fim, o app pergunta se pode apagar o vídeo antigo. Antes disso, nada é apagado.")
+        .setPositiveButton("Consertar") { _, _ ->
+            VkConserto.pedir(this, id, titulo, PlaylistAtual.slug, PlaylistAtual.chapterId, dur)
+            Ui.aviso(this, if (SoWifi.naWifi(this)) "Conserto começou — acompanhe pela notificação" else "Conserto na fila — começa quando o celular estiver no Wi-Fi")
+        }
+        .setNegativeButton("Cancelar", null)
+        .show()
 }

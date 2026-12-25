@@ -509,6 +509,44 @@ object Vk {
         return escolher(f) ?: throw IOException("VK: vídeo sem arquivo nesta qualidade.")
     }
 
+    /** Dados atuais de um vídeo "dono_id" no VK (título, duração, arquivos), ou null. Rodar fora da thread principal. */
+    internal fun lerVideo(ctx: Context, chave: String): JSONObject? {
+        appCtx = ctx.applicationContext
+        val r = runCatching {
+            chamar(ctx, "video.getByIds", mapOf("videos" to chave, "video_fields" to "files"), base = "https://api.vk.ru/method")
+        }.getOrNull()?.optJSONObject("response")?.optJSONArray("items")
+            ?: chamar(ctx, "video.get", mapOf("videos" to chave)).optJSONObject("response")?.optJSONArray("items")
+        val v = r?.optJSONObject(0) ?: return null
+        guardarArquivos(v)
+        return v
+    }
+
+    /**
+     * Troca, nas listas guardadas no aparelho, o vídeo [antiga] pelo [novo] (mesmo lugar e nome),
+     * com os arquivos do novo. Assim a playlist já abre com a aula consertada, sem baixar tudo de novo.
+     */
+    internal fun trocarNaListaGuardada(ctx: Context, antiga: String, novo: JSONObject) {
+        val chave = "${novo.optLong("owner_id")}_${novo.optLong("id")}"
+        val f = novo.optJSONObject("files")
+        val qs = if (f != null) mp4s(f) else emptyList()
+        val hls = f?.optString("hls")?.takeIf { it.startsWith("http") } ?: f?.optString("hls_ondemand")?.takeIf { it.startsWith("http") }
+        File(ctx.filesDir, "cursos").listFiles()?.filter { it.name.startsWith("vk-") }?.forEach { d ->
+            d.listFiles()?.filter { it.name.startsWith("lista_") && it.name.endsWith(".json") }?.forEach { arq ->
+                val o = lerJson(arq) ?: return@forEach
+                val vs = o.optJSONArray("v") ?: return@forEach
+                var mudou = false
+                for (i in 0 until vs.length()) vs.optJSONObject(i)?.let { v ->
+                    if (v.optString("k") == antiga) {
+                        v.put("k", chave).put("q", JSONArray(qs)).put("h", hls ?: "")
+                        if (novo.optInt("duration") > 0) v.put("d", novo.optInt("duration"))
+                        mudou = true
+                    }
+                }
+                if (mudou) { val idade = arq.lastModified(); gravar(arq, o.toString()); arq.setLastModified(idade) }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- teste de envio
 
     /** Só o endereço, sem a assinatura (o relatório não guarda nada que dê acesso). */

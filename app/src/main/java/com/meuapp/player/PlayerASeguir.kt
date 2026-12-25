@@ -312,5 +312,15 @@ internal fun PlaylistPlayerActivity.montarErro() {
         controle?.run { if (hasNextMediaItem()) { seekToNextMediaItem(); prepare(); play() } }
     }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
     erroPainel.addView(acoes)
+    // aula do VK com defeito: o conserto de verdade (reenviar ao VK, só no Wi-Fi)
+    erroBtnConsertar = TextView(this).apply {
+        text = "Consertar esta aula no VK"
+        setTextColor(Color.WHITE); textSize = 13f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
+        paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+        setPadding(dp(12), dp(12), dp(12), dp(4))
+        visibility = View.GONE
+        setOnClickListener { controle?.currentMediaItem?.let { consertarAulaVk(it) } }
+    }
+    erroPainel.addView(erroBtnConsertar)
     areaVideo.addView(erroPainel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(dp(16), 0, dp(16), 0) })
 }

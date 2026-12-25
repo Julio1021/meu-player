@@ -1390,6 +1390,15 @@ object Progresso {
         }
     }
 
+    /** Passa o progresso de um vídeo para outro (ex.: aula reenviada ao VK com outro número). */
+    @Synchronized
+    fun copiar(ctx: Context, de: String, para: String) {
+        val v = dados(ctx).optJSONObject("v")?.optJSONObject(de) ?: return
+        val e = Estado(v.optLong("p"), v.optLong("d"), v.optBoolean("ok"), v.optLong("t"))
+        por(ctx, para, e)
+        salvar(ctx)
+    }
+
     @Synchronized
     fun marcar(ctx: Context, videoId: String, concluido: Boolean, doSite: Boolean = false) {
         val e = de(ctx, videoId)

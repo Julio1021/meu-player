@@ -247,7 +247,7 @@ object VkEnvio {
 
     private fun nomeArquivo(item: Downloads.Item) = BaixarService.nomeSeguro(item.titulo) + ".mp4"
 
-    private fun subir(ctx: Context, url: String, uri: Uri, nome: String, tamanho: Long,
+    internal fun subir(ctx: Context, url: String, uri: Uri, nome: String, tamanho: Long,
                       progresso: (Int) -> Unit, cancelado: () -> Boolean) {
         val limite = "----MeuPlayerVk" + System.currentTimeMillis()
         val cabeca = ("--$limite\r\nContent-Disposition: form-data; name=\"video_file\"; filename=\"" +
@@ -306,7 +306,7 @@ object VkEnvio {
      * Todos os vídeos de uma lista, na ordem em que o VK os mostra. Vai de 50 em 50 (ou 20) e só para
      * numa página vazia ou sem nada novo — o "count" da resposta às vezes vem menor que a lista.
      */
-    private fun videosDaLista(ctx: Context, dono: String, lista: String): List<Triple<Long, Long, String>> {
+    internal fun videosDaLista(ctx: Context, dono: String, lista: String): List<Triple<Long, Long, String>> {
         val r0 = ArrayList<Triple<Long, Long, String>>()
         val vistos = HashSet<String>()
         var off = 0
@@ -335,7 +335,7 @@ object VkEnvio {
     }
 
     /** Quantos vídeos a própria lista diz ter (para conferir se a leitura veio completa). */
-    private fun tamanhoDaLista(ctx: Context, dono: String, lista: String): Int = runCatching {
+    internal fun tamanhoDaLista(ctx: Context, dono: String, lista: String): Int = runCatching {
         Vk.chamar(ctx, "video.getAlbumById", mapOf("owner_id" to dono, "album_id" to lista))
             .optJSONObject("response")?.optInt("count", -1) ?: -1
     }.getOrDefault(-1)

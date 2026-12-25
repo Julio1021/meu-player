@@ -239,6 +239,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     internal lateinit var erroTitulo: TextView
     internal lateinit var erroBtnArquivo: TextView
     internal lateinit var erroBtnCopiar: TextView
+    internal lateinit var erroBtnConsertar: TextView
     internal var erroVkDefeito = false
     internal var insetTopo = 0
     internal var insetBase = 0
@@ -742,6 +743,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                     erroTitulo.text = if (erroVkDefeito) "Esta aula está com defeito no VK" else "Não consegui tocar este vídeo"
                     erroBtnArquivo.visibility = if (oferecerArquivo) View.VISIBLE else View.GONE
                     erroBtnCopiar.visibility = if (oferecerArquivo) View.GONE else View.VISIBLE
+                    erroBtnConsertar.visibility = if (erroVkDefeito) View.VISIBLE else View.GONE
                     if (erroVkDefeito) {
                         val codigo = generateSequence(error as Throwable) { it.cause }.take(8)
                             .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode

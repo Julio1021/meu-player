@@ -82,6 +82,45 @@ class PlaylistsActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
+    private var decidindoConserto = false
+
+    /**
+     * VK: a aula foi reenviada e o vídeo novo toca. Pergunta se pode apagar o antigo (com defeito).
+     * [pedido] = o da notificação tocada; sem ele, o primeiro que estiver esperando decisão.
+     */
+    private fun decidirConsertoVk(pedido: String?) {
+        if (decidindoConserto) return
+        val pend = VkConserto.pendentesDecisao(this)
+        val t = pend.firstOrNull { it.optString("a") == pedido } ?: pend.firstOrNull() ?: return
+        intent?.removeExtra("conserto_vk")
+        val antiga = t.optString("a")
+        decidindoConserto = true
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Aula consertada no VK ✓")
+            .setMessage("\"${t.optString("t")}\" foi enviada de novo e o vídeo novo toca normalmente" +
+                (if (t.optBoolean("pos")) ", na mesma posição da lista" else "") + ". O progresso da aula veio junto.\n\n" +
+                "O vídeo antigo, com defeito, ainda está na sua conta do VK. Quer apagar?")
+            .setPositiveButton("Apagar o antigo") { _, _ ->
+                Thread {
+                    val r = runCatching { VkConserto.apagarAntigo(applicationContext, antiga) }
+                    runOnUiThread {
+                        if (isDestroyed) return@runOnUiThread
+                        if (r.isSuccess) Ui.aviso(this, "Vídeo antigo apagado do VK")
+                        else Ui.aviso(this, "Não deu para apagar agora: ${r.exceptionOrNull()?.message ?: "erro"}. Pergunto de novo depois.")
+                    }
+                }.start()
+            }
+            .setNegativeButton("Manter os dois") { _, _ -> VkConserto.manterOsDois(this, antiga) }
+            .setNeutralButton("Depois", null)
+            .setOnDismissListener { decidindoConserto = false }
+            .show()
+    }
+
     override fun onResume() {
         super.onResume()
         barra.aoVoltar()
@@ -95,6 +134,9 @@ class PlaylistsActivity : AppCompatActivity() {
                 }
             }, 700)
         }
+        // VK: conserto de aula interrompido continua; conserto pronto pergunta sobre o vídeo antigo
+        VkConserto.retomar(this)
+        window.decorView.postDelayed({ if (!isFinishing && !isDestroyed) decidirConsertoVk(intent?.getStringExtra("conserto_vk")) }, 400)
         // YouTube: entra em "Meus cursos" quando há playlists na aba YouTube
         YtSite.garantir(this)
         // VK: entrou no VK pela aba Site mas a conta ainda não apareceu (celular lento/antigo): tenta agora

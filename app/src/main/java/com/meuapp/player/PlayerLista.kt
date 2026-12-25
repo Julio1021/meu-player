@@ -213,7 +213,7 @@ internal fun PlaylistPlayerActivity.renomearVideo(indice: Int, rotulo: TextView?
     // número da posição na lista, com zeros conforme o tamanho dela ("5", "05", "005")
     val numero = numeroDaPosicao(indice + 1, c.mediaItemCount)
     val prefixo = "$numero - "
-    val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+    val prefs = getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
     val comNumero = prefs.getBoolean("renomear_numero", true)
     // o assunto: o nome sem um número antigo na frente ("15 - Assunto" → "Assunto")
     val assunto = semNumeroNaFrente(atual)

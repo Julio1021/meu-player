@@ -381,11 +381,12 @@ object PainelNuvem {
         caixa.addView(com.google.android.material.textfield.TextInputLayout(a).apply { addView(campo) }, LinearLayout.LayoutParams(-1, -2))
         caixa.addView(Ui.texto(a, "Quem pode ver", 13f, R.color.mp_texto2).apply { setPadding(0, dp(a, 14), 0, dp(a, 2)) })
         val grupo = android.widget.RadioGroup(a).apply { orientation = android.widget.RadioGroup.HORIZONTAL }
+        val idsPrivacidade = PRIVACIDADES.map { View.generateViewId() }
         PRIVACIDADES.forEachIndexed { i, (rotulo, _) ->
-            grupo.addView(com.google.android.material.radiobutton.MaterialRadioButton(a).apply { id = 7100 + i; text = rotulo },
+            grupo.addView(com.google.android.material.radiobutton.MaterialRadioButton(a).apply { id = idsPrivacidade[i]; text = rotulo },
                 android.widget.RadioGroup.LayoutParams(0, -2, 1f))
         }
-        grupo.check(7100)
+        grupo.check(idsPrivacidade[0])
         caixa.addView(grupo, LinearLayout.LayoutParams(-1, -2))
         val d = MaterialAlertDialogBuilder(a)
             .setTitle("Criar lista no VK")
@@ -397,7 +398,7 @@ object PainelNuvem {
             d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val nome = campo.text?.toString().orEmpty().replace(Regex("\\s+"), " ").trim()
                 if (nome.isEmpty()) { campo.error = "Digite um nome"; return@setOnClickListener }
-                val privacidade = PRIVACIDADES.getOrNull(grupo.checkedRadioButtonId - 7100)?.second ?: "only_me"
+                val privacidade = PRIVACIDADES.getOrNull(idsPrivacidade.indexOf(grupo.checkedRadioButtonId))?.second ?: "only_me"
                 d.dismiss()
                 criarNoVk(a, nome, privacidade, existentes, criada)
             }

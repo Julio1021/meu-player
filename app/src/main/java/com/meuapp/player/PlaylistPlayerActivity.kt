@@ -227,6 +227,10 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     internal lateinit var aSeguirSub: TextView
     internal lateinit var aSeguirAnel: com.google.android.material.progressindicator.CircularProgressIndicator
     internal lateinit var aSeguirIcone: ImageView
+    internal lateinit var aSeguirCoruja: CorujaView
+    internal lateinit var aSeguirMeio: LinearLayout
+    internal lateinit var aSeguirCentro: FrameLayout
+    internal lateinit var aSeguirBotoes: LinearLayout
     internal lateinit var aSeguirAcao: TextView
     internal lateinit var aSeguirCancelar: TextView
     internal var contagem: android.animation.ValueAnimator? = null

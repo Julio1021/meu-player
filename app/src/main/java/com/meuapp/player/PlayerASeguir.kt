@@ -57,64 +57,111 @@ import com.google.common.util.concurrent.MoreExecutors
 
 internal fun PlaylistPlayerActivity.montarASeguir() {
     aSeguir = FrameLayout(this).apply {
-        setBackgroundColor(Color.parseColor("#C8000000"))
+        setBackgroundColor(Color.parseColor("#D9000000"))
         visibility = View.GONE
         isClickable = true   // não deixa o toque passar para o player
     }
+    // tudo centralizado: rótulo, [botão] coruja [botão], título, detalhes e (na tela grande) os botões embaixo
     val caixa = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(18), dp(12), dp(18), dp(10))
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(dp(14), dp(6), dp(14), dp(6))
     }
     aSeguirRotulo = TextView(this).apply {
-        textSize = 13f; setTypeface(typeface, Typeface.BOLD)
-        setTextColor(Color.parseColor("#B3FFFFFF"))
+        textSize = 12.5f; setTypeface(typeface, Typeface.BOLD); isAllCaps = true; letterSpacing = 0.08f
+        setTextColor(Color.parseColor("#B3FFFFFF")); gravity = Gravity.CENTER
     }
     caixa.addView(aSeguirRotulo)
-    val linha = LinearLayout(this).apply {
+    aSeguirMeio = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, dp(8), 0, dp(6))
-        background = fundoToque(false)
+        gravity = Gravity.CENTER
+        setPadding(0, dp(4), 0, dp(4))
+    }
+    aSeguirCentro = FrameLayout(this).apply {
+        isClickable = true; isFocusable = true
         setOnClickListener { acaoASeguir() }
     }
-    val anel = FrameLayout(this)
     aSeguirAnel = com.google.android.material.progressindicator.CircularProgressIndicator(this).apply {
         isIndeterminate = false; max = 1000; progress = 0
         indicatorSize = dp(58); trackThickness = dp(4)
         setIndicatorColor(Color.WHITE); trackColor = Color.parseColor("#40FFFFFF")
     }
-    anel.addView(aSeguirAnel, FrameLayout.LayoutParams(dp(58), dp(58), Gravity.CENTER))
+    aSeguirCentro.addView(aSeguirAnel, FrameLayout.LayoutParams(dp(58), dp(58), Gravity.CENTER))
     aSeguirIcone = ImageView(this).apply {
         imageTintList = ColorStateList.valueOf(Color.WHITE)
     }
-    anel.addView(aSeguirIcone, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
-    linha.addView(anel, LinearLayout.LayoutParams(dp(58), dp(58)))
-    val textos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
+    aSeguirCentro.addView(aSeguirIcone, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
+    aSeguirCoruja = CorujaView(this, Ui.cor(this, R.color.mp_destaque)).apply { visibility = View.GONE }
+    aSeguirCentro.addView(aSeguirCoruja, FrameLayout.LayoutParams(-1, -1))
+    aSeguirMeio.addView(aSeguirCentro, LinearLayout.LayoutParams(dp(58), dp(58)))
+    caixa.addView(aSeguirMeio, LinearLayout.LayoutParams(-1, -2))
     aSeguirTitulo = TextView(this).apply {
         setTextColor(Color.WHITE); textSize = 16f; setTypeface(typeface, Typeface.BOLD)
-        maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+        maxLines = 2; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER
     }
     aSeguirSub = TextView(this).apply {
-        setTextColor(Color.parseColor("#B3FFFFFF")); textSize = 12.5f
+        setTextColor(Color.parseColor("#B3FFFFFF")); textSize = 12.5f; gravity = Gravity.CENTER
         maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(2), 0, 0)
     }
-    textos.addView(aSeguirTitulo); textos.addView(aSeguirSub)
-    linha.addView(textos, LinearLayout.LayoutParams(0, -2, 1f))
-    caixa.addView(linha)
-    val botoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
+    caixa.addView(aSeguirTitulo, LinearLayout.LayoutParams(-1, -2))
+    caixa.addView(aSeguirSub, LinearLayout.LayoutParams(-1, -2))
+    aSeguirBotoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+    caixa.addView(aSeguirBotoes, LinearLayout.LayoutParams(-1, -2))
     fun botao(acao: () -> Unit) = TextView(this).apply {
         setTextColor(Color.WHITE); textSize = 14f; setTypeface(typeface, Typeface.BOLD)
-        setPadding(dp(14), dp(9), dp(14), dp(9))
+        setPadding(dp(14), dp(9), dp(14), dp(9)); maxLines = 1; gravity = Gravity.CENTER
         background = Ui.fundo(Color.parseColor("#33FFFFFF"), dp(18).toFloat())
         setOnClickListener { acao() }
     }
     aSeguirCancelar = botao { cancelarASeguir() }
     aSeguirAcao = botao { acaoASeguir() }
-    botoes.addView(aSeguirCancelar)
-    botoes.addView(aSeguirAcao, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
-    caixa.addView(botoes)
-    aSeguir.addView(caixa, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply { setMargins(dp(8), 0, dp(8), 0) })
+    aSeguir.addView(caixa, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
     areaVideo.addView(aSeguir, FrameLayout.LayoutParams(-1, -1))
+    organizarASeguir()
+    // girou a tela / entrou em tela cheia com o cartão aberto: reorganiza
+    aSeguir.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+        if (bottom - top != oldBottom - oldTop && aSeguir.visibility == View.VISIBLE) aSeguir.post { organizarASeguir() }
+    }
+}
+
+/**
+ * Arruma o cartão "A seguir" conforme o espaço:
+ * área baixa (celular em pé) = botões dos lados da coruja; área alta (tela cheia) = coruja maior e botões embaixo.
+ */
+internal fun PlaylistPlayerActivity.organizarASeguir() {
+    if (!temASeguir) return
+    val coruja = CorujaPref.ligada(this)
+    val densidade = resources.displayMetrics.density
+    val alturaDp = (if (areaVideo.height > 0) areaVideo.height else resources.displayMetrics.heightPixels) / densidade
+    val alto = alturaDp >= 300
+    val tam = when {
+        !coruja -> 58
+        alto -> (alturaDp * 0.34f).toInt().coerceIn(110, 160)
+        else -> (alturaDp - 122).toInt().coerceIn(62, 92)
+    }
+    aSeguirCoruja.visibility = if (coruja) View.VISIBLE else View.GONE
+    aSeguirAnel.visibility = if (coruja) View.GONE else View.VISIBLE
+    aSeguirIcone.visibility = if (coruja) View.GONE else View.VISIBLE
+    aSeguirCentro.layoutParams = (aSeguirCentro.layoutParams as LinearLayout.LayoutParams).apply { width = dp(tam); height = dp(tam) }
+    aSeguirTitulo.textSize = if (alto) 18f else 16f
+    // tira os botões de onde estão e põe no lugar certo
+    for (b in listOf(aSeguirCancelar, aSeguirAcao)) (b.parent as? android.view.ViewGroup)?.removeView(b)
+    val margem = dp(if (alto) 10 else 12)
+    for (b in listOf(aSeguirCancelar, aSeguirAcao)) {
+        b.maxLines = if (alto) 1 else 2
+        b.textSize = if (alto) 14.5f else 13.5f
+        b.setPadding(dp(if (alto) 18 else 10), dp(9), dp(if (alto) 18 else 10), dp(9))
+    }
+    if (alto) {
+        aSeguirBotoes.visibility = View.VISIBLE
+        aSeguirBotoes.setPadding(0, dp(14), 0, 0)
+        aSeguirBotoes.addView(aSeguirCancelar, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = margem / 2 })
+        aSeguirBotoes.addView(aSeguirAcao, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = margem / 2 })
+    } else {
+        aSeguirBotoes.visibility = View.GONE
+        aSeguirMeio.addView(aSeguirCancelar, 0, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = margem })
+        aSeguirMeio.addView(aSeguirAcao, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = margem })
+    }
 }
 
 /** O vídeo terminou (o player pausou no fim): mostra o próximo ou o fim do capítulo. */
@@ -138,7 +185,8 @@ internal fun PlaylistPlayerActivity.fimDoVideo() {
     aSeguirTitulo.text = prox.mediaMetadata.title ?: "Próximo vídeo"
     aSeguirSub.text = listOfNotNull(secao.ifBlank { null }, "${c.nextMediaItemIndex + 1} de ${c.mediaItemCount}").joinToString("  ·  ")
     aSeguirIcone.setImageResource(R.drawable.ms_play)
-    aSeguirAnel.visibility = View.VISIBLE
+    aSeguirCoruja.modo = CorujaView.Modo.CONTANDO
+    aSeguirCoruja.progresso = 0f
     aSeguirAcao.text = "Assistir agora"
     aSeguirCancelar.text = "Cancelar"
     exibirASeguir()
@@ -146,7 +194,7 @@ internal fun PlaylistPlayerActivity.fimDoVideo() {
     contagem = android.animation.ValueAnimator.ofInt(0, 1000).apply {
         duration = 5000
         interpolator = android.view.animation.LinearInterpolator()
-        addUpdateListener { aSeguirAnel.progress = it.animatedValue as Int }
+        addUpdateListener { val v = it.animatedValue as Int; aSeguirAnel.progress = v; aSeguirCoruja.progresso = v / 1000f }
         addListener(object : android.animation.AnimatorListenerAdapter() {
             private var cancelada = false
             override fun onAnimationCancel(a: android.animation.Animator) { cancelada = true }
@@ -166,6 +214,8 @@ internal fun PlaylistPlayerActivity.mostrarFimDoCapitulo() {
     aSeguirSub.text = "$feitos de ${ids.size} vídeos concluídos"
     aSeguirIcone.setImageResource(R.drawable.ms_check)
     aSeguirAnel.progress = 1000
+    aSeguirCoruja.modo = CorujaView.Modo.FESTA
+    aSeguirCoruja.progresso = 1f
     aSeguirAcao.text = "Voltar ao capítulo"
     aSeguirCancelar.text = "Rever do início"
     exibirASeguir()
@@ -174,6 +224,7 @@ internal fun PlaylistPlayerActivity.mostrarFimDoCapitulo() {
 internal fun PlaylistPlayerActivity.exibirASeguir() {
     vista.hideController()
     vista.useController = false
+    organizarASeguir()
     topo.animate().alpha(0f).setDuration(150).start()
     aSeguir.alpha = 0f
     aSeguir.visibility = View.VISIBLE

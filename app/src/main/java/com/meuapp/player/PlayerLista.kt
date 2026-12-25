@@ -210,27 +210,55 @@ internal fun PlaylistPlayerActivity.renomearVideo(indice: Int, rotulo: TextView?
     if (indice !in 0 until c.mediaItemCount) return
     val item = c.getMediaItemAt(indice)
     val atual = item.mediaMetadata.title?.toString().orEmpty()
+    // número da posição na lista, com zeros conforme o tamanho dela ("5", "05", "005")
+    val numero = numeroDaPosicao(indice + 1, c.mediaItemCount)
+    val prefixo = "$numero - "
+    val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+    val comNumero = prefs.getBoolean("renomear_numero", true)
+    // o assunto: o nome sem um número antigo na frente ("15 - Assunto" → "Assunto")
+    val assunto = semNumeroNaFrente(atual)
     val campo = com.google.android.material.textfield.TextInputEditText(this).apply {
-        setText(atual); setSelection(atual.length)
+        val inicial = if (comNumero) assunto else atual
+        setText(inicial); setSelection(0, inicial.length)   // tudo selecionado: digitar já troca
         setSingleLine(); imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
         inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         filters = arrayOf(android.text.InputFilter.LengthFilter(128))
     }
     val moldura = com.google.android.material.textfield.TextInputLayout(this).apply {
-        hint = "Nome do vídeo"; setPadding(dp(20), dp(6), dp(20), 0)
+        hint = if (comNumero) "Assunto" else "Nome do vídeo"
         endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_CLEAR_TEXT
+        prefixText = if (comNumero) prefixo else null
         addView(campo)
     }
+    val numeroCaixa = com.google.android.material.checkbox.MaterialCheckBox(this).apply {
+        text = "Colocar o número da posição ($numero)"
+        isChecked = comNumero
+        setOnCheckedChangeListener { _, sim ->
+            prefs.edit().putBoolean("renomear_numero", sim).apply()
+            val txt = campo.text?.toString().orEmpty()
+            moldura.prefixText = if (sim) prefixo else null
+            moldura.hint = if (sim) "Assunto" else "Nome do vídeo"
+            // ao ligar, um número já digitado na frente sai (o da posição entra no lugar)
+            if (sim) semNumeroNaFrente(txt).let { if (it != txt) { campo.setText(it); campo.setSelection(it.length) } }
+        }
+    }
+    val caixa = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(6), dp(20), 0)
+        addView(moldura, LinearLayout.LayoutParams(-1, -2))
+        addView(numeroCaixa, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+    }
     val d = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-        .setTitle("Renomear vídeo")
+        .setTitle("Renomear vídeo ${indice + 1} de ${c.mediaItemCount}")
         .setMessage("O nome muda também no VK.")
-        .setView(moldura)
+        .setView(caixa)
         .setPositiveButton("Salvar", null)
         .setNegativeButton("Cancelar", null)
         .create()
     fun salvar() {
-        val novo = campo.text?.toString().orEmpty().replace(Regex("\\s+"), " ").trim()
-        if (novo.isEmpty()) { moldura.error = "Digite um nome"; return }
+        val digitado = campo.text?.toString().orEmpty().replace(Regex("\\s+"), " ").trim()
+        if (digitado.isEmpty()) { moldura.error = if (numeroCaixa.isChecked) "Digite o assunto" else "Digite um nome"; return }
+        // com o número: "15 - Assunto" (um número digitado na frente é trocado pelo da posição)
+        val novo = (if (numeroCaixa.isChecked) prefixo + semNumeroNaFrente(digitado) else digitado).take(128)
         d.dismiss()
         if (novo == atual) return
         val id = item.mediaId
@@ -266,9 +294,26 @@ internal fun PlaylistPlayerActivity.renomearVideo(indice: Int, rotulo: TextView?
     d.setOnShowListener {
         d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener { salvar() }
         campo.requestFocus()
+        campo.setSelection(0, campo.text?.length ?: 0)
         d.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
     }
+    d.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
     d.show()
+}
+
+/** Número da posição com zeros pelo tamanho da lista: 5 (até 9), 05 (até 99), 005 (100 ou mais). */
+internal fun numeroDaPosicao(posicao: Int, total: Int): String =
+    posicao.toString().padStart(total.coerceAtLeast(posicao).toString().length, '0')
+
+/**
+ * Tira um número de posição da frente do nome: "15 - Assunto", "015 – Assunto", "7) Assunto",
+ * "3. Assunto" → "Assunto". Não mexe em "Aula 04.5 - …" nem em "05.1 - …" (número com ponto e dígito).
+ */
+internal fun semNumeroNaFrente(nome: String): String {
+    val t = nome.trim()
+    val m = Regex("^\\d{1,4}\\s*(?:[-–—)]|\\.(?=\\s))\\s*").find(t) ?: return t
+    val resto = t.substring(m.range.last + 1).trim()
+    return resto.ifEmpty { t }
 }
 
 internal fun PlaylistPlayerActivity.montarAtalhosLista(moldura: FrameLayout) {

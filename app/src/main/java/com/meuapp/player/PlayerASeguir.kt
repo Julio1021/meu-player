@@ -194,7 +194,7 @@ internal fun PlaylistPlayerActivity.fimDoVideo() {
     exibirASeguir()
     contagem?.cancel()
     contagem = android.animation.ValueAnimator.ofInt(0, 1000).apply {
-        duration = 5000
+        duration = 7000   // contagem de 7 s
         interpolator = android.view.animation.LinearInterpolator()
         addUpdateListener { val v = it.animatedValue as Int; aSeguirAnel.progress = v; aSeguirCoruja.progresso = v / 1000f }
         addListener(object : android.animation.AnimatorListenerAdapter() {

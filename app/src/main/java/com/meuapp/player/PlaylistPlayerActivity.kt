@@ -220,7 +220,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     internal lateinit var avisoNotif: LinearLayout
     internal lateinit var listaInline: LinearLayout
     internal lateinit var erroPainel: LinearLayout
-    // "A seguir": cartão sobre o vídeo com contagem de 5 s ao fim de cada vídeo
+    // "A seguir": cartão sobre o vídeo com contagem de 7 s ao fim de cada vídeo
     internal lateinit var aSeguir: FrameLayout
     internal lateinit var aSeguirRotulo: TextView
     internal lateinit var aSeguirTitulo: TextView

@@ -386,7 +386,7 @@ class PlaylistService : MediaSessionService() {
             .setSeekForwardIncrementMs(10_000)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
-        // pausa no fim de cada vídeo: com a tela aberta aparece o "A seguir" (5 s);
+        // pausa no fim de cada vídeo: com a tela aberta aparece o "A seguir" (7 s);
         // em segundo plano, o serviço passa para o próximo na hora
         player.pauseAtEndOfMediaItems = true
         // velocidade escolhida antes (fica salva entre as aulas)

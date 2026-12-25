@@ -314,7 +314,7 @@ class AjustesActivity : AppCompatActivity() {
             interruptor(ControlesNotif.navegacao(this), true) { ControlesNotif.definir(this, nav = it) })
         divisor(rep)
         linha(rep, R.drawable.ms_coruja, "Coruja na troca de vídeo",
-            "Corujinha animada no anel colorido da contagem de 5 s. Desligada: o anel simples de antes",
+            "Corujinha animada no anel colorido da contagem de 7 s. Desligada: o anel simples de antes",
             interruptor(CorujaPref.ligada(this), true) { CorujaPref.definir(this, it) })
 
         // Downloads

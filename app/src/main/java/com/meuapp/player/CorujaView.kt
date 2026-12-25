@@ -76,7 +76,7 @@ object CorujaMov {
 }
 
 /**
- * Coruja da tela "A seguir": anel colorido da contagem de 5 s com uma coruja no meio.
+ * Coruja da tela "A seguir": anel colorido da contagem de 7 s com uma coruja no meio.
  * Pisca a cada segundo, balança, bate as asas e pula no fim; no fim do capítulo, fica feliz com confete.
  * Desenhada no próprio app (sem imagens), num espaço de 80×80 unidades.
  */

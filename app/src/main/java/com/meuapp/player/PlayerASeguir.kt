@@ -136,14 +136,16 @@ internal fun PlaylistPlayerActivity.organizarASeguir() {
     val alto = alturaDp >= 300
     val tam = when {
         !coruja -> 58
-        alto -> (alturaDp * 0.34f).toInt().coerceIn(110, 160)
-        else -> (alturaDp - 122).toInt().coerceIn(62, 92)
+        alto -> (alturaDp - 140).toInt().coerceIn(140, 240)
+        else -> (alturaDp - 84).toInt().coerceIn(72, 130)
     }
     aSeguirCoruja.visibility = if (coruja) View.VISIBLE else View.GONE
     aSeguirAnel.visibility = if (coruja) View.GONE else View.VISIBLE
     aSeguirIcone.visibility = if (coruja) View.GONE else View.VISIBLE
     aSeguirCentro.layoutParams = (aSeguirCentro.layoutParams as LinearLayout.LayoutParams).apply { width = dp(tam); height = dp(tam) }
-    aSeguirTitulo.textSize = if (alto) 18f else 16f
+    aSeguirTitulo.textSize = if (alto) 18f else 15f
+    aSeguirTitulo.maxLines = if (alto) 2 else 1   // na área baixa, sobra espaço para a coruja maior
+    aSeguirMeio.setPadding(0, dp(if (alto) 6 else 2), 0, dp(if (alto) 6 else 2))
     // tira os botões de onde estão e põe no lugar certo
     for (b in listOf(aSeguirCancelar, aSeguirAcao)) (b.parent as? android.view.ViewGroup)?.removeView(b)
     val margem = dp(if (alto) 10 else 12)

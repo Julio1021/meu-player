@@ -271,13 +271,14 @@ internal fun PlaylistPlayerActivity.montarErro() {
         elevation = dp(10).toFloat()
         visibility = View.GONE
     }
-    erroPainel.addView(TextView(this).apply {
+    erroTitulo = TextView(this).apply {
         text = "Não consegui tocar este vídeo"
         setTextColor(Color.WHITE); textSize = 15f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
-    })
+    }
+    erroPainel.addView(erroTitulo)
     erroTxt = TextView(this).apply {
         setTextColor(Color.parseColor("#CCFFFFFF")); textSize = 12f; gravity = Gravity.CENTER
-        setPadding(0, dp(4), 0, dp(10)); maxLines = 4; ellipsize = TextUtils.TruncateAt.END
+        setPadding(0, dp(4), 0, dp(10)); maxLines = 6; ellipsize = TextUtils.TruncateAt.END
     }
     erroPainel.addView(erroTxt)
     val acoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
@@ -289,12 +290,23 @@ internal fun PlaylistPlayerActivity.montarErro() {
         isClickable = true
         setOnClickListener { f() }
     }
-    acoes.addView(acao("Tentar de novo", principal = true) { erroPainel.visibility = View.GONE; controle?.run { prepare(); play() } })
-    acoes.addView(acao("Copiar detalhes") {
+    acoes.addView(acao("Tentar de novo", principal = true) {
+        erroPainel.visibility = View.GONE
+        val s = PlaylistService.instancia
+        if (erroVkDefeito && s != null) s.tentarDeNovoVk() else controle?.run { prepare(); play() }
+    })
+    // aula do VK com defeito no vídeo em partes: só troca se a pessoa pedir
+    erroBtnArquivo = acao("Tocar pelo arquivo") {
+        erroPainel.visibility = View.GONE
+        if (PlaylistService.instancia?.tocarVkPeloArquivo() != true) Ui.aviso(this, "Não deu para trocar para o arquivo")
+    }.apply { visibility = View.GONE }
+    acoes.addView(erroBtnArquivo, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+    erroBtnCopiar = acao("Copiar detalhes") {
         getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
             android.content.ClipData.newPlainText("Erro", "Meu Player ${versaoApp(this)}\n${erroTxt.text}\n${controle?.currentMediaItem?.localConfiguration?.uri}"))
         Ui.aviso(this, "Detalhes copiados")
-    }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+    }
+    acoes.addView(erroBtnCopiar, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
     acoes.addView(acao("Pular") {
         erroPainel.visibility = View.GONE
         controle?.run { if (hasNextMediaItem()) { seekToNextMediaItem(); prepare(); play() } }

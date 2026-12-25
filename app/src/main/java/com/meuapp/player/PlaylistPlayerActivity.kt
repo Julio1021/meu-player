@@ -236,6 +236,10 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     internal var contagem: android.animation.ValueAnimator? = null
     internal var fimDoCapitulo = false
     internal lateinit var erroTxt: TextView
+    internal lateinit var erroTitulo: TextView
+    internal lateinit var erroBtnArquivo: TextView
+    internal lateinit var erroBtnCopiar: TextView
+    internal var erroVkDefeito = false
     internal var insetTopo = 0
     internal var insetBase = 0
     internal var listaMontadaPara = -1
@@ -731,6 +735,21 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                     val partes = mutableListOf(error.errorCodeName)
                     while (causa != null && partes.size < 4) { causa.message?.let { partes += it.take(160) }; causa = causa.cause }
                     val volta = error.errorCode in 2000..2999 || error.errorCode in 1000..1004 || error.errorCode == 3001 || error.errorCode == 3002
+                    // VK: a aula está com o vídeo em partes quebrado no servidor (o serviço já parou de insistir)
+                    val svc = PlaylistService.instancia
+                    erroVkDefeito = svc?.vkComDefeito != null && svc.vkComDefeito == controle?.currentMediaItem?.mediaId
+                    val oferecerArquivo = erroVkDefeito && svc?.vkEmPartes() == true
+                    erroTitulo.text = if (erroVkDefeito) "Esta aula está com defeito no VK" else "Não consegui tocar este vídeo"
+                    erroBtnArquivo.visibility = if (oferecerArquivo) View.VISIBLE else View.GONE
+                    erroBtnCopiar.visibility = if (oferecerArquivo) View.GONE else View.VISIBLE
+                    if (erroVkDefeito) {
+                        val codigo = generateSequence(error as Throwable) { it.cause }.take(8)
+                            .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+                        erroTxt.text = "O servidor de vídeo do VK respondeu com erro" + (codigo?.let { " ($it)" } ?: "") +
+                            " a esta aula. As outras aulas não são afetadas." +
+                            if (oferecerArquivo) "\n\n\"Tocar pelo arquivo\" usa o .mp4 desta aula" +
+                                (if (Qualidade.redeMedida(this@PlaylistPlayerActivity)) " na menor qualidade (dados móveis)." else ".") else ""
+                    } else
                     erroTxt.text = partes.joinToString("\n") + if (volta) "\n\nTentando continuar sozinho…" else ""
                     if (!emPip) erroPainel.visibility = View.VISIBLE
                     vista.showController()

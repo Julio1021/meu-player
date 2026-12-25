@@ -211,7 +211,7 @@ class PlaylistService : MediaSessionService() {
         // (trocar de rede já pede outro sozinho, pois o link vale só para o IP de quem pediu)
         // Exceção, só no VK: o celular tem internet, mas aquele servidor de vídeo não atende
         // (ConnectException) — insistir no mesmo link é esperar à toa; pede link novo (outro servidor) já.
-        if (tentativas >= 2 || servidorVkFora(p)) p.currentMediaItem?.let { Vk.esquecer(it.mediaId); Vk.esquecer(it.localConfiguration?.uri?.toString())
+        if (tentativas >= 2 || servidorVkFora(p) || (vk5xx > 0 && vk5xxId == p.currentMediaItem?.mediaId)) p.currentMediaItem?.let { Vk.esquecer(it.mediaId); Vk.esquecer(it.localConfiguration?.uri?.toString())
             Gran.esquecer(it.mediaId); Gran.esquecer(it.localConfiguration?.uri?.toString())
             Focus.esquecer(it.mediaId)
             Direcao.esquecer(it.mediaId)
@@ -220,6 +220,58 @@ class PlaylistService : MediaSessionService() {
         p.prepare()   // continua do mesmo ponto, tocando se estava tocando
     }
     private val zerarTentativas = Runnable { tentativas = 0 }
+
+    // ---- VK: aula com o vídeo em partes quebrado no servidor (erro 500–599 repetido).
+    // Para de insistir e a tela oferece: tentar de novo, tocar pelo arquivo (.mp4) ou pular.
+    // Nada muda nas aulas que tocam normalmente.
+    @Volatile var vkComDefeito: String? = null
+        private set
+    private var vk5xx = 0
+    private var vk5xxId: String? = null
+
+    /** Código do erro de servidor (500–599) do VK neste erro, ou null. */
+    private fun erroServidorVk(e: androidx.media3.common.PlaybackException, p: Player): Int? {
+        if (p.currentMediaItem?.mediaId?.startsWith("vk-") != true) return null
+        return generateSequence<Throwable>(e) { it.cause }.take(8)
+            .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
+            .firstOrNull { it.responseCode in 500..599 }?.responseCode
+    }
+
+    /** A aula atual do VK está tocando pelo vídeo em partes (HLS)? */
+    fun vkEmPartes(): Boolean =
+        sessao?.player?.currentMediaItem?.localConfiguration?.uri?.toString()?.let { Vk.ehPseudo(it) && it.endsWith(".m3u8") } == true
+
+    /** Botão "Tentar de novo" da aula com defeito: link novo do VK. */
+    fun tentarDeNovoVk() {
+        val p = sessao?.player ?: return
+        vkComDefeito = null; vk5xx = 0; tentativas = 0
+        p.currentMediaItem?.let { Vk.esquecer(it.mediaId); Vk.esquecer(it.localConfiguration?.uri?.toString()) }
+        p.prepare(); p.play()
+    }
+
+    /**
+     * Botão "Tocar pelo arquivo": troca só esta aula para o .mp4 do VK, no mesmo ponto.
+     * Nos dados móveis, a menor qualidade da aula (gasta igual ou menos que o vídeo em partes);
+     * no Wi-Fi, a qualidade escolhida no app. O player continua puxando aos poucos (pré-carga normal).
+     */
+    fun tocarVkPeloArquivo(): Boolean {
+        val p = sessao?.player ?: return false
+        val atual = p.currentMediaItem ?: return false
+        val chave = atual.mediaId.takeIf { it.startsWith("vk-") }?.removePrefix("vk-") ?: return false
+        val dados = Qualidade.redeMedida(this)
+        val q = if (dados) "min" else when (Qualidade.efetiva(this)) { Qualidade.MIN -> "min"; Qualidade.ECO -> "eco"; else -> "max" }
+        val novo = "https://vkvideo.ru/mp/$chave/$q.mp4"
+        vkComDefeito = null; vk5xx = 0; vk5xxId = atual.mediaId; tentativas = 0
+        Registro.info(this, "VK", "vídeo $chave: tocando pelo arquivo .mp4 (" +
+            (if (q == "min") "menor qualidade" else if (q == "eco") "até 480p" else "melhor qualidade") + (if (dados) ", dados móveis" else ", Wi-Fi") + ")")
+        val i = p.currentMediaItemIndex
+        val pos = p.currentPosition.coerceAtLeast(0)
+        p.replaceMediaItem(i, atual.buildUpon().setUri(novo).setMimeType(MimeTypes.VIDEO_MP4).build())
+        p.seekTo(i, pos)
+        p.prepare()
+        p.playWhenReady = true
+        return true
+    }
 
     // ---- enquanto tenta retomar, o serviço fica em 1º plano e a CPU acordada.
     // Sem isso, na falha o Media3 tira o serviço do 1º plano (player parado) e o Android corta a
@@ -442,6 +494,7 @@ class PlaylistService : MediaSessionService() {
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) anterior?.let { Progresso.marcar(this@PlaylistService, it, true) }
                 anterior = item?.mediaId
                 tentativas = 0
+                vkComDefeito = null; vk5xx = 0; vk5xxId = null
                 item?.mediaId?.let { Progresso.ultimo(this@PlaylistService, PlaylistAtual.slug, PlaylistAtual.chapterId, it) }
                 adiantar(player)
                 aplicarControles()
@@ -476,6 +529,21 @@ class PlaylistService : MediaSessionService() {
                 if (causas.any { it is PcloudCurso.SoOriginal || it is PcloudCurso.SemChaveSite }) {
                     ErrosPlayer.anotar(this@PlaylistService, player, error, tentativas + 1, !telaAtiva, false)
                     return
+                }
+                erroServidorVk(error, player)?.let { codigo ->
+                    val id = player.currentMediaItem?.mediaId
+                    if (vk5xxId != id) { vk5xxId = id; vk5xx = 0 }
+                    vk5xx++
+                    if (vk5xx >= 2) {
+                        vkComDefeito = id
+                        ErrosPlayer.anotar(this@PlaylistService, player, error, tentativas + 1, !telaAtiva, false)
+                        Registro.info(this@PlaylistService, "VK", "vídeo ${id?.removePrefix("vk-")}: erro $codigo no servidor do VK " +
+                            "(${if (vkEmPartes()) "vídeo em partes" else "arquivo .mp4"}) — parou de insistir; a tela oferece tentar de novo, tocar pelo arquivo ou pular")
+                        handler.removeCallbacks(retomar)
+                        handler.removeCallbacks(zerarTentativas)
+                        encerrarRecuperacao()
+                        return
+                    }
                 }
                 if (!recuperando) recuperandoDesde = System.currentTimeMillis()
                 val semRede = faltaRede(error)

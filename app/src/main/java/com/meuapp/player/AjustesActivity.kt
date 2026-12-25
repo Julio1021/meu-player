@@ -385,6 +385,14 @@ class AjustesActivity : AppCompatActivity() {
                 corpo.post { montar() }
             })
 
+        divisor(aparencia)
+        linha(aparencia, R.drawable.ms_playlist, "Alça mais visível",
+            "Alça do menu (borda esquerda) mais larga e com uma setinha, para achar fácil em qualquer site",
+            interruptor(MenuLateral.alcaGrande(this), true) { v ->
+                MenuLateral.definirAlcaGrande(this, v)
+                barra.aplicarVisualAlca()  // aplica nesta tela na hora (nas outras, ao voltar a elas)
+            })
+
         // Sobre
         val sobre = secao("Sobre")
         linha(sobre, R.drawable.ms_info, "Meu Player", "Versão ${versaoApp(this)}")

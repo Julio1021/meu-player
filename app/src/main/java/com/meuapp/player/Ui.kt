@@ -300,6 +300,10 @@ object MenuLateral {
     /** Altura da alça na tela (0 = topo, 1 = rodapé), escolhida arrastando. */
     fun posicao(ctx: Context) = prefs(ctx).getFloat("alca_y", 0.42f).coerceIn(0f, 1f)
     fun definirPosicao(ctx: Context, v: Float) = prefs(ctx).edit().putFloat("alca_y", v.coerceIn(0f, 1f)).apply()
+
+    /** "Alça mais visível": mais larga e com uma setinha dentro. */
+    fun alcaGrande(ctx: Context) = prefs(ctx).getBoolean("alca_grande", false)
+    fun definirAlcaGrande(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("alca_grande", v).apply()
 }
 
 /**
@@ -353,7 +357,8 @@ class BarraNavegacao(
 
     /** Alça: área de toque estreita na borda esquerda, com um traço fino à vista. */
     private val alca = FrameLayout(act)
-    private val traco = View(act)
+    private val traco = FrameLayout(act)
+    private val setaAlca = android.widget.TextView(act)
     private val camada = FrameLayout(act)          // fundo escurecido + menu (aberto)
     private val painel = android.widget.LinearLayout(act)
     private var aberto = false
@@ -527,7 +532,49 @@ class BarraNavegacao(
     }
 
     /** Ao voltar para a tela: confere o formato (a chave pode ter mudado em outra tela), marca a aba e mostra. */
+    /**
+     * Visual da alça, visível em qualquer fundo (como a barrinha de gestos do Android): miolo na cor
+     * do tema, sem transparência, com um aro escuro (aparece no branco) e um aro claro por fora
+     * (aparece no escuro), mais uma sombra. "Alça mais visível" deixa mais larga, com uma seta "›".
+     */
+    fun aplicarVisualAlca() {
+        val grande = MenuLateral.alcaGrande(act)
+        val larg = if (grande) 16f else 10f
+        val alt = if (grande) 84f else 72f
+        fun forma(cor: Int, raio: Float) = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = raio; setColor(cor) }
+        val raio = dp(larg / 2f).toFloat()
+        val aroClaro = dp(1.2f).coerceAtLeast(1)
+        val aroEscuro = dp(1.2f).coerceAtLeast(1)
+        val camadas = android.graphics.drawable.LayerDrawable(arrayOf(
+            forma(0xB3FFFFFF.toInt(), raio),                                             // aro claro (fundo escuro)
+            forma(0xA6000000.toInt(), raio),                                             // aro escuro (fundo branco)
+            forma(Ui.cor(act, R.color.mp_destaque) or 0xFF000000.toInt(), raio)          // miolo, cor do tema
+        ))
+        camadas.setLayerInset(1, aroClaro, aroClaro, aroClaro, aroClaro)
+        val miolo = aroClaro + aroEscuro
+        camadas.setLayerInset(2, miolo, miolo, miolo, miolo)
+        traco.background = camadas
+        traco.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, raio) }
+        }
+        traco.elevation = dp(3f).toFloat()
+        (traco.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            lp.width = dp(larg); lp.height = dp(alt); traco.layoutParams = lp
+        }
+        setaAlca.visibility = if (grande) View.VISIBLE else View.GONE
+        if (grande) setaAlca.apply {
+            text = "›"; gravity = Gravity.CENTER; includeFontPadding = false
+            textSize = 17f; setTypeface(typeface, android.graphics.Typeface.BOLD)
+            // seta legível sobre a cor do tema (escura se o tema for claro)
+            val c = Ui.cor(act, R.color.mp_destaque)
+            val luz = (0.299 * android.graphics.Color.red(c) + 0.587 * android.graphics.Color.green(c) + 0.114 * android.graphics.Color.blue(c)) / 255
+            setTextColor(if (luz > 0.6) 0xE6000000.toInt() else 0xFFFFFFFF.toInt())
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+    }
+
     fun aoVoltar() {
+        aplicarVisualAlca()
         selecionar(atual)
         aplicarModo()
         if (!lateral) mostrar(2200)
@@ -577,16 +624,10 @@ class BarraNavegacao(
     // ================================================================ menu lateral
 
     private fun criarAlca() {
-        // traço: 6 dp × 64 dp, na cor do tema, com um contorno sutil que o separa de qualquer fundo
-        traco.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(3f).toFloat()
-            setColor((Ui.cor(act, R.color.mp_destaque) and 0x00FFFFFF) or 0xC8000000.toInt())
-            setStroke(Math.max(1, dp(0.6f)), if (App.brilho.escuro) 0x55FFFFFF else 0x66FFFFFF)
-        }
-        traco.elevation = dp(2f).toFloat()
-        alca.addView(traco, FrameLayout.LayoutParams(dp(6f), dp(64f), Gravity.START or Gravity.CENTER_VERTICAL)
+        traco.addView(setaAlca, FrameLayout.LayoutParams(-1, -1))
+        alca.addView(traco, FrameLayout.LayoutParams(dp(10f), dp(72f), Gravity.START or Gravity.CENTER_VERTICAL)
             .apply { marginStart = dp(2f) })
+        aplicarVisualAlca()
         alca.contentDescription = "Abrir o menu"
         alca.isClickable = true
         alca.isFocusable = true
@@ -764,7 +805,8 @@ class BarraNavegacao(
     /** Enquanto a página rola, a alça quase some; volta sozinha logo depois. */
     private fun esmaecerAlca() {
         if (aberto || alca.visibility != View.VISIBLE) return
-        if (traco.alpha > 0.3f) traco.animate().alpha(0.25f).setDuration(120).start()
+        // ao rolar fica mais discreta, mas sem sumir em fundo branco
+        if (traco.alpha > 0.5f) traco.animate().alpha(0.45f).setDuration(120).start()
         handler.removeCallbacks(reacender)
         handler.postDelayed(reacender, 700)
     }

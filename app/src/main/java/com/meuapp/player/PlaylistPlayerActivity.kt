@@ -751,8 +751,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                             " a esta aula. As outras aulas não são afetadas." +
                             if (oferecerArquivo) "\n\n\"Tocar pelo arquivo\" usa o .mp4 desta aula" +
                                 (if (Qualidade.redeMedida(this@PlaylistPlayerActivity)) " na menor qualidade (dados móveis)." else ".") else ""
-                    } else
-                    erroTxt.text = partes.joinToString("\n") + if (volta) "\n\nTentando continuar sozinho…" else ""
+                    } else {
+                        erroTxt.text = partes.joinToString("\n") + if (volta) "\n\nTentando continuar sozinho…" else ""
+                    }
                     if (!emPip) erroPainel.visibility = View.VISIBLE
                     vista.showController()
                 }

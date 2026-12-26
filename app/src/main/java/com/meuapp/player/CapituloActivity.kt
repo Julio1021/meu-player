@@ -132,6 +132,16 @@ class CapituloActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(0, -2, 1f))
         topo.addView(origem, LinearLayout.LayoutParams(0, -2, 1f))
         if (secoes != null) topo.addView(icone(R.drawable.ms_atualizar, "Atualizar") { carregar(atualizar = true) }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        if (secoes?.any { it.videos.isNotEmpty() } == true) {
+            lateinit var mais: ImageButton
+            mais = icone(R.drawable.ms_mais_opcoes, "Mais opções") {
+                android.widget.PopupMenu(this, mais).apply {
+                    menu.add(0, 1, 0, "Copiar lista de títulos")
+                    setOnMenuItemClickListener { if (it.itemId == 1) copiarTitulos(); true }
+                }.show()
+            }
+            topo.addView(mais, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }
         corpo.addView(topo, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = -dp(8) })
 
         val c = cap
@@ -324,6 +334,8 @@ class CapituloActivity : AppCompatActivity() {
             ).joinToString("  ·  ").ifEmpty { null }
         sub?.let { nomes.addView(Ui.texto(this, it, 13.5f, R.color.mp_texto2).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(2), 0, 0) }) }
         heroi.addView(nomes, LinearLayout.LayoutParams(0, -2, 1f))
+        // segurar o nome da playlist: copiar a lista de títulos
+        heroi.setOnLongClickListener { copiarTitulos(); true }
         corpo.addView(heroi)
 
         // números: vídeos, total e quanto falta
@@ -798,4 +810,16 @@ class CapituloActivity : AppCompatActivity() {
         }
         PlaylistPlayerActivity.tocar(this, slug, c.chapterId, c.nome, s, videoId)
     }
+
+    /** Lista de títulos desta playlist (na ordem do app), para copiar ou salvar. */
+    private fun copiarTitulos() {
+        val s = secoes?.filter { it.videos.isNotEmpty() } ?: return
+        val nome = cap?.nome?.takeIf { it.isNotBlank() } ?: "Playlist"
+        val curso = CursoApi.cursos(this).firstOrNull { it.first == slug }?.second
+            ?.takeIf { it.isNotBlank() && it != slug && !it.startsWith("ec-") && !it.startsWith("qc-") && !it.startsWith("gr-") && !it.startsWith("pc-") }
+        val origem = Plataforma.de(slug).nome + (curso?.takeIf { it != nome }?.let { " · $it" } ?: "")
+        val texto = ListaTitulos.texto(nome, origem, s.map { sec -> ListaTitulos.Parte(sec.titulo, sec.videos.map { it.nome to it.duracao }) })
+        ListaTitulos.mostrar(this, nome, texto, s.sumOf { it.videos.size })
+    }
+
 }

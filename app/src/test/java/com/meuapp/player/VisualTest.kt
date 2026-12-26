@@ -60,8 +60,9 @@ class VisualTest {
         v.layout(0, 0, v.measuredWidth, v.measuredHeight)
         val b = Bitmap.createBitmap(v.measuredWidth, v.measuredHeight, Bitmap.Config.ARGB_8888)
         val c = Canvas(b); c.drawColor(Color.DKGRAY); v.draw(c)
-        val f = File("build/reports/lint-results-debug.$nome.png"); f.parentFile!!.mkdirs()
-        f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val o = java.io.ByteArrayOutputStream()
+        b.compress(Bitmap.CompressFormat.JPEG, 72, o)
+        java.util.Base64.getEncoder().encodeToString(o.toByteArray()).chunked(3000).forEachIndexed { i, x -> println("IMG|$nome|$i|$x|") }
         println("FOTO $nome ${b.width}x${b.height}")
     }
     private fun <T : View> achar(v: View, cond: (View) -> Boolean): T? {
@@ -69,13 +70,16 @@ class VisualTest {
         if (v is ViewGroup) for (i in 0 until v.childCount) achar<T>(v.getChildAt(i), cond)?.let { return it }
         return null
     }
+    private fun todos(v: View): List<String> = (if (v is TextView && v.text.isNotEmpty()) listOf(v.text.toString()) else emptyList()) +
+        (if (v is ViewGroup) (0 until v.childCount).flatMap { todos(v.getChildAt(it)) } else emptyList())
     private fun texto(v: View, t: String) = achar<TextView>(v) { it is TextView && it.text.toString().contains(t) }
     private fun janela(): Dialog = ShadowDialog.getLatestDialog()
     private fun linha(a: Activity, t: String): View { var v: View = texto(a.window.decorView, t)!!; while (!v.isLongClickable) v = v.parent as View; return v }
 
     private fun roteiro(sufixo: String) {
         val a = abrir()
-        foto(a.window.decorView, "tela$sufixo", 720, 2400)
+        println("TEXTOS " + todos(a.window.decorView).joinToString(" / "))
+        foto(a.window.decorView, "tela$sufixo", 720, 1520)
         assertTrue(texto(a.window.decorView, "003") != null)
         assertTrue(texto(a.window.decorView, "s/nº") != null)
         linha(a, "Fundações").performLongClick(); esperar(500)
@@ -102,7 +106,7 @@ class VisualTest {
         d.dismiss(); esperar(300)
     }
 
-    @Test fun telaEJanela() = roteiro("")
+    @Test fun aTela() = roteiro("")
     @Test fun temaEscuro() { App.definirTema(app, App.TEMA_VIDRO_ESCURO); roteiro("-escuro") }
     @Test fun letraGrande() { RuntimeEnvironment.setFontScale(1.3f); roteiro("-grande") }
 }

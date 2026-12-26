@@ -458,12 +458,22 @@ internal fun PlaylistPlayerActivity.escolherQualidade() {
     val modos = Qualidade.modos
     // TeraBox: uma linha a mais, para comparar com o arquivo original
     val conferir = Terabox.eh(PlaylistAtual.slug)
-    val nomes = Qualidade.descricoes(this).let { if (conferir) it + "Conferir se esta aula está na melhor qualidade…" else it }
+    val nomes = Qualidade.descricoes(this).let { if (conferir) it + (if (Terabox.originalLigado(this)) "TeraBox: original no Wi-Fi LIGADO — toque para desligar" else "TeraBox: original no Wi-Fi desligado — toque para ligar") +
+        "Conferir se esta aula está na melhor qualidade…" else it }
     val rede = if (Qualidade.redeMedida(this)) "dados móveis" else "Wi-Fi"
     com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
         .setTitle("Qualidade  ·  agora: ${Qualidade.nome(Qualidade.efetiva(this)).lowercase()} ($rede)")
         .setSingleChoiceItems(nomes, modos.indexOf(Qualidade.modo(this))) { d, i ->
-            if (i >= modos.size) { d.dismiss(); conferirQualidadeTerabox(); return@setSingleChoiceItems }
+            if (i == modos.size) {
+                d.dismiss()
+                val ligar = !Terabox.originalLigado(this)
+                Terabox.definirOriginal(this, ligar)
+                PlaylistService.instancia?.trocarOriginalTerabox()
+                Ui.aviso(this, if (!ligar) "TeraBox: vídeo em partes, até 480p na conta grátis"
+                    else if (Qualidade.efetiva(this) != Qualidade.MAX || Qualidade.redeMedida(this)) "O original toca no Wi-Fi, na qualidade Automática ou Máxima" else "TeraBox: tocando o original no Wi-Fi")
+                return@setSingleChoiceItems
+            }
+            if (i > modos.size) { d.dismiss(); conferirQualidadeTerabox(); return@setSingleChoiceItems }
             Qualidade.definir(this, modos[i])
             PlaylistService.instancia?.aplicarQualidade()
             atualizarQualidade()

@@ -208,7 +208,8 @@ object TeraboxQualidade {
             Veredito.HA_MAIOR -> if (maxima) "Há uma versão maior que a que está tocando. Toque em \"Tocar na maior\"."
                 else "Há uma versão maior, mas o app está em qualidade econômica. Para usar a maior, escolha Automática ou Máxima."
             Veredito.LIMITE_SITE -> if (r.falhaPassageira) "O original é maior, mas a internet falhou ao pedir uma das qualidades. Confira de novo daqui a pouco."
-                else "O original é maior, mas o TeraBox não entregou versão maior para assistir. Pode ser limite da conta."
+                else "O original é maior, mas para assistir em partes o TeraBox não entregou versão maior (na conta grátis, o limite costuma ser 480p). " +
+                    "Para ver o original, ligue \"original no Wi-Fi\" no botão de qualidade."
             Veredito.SEM_ORIGINAL -> if (r.falhaPassageira) "A internet falhou ao pedir uma das qualidades. Confira de novo daqui a pouco."
                 else "Sem ler o original (${r.semOriginal}), não dá para dizer se ele é maior."
             Veredito.INCERTO -> if (r.nenhuma) "O TeraBox não entregou nenhuma qualidade agora. Confira de novo daqui a pouco." else "Espere a aula começar a tocar e confira de novo."

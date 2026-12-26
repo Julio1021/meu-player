@@ -517,6 +517,23 @@ object Terabox {
     fun ehOriginal(u: String?) = ehPseudo(u) && "/orig.mp4" in u!!
     fun enderecoOriginal(pseudo: String) = pseudo.replace(Regex("/[a-z]+\\.m3u8\\?"), "/orig.mp4?").substringBefore("&r=")
 
+    /** "Tocar o original no Wi-Fi" (botão de qualidade do player). */
+    fun originalLigado(ctx: Context) = prefs(ctx).getBoolean("original_wifi", true)
+    fun definirOriginal(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("original_wifi", v).apply(); if (v) semOriginal.clear() }
+
+    /** Aulas em que o original travou ou não abriu: ficam no vídeo em partes por 2 horas. */
+    private val semOriginal = ConcurrentHashMap<String, Long>()
+    fun desistirDoOriginal(mediaId: String) { idDe(mediaId)?.let { semOriginal[it] = System.currentTimeMillis(); originais.remove(it) } }
+
+    /** Esta aula toca o arquivo original? Só no Wi-Fi, com a opção ligada e na qualidade máxima. */
+    fun usaOriginal(ctx: Context, mediaId: String, modo: String): Boolean {
+        val id = idDe(mediaId) ?: return false
+        return originalVale(modo, Qualidade.redeMedida(ctx), originalLigado(ctx), semOriginal[id]?.let { System.currentTimeMillis() - it })
+    }
+    /** A regra. [desistiuHa] = há quanto tempo o original falhou nesta aula (ms). Testada. */
+    internal fun originalVale(modo: String, dados: Boolean, ligado: Boolean, desistiuHa: Long?) =
+        ligado && !dados && modo == Qualidade.MAX && (desistiuHa == null || desistiuHa > 2 * 3600_000L)
+
     /** Link atual do arquivo original e o tamanho (0 = desconhecido). Confere que ele aceita ser lido aos poucos. */
     fun abrirOriginal(ctx: Context, pseudo: String): Pair<String, Long> {
         if (Qualidade.redeMedida(ctx)) throw IOException("O arquivo original só toca no Wi-Fi.")

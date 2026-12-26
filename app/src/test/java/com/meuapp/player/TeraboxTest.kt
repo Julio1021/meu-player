@@ -109,4 +109,13 @@ class TeraboxTest {
         assertTrue(Terabox.manter("$u&r=9", u, dados = true, trocouModo = true))
         assertFalse(Terabox.manter("https://vkvideo.ru/mp/1/max.m3u8", u, dados = false, trocouModo = false))
     }
+
+    @Test fun quandoTocaOOriginal() {
+        assertTrue(Terabox.originalVale(Qualidade.MAX, dados = false, ligado = true, desistiuHa = null))
+        listOf(Qualidade.MAX, Qualidade.ECO, Qualidade.MIN).forEach { assertFalse("nunca nos dados móveis", Terabox.originalVale(it, dados = true, ligado = true, desistiuHa = null)) }
+        assertFalse(Terabox.originalVale(Qualidade.ECO, dados = false, ligado = true, desistiuHa = null))
+        assertFalse(Terabox.originalVale(Qualidade.MAX, dados = false, ligado = false, desistiuHa = null))
+        assertFalse("travou há pouco", Terabox.originalVale(Qualidade.MAX, dados = false, ligado = true, desistiuHa = 60_000))
+        assertTrue(Terabox.originalVale(Qualidade.MAX, dados = false, ligado = true, desistiuHa = 3 * 3600_000L))
+    }
 }

@@ -272,20 +272,21 @@ object PainelNuvem {
     }
 
     /** Explica e põe em ordem pelo nome uma lista da conta ([id] = número da lista no VK). */
-    internal fun confirmarOrdenacao(a: Activity, id: String, nome: String) {
+    internal fun confirmarOrdenacao(a: Activity, id: String, nome: String, aoTerminar: () -> Unit = {}) {
         MaterialAlertDialogBuilder(a)
             .setTitle("Ordenar \"$nome\"")
             .setMessage("Os vídeos ficam em ordem pelo nome — os números contam pelo valor (Aula 2 antes de Aula 10). " +
                 "Nada é apagado nem reenviado: cada vídeo sai e volta para a lista na ordem certa. " +
                 "No fim, o app confere se todos voltaram. Deixe o app aberto até terminar.")
-            .setPositiveButton("Crescente (01 → 99)") { _, _ -> executarOrdenacao(a, id, nome, true) }
-            .setNeutralButton("Decrescente") { _, _ -> executarOrdenacao(a, id, nome, false) }
+            .setPositiveButton("Crescente (01 → 99)") { _, _ -> executarOrdenacao(a, id, nome, true, aoTerminar = aoTerminar) }
+            .setNeutralButton("Decrescente") { _, _ -> executarOrdenacao(a, id, nome, false, aoTerminar = aoTerminar) }
             .setNegativeButton("Cancelar", null)
             .show()
     }
 
     /** Janela de andamento com "Parar"; [fazer] roda fora da linha principal e [pronto] volta nela. */
-    private fun <T> comAndamento(a: Activity, titulo: String, falha: String, fazer: (dizer: (String, Int, Int) -> Unit, parar: () -> Boolean) -> T, pronto: (T) -> Unit) {
+    private fun <T> comAndamento(a: Activity, titulo: String, falha: String, fazer: (dizer: (String, Int, Int) -> Unit, parar: () -> Boolean) -> T,
+                                 aoFechar: () -> Unit = {}, pronto: (T) -> Unit) {
         val parar = java.util.concurrent.atomic.AtomicBoolean(false)
         val texto = Ui.texto(a, "Lendo a lista…", 14f, R.color.mp_texto2).apply { setPadding(dp(a, 24), dp(a, 8), dp(a, 24), 0) }
         val barra = com.google.android.material.progressindicator.LinearProgressIndicator(a).apply { isIndeterminate = true }
@@ -313,6 +314,7 @@ object PainelNuvem {
             a.runOnUiThread {
                 if (a.isDestroyed) return@runOnUiThread
                 runCatching { d.dismiss() }
+                aoFechar()   // deu certo ou não: a tela de trás relê a lista
                 r.onSuccess(pronto).onFailure {
                     MaterialAlertDialogBuilder(a).setTitle(falha).setMessage(it.message ?: "Erro desconhecido").setPositiveButton("Ok", null).show()
                 }
@@ -320,11 +322,12 @@ object PainelNuvem {
         }.start()
     }
 
-    private fun executarOrdenacao(a: Activity, lista: String, nome: String, crescente: Boolean, incluir: List<VkLista.Video> = emptyList()): Unit =
+    private fun executarOrdenacao(a: Activity, lista: String, nome: String, crescente: Boolean, incluir: List<VkLista.Video> = emptyList(),
+                                  aoTerminar: () -> Unit = {}): Unit =
         comAndamento(a, "Ordenando \"$nome\"", "Não consegui ordenar", { dizer, parar ->
             try { VkLista.ordenar(a.applicationContext, lista, crescente, incluir, dizer, parar) }
             finally { Vk.relerLista(a, lista) }   // mesmo se falhar no meio: a playlist relê a lista
-        }) { r ->
+        }, aoTerminar) { r ->
             // números pulados na lista: podem ser vídeos que saíram dela
             val faltam = NumeroVideo.faltando(r.lista.map { it.titulo })
             val digitos = NumeroVideo.digitos(r.lista.map { it.titulo })
@@ -332,23 +335,27 @@ object PainelNuvem {
                 "\n\n" + (if (faltam.size == 1) "Falta um número na sequência: " else "Faltam números na sequência: ") +
                     faltam.joinToString { NumeroVideo.formatar("$it", digitos) } + ". Posso procurar na sua conta."
             MaterialAlertDialogBuilder(a).setTitle("Ordenar lista").setMessage(txt).setPositiveButton("Ok", null)
-                .apply { if (faltam.isNotEmpty() && r.fora.isEmpty()) setNeutralButton("Procurar") { _, _ -> procurarQueFaltam(a, lista, nome) } }
+                .apply { if (faltam.isNotEmpty() && r.fora.isEmpty()) setNeutralButton("Procurar") { _, _ -> procurarQueFaltam(a, lista, nome, aoTerminar) } }
                 .show()
         }
 
     /** Procura na conta os vídeos com os números que faltam na lista, mostra e só põe se a pessoa confirmar. */
-    private fun procurarQueFaltam(a: Activity, lista: String, nome: String): Unit =
+    internal fun procurarQueFaltam(a: Activity, lista: String, nome: String, aoTerminar: () -> Unit = {}): Unit =
         comAndamento(a, "Procurando os que faltam em \"$nome\"", "Não consegui procurar", { dizer, parar ->
             VkLista.procurar(a.applicationContext, lista, dizer, parar)
         }) { b ->
+            // o mesmo número em outras listas não entra na busca, mas é bom saber que existe
+            val emOutras = b.naoAchados.filter { (b.emOutras[it] ?: 0) > 0 }
             val nomes = b.lista.map { it.titulo }
             val digitos = NumeroVideo.digitos(nomes)
             fun numeros(l: List<Int>) = l.joinToString { NumeroVideo.formatar("$it", digitos) }
+            val notaOutras = if (emOutras.isEmpty()) "" else "\n\nHá vídeos com " + (if (emOutras.size == 1) "o número " else "os números ") + numeros(emOutras) +
+                " em outras listas suas. Se for um deles, ponha nesta lista pelo VK."
             if (b.achados.isEmpty()) {
                 MaterialAlertDialogBuilder(a).setTitle("Recuperar vídeos").setMessage(
                     if (b.faltam.isEmpty()) "Nenhum número faltando em \"$nome\" (${b.lista.size} vídeos). Esta busca funciona em listas numeradas (001 - …, 002 - …)."
                     else "Em \"$nome\" faltam: ${numeros(b.faltam)}.\n\nNão achei na sua conta nenhum vídeo com esses números fora das outras listas " +
-                        "(${b.vistos} vídeos vistos). Se algum foi apagado, é preciso enviar de novo.")
+                        "(${b.vistos} vídeos vistos)." + notaOutras.ifEmpty { " Se algum foi apagado, é preciso enviar de novo." })
                     .setPositiveButton("Ok", null).show()
                 return@comAndamento
             }
@@ -367,7 +374,7 @@ object PainelNuvem {
                 addView(Ui.texto(a, (if (b.faltam.isEmpty()) "" else "Faltam na lista: ${numeros(b.faltam)}. ") + "Achei na sua conta, fora das outras listas:", 14f, R.color.mp_texto2)
                     .apply { setPadding(0, 0, 0, dp(a, 6)) })
                 marcas.forEach { addView(it) }
-                if (b.naoAchados.isNotEmpty()) addView(Ui.texto(a, "Não achei: ${numeros(b.naoAchados)}.", 13.5f, R.color.mp_alerta).apply { setPadding(0, dp(a, 6), 0, 0) })
+                if (b.naoAchados.isNotEmpty()) addView(Ui.texto(a, "Não achei: ${numeros(b.naoAchados)}.$notaOutras", 13.5f, R.color.mp_alerta).apply { setPadding(0, dp(a, 6), 0, 0) })
                 addView(Ui.texto(a, "Os marcados entram em \"$nome\" e a lista é posta em ordem pelo número.", 13f, R.color.mp_texto2).apply { setPadding(0, dp(a, 8), 0, 0) })
             }
             MaterialAlertDialogBuilder(a).setTitle("Pôr de volta na lista?")
@@ -375,7 +382,7 @@ object PainelNuvem {
                 .setPositiveButton("Pôr e ordenar") { _, _ ->
                     val escolhidos = b.achados.filterIndexed { i, _ -> marcas[i].isChecked }.map { it.video }
                     if (escolhidos.isEmpty()) Ui.aviso(a, "Nenhum vídeo marcado")
-                    else executarOrdenacao(a, lista, nome, !NumeroVideo.decrescente(nomes), escolhidos)
+                    else executarOrdenacao(a, lista, nome, !NumeroVideo.decrescente(nomes), escolhidos, aoTerminar)
                 }
                 .setNegativeButton("Cancelar", null)
                 .show()

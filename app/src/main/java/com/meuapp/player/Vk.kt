@@ -206,6 +206,13 @@ object Vk {
     internal fun partesLista(dono: String, codigo: String): Pair<String, String> =
         if ('_' in codigo) codigo.substringBeforeLast('_') to codigo.substringAfterLast('_') else dono to codigo
 
+    /** Número da lista no VK se ela é da conta conectada (dá para ordenar e pôr vídeos), ou null. */
+    fun listaPropria(ctx: Context, slug: String, chapterId: String): String? {
+        if (!eh(slug)) return null
+        val (donoLista, album) = partesLista(dono(slug), chapterId)
+        return album.takeIf { donoLista == usuario(ctx) && (it.toLongOrNull() ?: 0L) > 0L }
+    }
+
     /**
      * Endereço de uma playlist do VK aberto na aba Site → (dono, lista), ou null.
      * vkvideo.ru/playlist/-123_45 · vk.com/video/playlist/-123_45 · vk.com/videos-123?section=album_45

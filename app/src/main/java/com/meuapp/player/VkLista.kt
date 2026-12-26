@@ -331,7 +331,8 @@ object VkLista {
     /** Vídeo da conta com um número que falta na lista. [semLista] = conferido que não está em nenhuma outra. */
     class Achado(val video: Video, val numero: Int?, val duracao: Int, val semLista: Boolean)
 
-    class Busca(val lista: List<Video>, val faltam: List<Int>, val achados: List<Achado>, val vistos: Int) {
+    /** [emOutras] = número → quantos vídeos com ele estão em outras listas (não entram nos achados). */
+    class Busca(val lista: List<Video>, val faltam: List<Int>, val achados: List<Achado>, val vistos: Int, val emOutras: Map<Int, Int> = emptyMap()) {
         /** Números que faltam e não têm nenhum vídeo achado. */
         val naoAchados get() = faltam.filter { n -> achados.none { it.numero == n } }
     }
@@ -350,6 +351,7 @@ object VkLista {
         val faltam = NumeroVideo.faltando(lista.map { it.titulo }, 30)
         val achados = LinkedHashMap<String, Achado>()
         val olhados = HashSet<String>()
+        val emOutras = HashMap<Int, Int>()
 
         fun olhar(v: JSONObject, qualquerNumero: Boolean = false) {
             val dono = v.optLong("owner_id").toString()
@@ -362,7 +364,7 @@ object VkLista {
             val listas = VkEnvio.listasDoVideo(ctx, eu, dono, id)
             Thread.sleep(340)
             // o mesmo número em outra lista é outra aula; as listas do sistema (número negativo) não contam
-            if (listas != null && listas.any { it != album && (it.toLongOrNull() ?: 0L) > 0L }) return
+            if (listas != null && listas.any { it != album && (it.toLongOrNull() ?: 0L) > 0L }) { if (n != null) emOutras[n] = (emOutras[n] ?: 0) + 1; return }
             achados[chave] = Achado(Video(chave, titulo), n, v.optInt("duration"), listas != null)
         }
         fun completo() = faltam.all { n -> achados.values.any { it.numero == n } }
@@ -408,7 +410,7 @@ object VkLista {
         }
         Registro.info(ctx, "VK", "lista $album: faltam os números ${faltam.joinToString()} · $vistos vídeos da conta vistos · achados: " +
             achados.values.joinToString("; ") { it.video.titulo.take(50) }.ifEmpty { "nenhum" })
-        return Busca(lista, faltam, achados.values.toList(), vistos)
+        return Busca(lista, faltam, achados.values.toList(), vistos, emOutras)
     }
 
     // ---------------------------------------------------------------- textos

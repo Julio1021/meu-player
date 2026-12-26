@@ -85,4 +85,16 @@ internal object NumeroVideo {
         val pares = nomes.mapNotNull { valor(it) }.zipWithNext()
         return pares.count { (a, b) -> a > b } > pares.count { (a, b) -> a < b }
     }
+
+    /** Número para um vídeo sem número: o seguinte ao [ultimo] salvo, se couber ali; senão, o da posição. */
+    fun sugerir(nomes: List<String>, indice: Int, ultimo: Int?): Int {
+        val seguinte = ultimo?.plus(1) ?: return indice + 1
+        return if (repetidoEm(nomes, indice, seguinte) == null && !foraDoLugar(nomes, indice, seguinte)) seguinte else indice + 1
+    }
+
+    /** A maior parte da lista tem número na frente? */
+    fun numerada(nomes: List<String>) = nomes.size > 1 && nomes.count { valor(it) != null } * 2 > nomes.size
+
+    /** O que mostrar na frente do vídeo numa lista numerada: o número dele ("003") ou "s/nº". */
+    fun etiqueta(nome: String) = separar(nome).numero ?: "s/nº"
 }

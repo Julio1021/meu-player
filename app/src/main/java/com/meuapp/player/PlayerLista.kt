@@ -46,7 +46,6 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 
@@ -58,6 +57,9 @@ import com.google.common.util.concurrent.MoreExecutors
 internal fun PlaylistPlayerActivity.montarLinhas(destino: LinearLayout, aoTocar: () -> Unit): View? {
     val c = controle ?: return null
     var linhaAtual: View? = null
+    // lista do VK numerada: mostra o número de cada vídeo (como na tela da playlist)
+    val completos = if (Vk.eh(PlaylistAtual.slug)) nomesCompletos() else emptyList()
+    val numerada = NumeroVideo.numerada(completos)
     // agrupa por seção (na ordem da playlist)
     val grupos = ArrayList<Pair<String, MutableList<Int>>>()
     for (i in 0 until c.mediaItemCount) {
@@ -164,8 +166,10 @@ internal fun PlaylistPlayerActivity.montarLinhas(destino: LinearLayout, aoTocar:
         }
         linha.addView(marca, LinearLayout.LayoutParams(dp(40), dp(40)))
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, 0, 0) }
-        t.addView(Ui.texto(this, item.mediaMetadata.title?.toString() ?: "", 14.5f,
+        val curto = item.mediaMetadata.title?.toString() ?: ""
+        t.addView(Ui.texto(this, tituloNaLista(completos.getOrNull(i) ?: curto, curto, numerada), 14.5f,
             if (atual) R.color.mp_destaque else if (e.concluido) R.color.mp_texto2 else R.color.mp_texto, atual).apply {
+            tag = "titulo:${item.mediaId}"
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         })
         val restante = if (!e.concluido && e.posicao > 5000) "parou em ${Nomes.tempo((e.posicao / 1000).toInt())}" else null
@@ -188,13 +192,9 @@ internal fun PlaylistPlayerActivity.montarLinhas(destino: LinearLayout, aoTocar:
             aoTocar()
         }
         if (Vk.eh(PlaylistAtual.slug)) linha.setOnLongClickListener {
-            val rotulo = t.getChildAt(0) as? TextView
-            MaterialAlertDialogBuilder(this)
-                .setTitle(item.mediaMetadata.title?.toString()?.take(80) ?: "Aula")
-                .setItems(arrayOf("Renomear", "Consertar esta aula no VK")) { _, op ->
-                    if (op == 0) renomearVideo(i, rotulo) else consertarAulaVk(item)
-                }
-                .show()
+            MenuVideoVk.abrir(this, nomesCompletos().getOrNull(i) ?: "Aula",
+                listOfNotNull("${i + 1} de ${c.mediaItemCount}", if (dur > 0) Nomes.tempo(dur) else null).joinToString("  ·  "),
+                renomear = { renomearVideo(i, destino) }, consertar = { consertarAulaVk(item) })
             true
         }
         if (atual) linhaAtual = linha
@@ -222,199 +222,29 @@ internal fun PlaylistPlayerActivity.nomesCompletos(): List<String> {
     }
 }
 
-/**
- * VK: muda o nome do vídeo na conta e na playlist, sem parar o que está tocando.
- * Número e assunto em campos separados: o número que o vídeo já tem é mantido; sem número, sugere o
- * da posição. Avisa número repetido, mostra os que faltam na lista e se vai precisar ordenar.
- */
-internal fun PlaylistPlayerActivity.renomearVideo(indice: Int, rotulo: TextView?) {
+/** VK: abre a janela de renomear no vídeo [indice]. [lista] = a lista aberta, para trocar o nome na linha. */
+internal fun PlaylistPlayerActivity.renomearVideo(indice: Int, lista: View?) {
     val c = controle ?: return
-    if (indice !in 0 until c.mediaItemCount) return
-    val id = c.getMediaItemAt(indice).mediaId
     val nomes = nomesCompletos()
-    val atual = NumeroVideo.limpar(nomes[indice])
-    val partes = NumeroVideo.separar(atual)
-    val digitos = NumeroVideo.digitos(nomes)
-    val daPosicao = NumeroVideo.formatar("${indice + 1}", digitos)
-    val prefs = getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
-    // o número do próprio vídeo; sem número, o da posição (ou nenhum, se a pessoa costuma deixar sem)
-    val numeroInicial = partes.numero ?: if (prefs.getBoolean("renomear_numero", true)) daPosicao else ""
-    val faltam = NumeroVideo.faltando(nomes)
-
-    val campoNumero = com.google.android.material.textfield.TextInputEditText(this).apply {
-        inputType = android.text.InputType.TYPE_CLASS_NUMBER
-        filters = arrayOf(android.text.InputFilter.LengthFilter(4))
-        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
-        setSelectAllOnFocus(true)
-        setText(numeroInicial)
-    }
-    val molduraNumero = com.google.android.material.textfield.TextInputLayout(this).apply { hint = "Nº"; addView(campoNumero) }
-    val campo = com.google.android.material.textfield.TextInputEditText(this).apply {
-        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-        filters = arrayOf(android.text.InputFilter.LengthFilter(NumeroVideo.MAX_NOME))
-        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-        setHorizontallyScrolling(false); maxLines = 3   // nome comprido aparece inteiro, e "Concluir" continua no teclado
-        setText(partes.assunto)
-    }
-    val moldura = com.google.android.material.textfield.TextInputLayout(this).apply { hint = "Assunto"; addView(campo) }
-    val usarPosicao = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
-        text = "Usar a posição ($daPosicao)"; isAllCaps = false
-        setTextColor(cor(R.color.mp_destaque))
-        setPadding(dp(8), 0, dp(8), 0)
-        setOnClickListener { campoNumero.setText(daPosicao); campoNumero.setSelection(daPosicao.length) }
-    }
-    val linhaNumero = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        addView(molduraNumero, LinearLayout.LayoutParams(dp(92), -2))
-        addView(usarPosicao, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
-    }
-    val previa = Ui.texto(this, "", 12.5f, R.color.mp_texto2).apply { setPadding(dp(2), dp(8), dp(2), 0) }
-    val alerta = Ui.texto(this, "", 13f, R.color.mp_alerta).apply { setPadding(dp(2), dp(6), dp(2), 0); visibility = View.GONE }
-
-    fun numeroAgora() = NumeroVideo.formatar(campoNumero.text?.toString().orEmpty(), digitos)
-    /** Número e assunto finais (um número colado na frente do assunto vale, se o campo Nº não foi mexido). */
-    fun resultado(): Pair<String, String> {
-        val digitado = NumeroVideo.limpar(campo.text?.toString().orEmpty())
-        val p = NumeroVideo.separar(digitado)
-        val mexeuNoNumero = campoNumero.text?.toString().orEmpty() != numeroInicial
-        // assunto que já começava com número ("011 - 3. Requisitos"): faz parte do assunto
-        val colado = p.numero != null && NumeroVideo.separar(partes.assunto).numero == null
-        return when {
-            !colado -> numeroAgora() to digitado
-            mexeuNoNumero && numeroAgora().isNotEmpty() -> numeroAgora() to p.assunto
-            else -> NumeroVideo.formatar(p.numero!!, digitos) to p.assunto
-        }
-    }
-    fun conferir() {
-        val (numero, assunto) = resultado()
-        val n = numero.toIntOrNull()
-        if (assunto.isNotEmpty()) moldura.error = null
-        previa.text = if (assunto.isEmpty()) "" else "Vai ficar: ${NumeroVideo.montar(numero, assunto)}"
-        usarPosicao.visibility = if (numero == daPosicao) View.INVISIBLE else View.VISIBLE
-        val repetido = n?.let { NumeroVideo.repetidoEm(nomes, indice, it) }
-        val aviso = when {
-            repetido != null -> "O $numero já está em: ${NumeroVideo.separar(nomes[repetido]).assunto.take(70)}"
-            n != null && NumeroVideo.foraDoLugar(nomes, indice, n) ->
-                "Este vídeo está na posição ${indice + 1} da lista. Depois de salvar, toque em \"Ordenar lista\" para ele ir ao lugar do $numero."
-            else -> null
-        }
-        alerta.text = aviso.orEmpty()
-        alerta.visibility = if (aviso == null) View.GONE else View.VISIBLE
-    }
-    val vigia = object : android.text.TextWatcher {
-        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) = Unit
-        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) = Unit
-        override fun afterTextChanged(s: android.text.Editable?) = conferir()
-    }
-    campoNumero.addTextChangedListener(vigia)
-    campo.addTextChangedListener(vigia)
-
-    // o número sugerido precisa de atenção? (já usado por outro vídeo ou fora da sequência)
-    val conflito = numeroInicial.toIntOrNull()?.let {
-        NumeroVideo.repetidoEm(nomes, indice, it) != null || NumeroVideo.foraDoLugar(nomes, indice, it)
-    } == true
-    val caixa = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(6), dp(20), dp(4))
-        addView(linhaNumero, LinearLayout.LayoutParams(-1, -2))
-        // números pulados na lista: um toque preenche (só para quem está sem número certo)
-        if (faltam.isNotEmpty() && (partes.numero == null || conflito)) {
-            addView(Ui.texto(context, if (faltam.size == 1) "Número que falta na lista" else "Números que faltam na lista", 12.5f, R.color.mp_texto2)
-                .apply { setPadding(dp(2), dp(8), 0, 0) })
-            addView(com.google.android.material.chip.ChipGroup(context).apply {
-                chipSpacingHorizontal = dp(8)
-                faltam.forEach { n ->
-                    val txt = NumeroVideo.formatar("$n", digitos)
-                    addView(com.google.android.material.chip.Chip(context).apply {
-                        text = txt; contentDescription = "Usar o número $txt"
-                        isCheckable = false
-                        chipCornerRadius = dp(18).toFloat()
-                        chipBackgroundColor = ColorStateList.valueOf(cor(R.color.mp_destaque_suave))
-                        setTextColor(cor(R.color.mp_destaque))
-                        chipStrokeWidth = 0f
-                        setOnClickListener { campoNumero.setText(txt); campoNumero.setSelection(txt.length) }
-                    })
-                }
-            }, LinearLayout.LayoutParams(-1, -2))
-        }
-        addView(moldura, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        addView(previa)
-        addView(alerta)
-    }
-    val d = MaterialAlertDialogBuilder(this)
-        .setTitle("Renomear vídeo ${indice + 1} de ${nomes.size}")
-        .setMessage("O nome muda também no VK. Para ficar sem número, apague o Nº.")
-        .setView(ScrollView(this).apply { addView(caixa) })
-        .setPositiveButton("Salvar", null)
-        .setNegativeButton("Cancelar", null)
-        .create()
-
-    fun gravar(numero: String, novo: String) {
-        d.dismiss()
-        // lembra se a pessoa costuma pôr número (só conta quando o vídeo não tinha)
-        if (partes.numero == null) prefs.edit().putBoolean("renomear_numero", numero.isNotEmpty()).apply()
-        if (novo == atual) return
-        val ordenarDepois = numero.toIntOrNull()?.let { NumeroVideo.foraDoLugar(nomes, indice, it) } == true
-        Thread {
-            val r = runCatching { Vk.renomear(this, id, novo) }
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                r.onSuccess {
-                    // troca só o nome do item (mesmo endereço: o player não recomeça)
-                    val cc = controle
-                    val pos = cc?.let { k -> (0 until k.mediaItemCount).firstOrNull { k.getMediaItemAt(it).mediaId == id } }
-                    if (cc != null && pos != null) {
-                        val velho = cc.getMediaItemAt(pos)
-                        cc.replaceMediaItem(pos, velho.buildUpon()
-                            .setMediaMetadata(velho.mediaMetadata.buildUpon().setTitle(novo).setDisplayTitle(novo).build()).build())
-                    }
-                    PlaylistAtual.itens[id]?.let { b ->
-                        PlaylistAtual.itens[id] = b.buildUpon().setMediaMetadata(b.mediaMetadata.buildUpon().setTitle(novo).setDisplayTitle(novo).build()).build()
-                    }
-                    // o nome completo também muda na memória (a próxima renomeação confere com ele)
-                    PlaylistAtual.secoes = Vk.comNomesNovos(PlaylistAtual.secoes, listOf(id to novo))
-                    rotulo?.text = novo
-                    listaMontadaPara = -1
-                    painel.post { atualizarTopo(); montarListaInline() }
-                    val (donoLista, album) = Vk.partesLista(Vk.dono(PlaylistAtual.slug), PlaylistAtual.chapterId)
-                    if (ordenarDepois && donoLista == Vk.usuario(this) && (album.toLongOrNull() ?: 0L) > 0L)
-                        Ui.aviso(this, "Renomeado: ${novo.take(60)}", "Ordenar lista") {
-                            PainelNuvem.confirmarOrdenacao(this, album, PlaylistAtual.nomeCapitulo.ifBlank { "esta lista" })
-                        }
-                    else Ui.aviso(this, "Renomeado: $novo")
-                }.onFailure { e ->
-                    MaterialAlertDialogBuilder(this)
-                        .setTitle("Não consegui renomear").setMessage(e.message ?: "Erro desconhecido")
-                        .setPositiveButton("Ok", null).show()
+    val numerada = NumeroVideo.numerada(nomes)
+    RenomearVk(this, PlaylistAtual.slug, PlaylistAtual.chapterId, PlaylistAtual.nomeCapitulo,
+        (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }, nomes, aoRenomear = { id, novo ->
+            val curto = PlaylistAtual.trocarNome(id, novo)
+            // troca só o nome do item (mesmo endereço: o player não recomeça)
+            controle?.let { k ->
+                (0 until k.mediaItemCount).firstOrNull { k.getMediaItemAt(it).mediaId == id }?.let { pos ->
+                    k.replaceMediaItem(pos, PlaylistAtual.comTitulo(k.getMediaItemAt(pos), curto))
                 }
             }
-        }.start()
-    }
-    fun salvar() {
-        val (numero, assunto) = resultado()
-        if (assunto.isEmpty()) { moldura.error = "Digite o assunto"; campo.requestFocus(); return }
-        val novo = NumeroVideo.montar(numero, assunto)
-        val n = numero.toIntOrNull()
-        val repetido = if (n == null || n == partes.numero?.toIntOrNull()) null else NumeroVideo.repetidoEm(nomes, indice, n)
-        if (repetido == null) { gravar(numero, novo); return }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("O número $numero já está em uso")
-            .setMessage("Ele está em \"${nomes[repetido].take(90)}\" (posição ${repetido + 1}). Com dois vídeos de mesmo número, a ordem entre eles fica pelo nome.")
-            .setPositiveButton("Corrigir") { _, _ -> campoNumero.requestFocus() }
-            .setNegativeButton("Salvar assim mesmo") { _, _ -> gravar(numero, novo) }
-            .show()
-    }
-    campo.setOnEditorActionListener { _, a, _ -> if (a == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { salvar(); true } else false }
-    conferir()
-    d.setOnShowListener {
-        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener { salvar() }
-        // número a conferir: começa nele; senão, no assunto (tudo selecionado: digitar já troca)
-        if (partes.numero == null && conflito) { campoNumero.requestFocus(); campoNumero.selectAll() }
-        else { campo.requestFocus(); campo.setSelection(0, campo.text?.length ?: 0) }
-        d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-    }
-    d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-    d.show()
+            lista?.findViewWithTag<TextView>("titulo:$id")?.text = tituloNaLista(novo, curto, numerada)
+            listaMontadaPara = -1
+            painel.post { atualizarTopo(); montarListaInline() }
+        }).abrir(indice)
 }
+
+/** Como o vídeo aparece na lista: com o número do nome, quando a lista do VK é numerada. */
+private fun tituloNaLista(nome: String, curto: String, numerada: Boolean) =
+    if (numerada) "${NumeroVideo.etiqueta(nome)}  ·  $curto" else curto
 
 internal fun PlaylistPlayerActivity.montarAtalhosLista(moldura: FrameLayout) {
     val destaque = cor(R.color.mp_destaque)
@@ -568,39 +398,10 @@ internal fun PlaylistPlayerActivity.mostrarLista() {
     linhaAtual?.let { l -> rolagem.post { rolagem.scrollTo(0, (topoNaLista(l, lista) - dp(120)).coerceAtLeast(0)) } }
 }
 
-
-/**
- * VK: a aula está com o vídeo em partes quebrado no servidor. Explica o conserto (reenviar ao VK,
- * só no Wi-Fi) e põe na fila. Nada é apagado sem perguntar.
- */
-internal fun PlaylistPlayerActivity.consertarAulaVk(item: androidx.media3.common.MediaItem) {
+/** VK: conserto da aula com defeito (o vídeo é reenviado com o nome completo, com o número). */
+internal fun PlaylistPlayerActivity.consertarAulaVk(item: MediaItem) {
     val id = item.mediaId
-    VkConserto.impedimento(this, id, PlaylistAtual.slug, PlaylistAtual.chapterId)?.let { motivo ->
-        MaterialAlertDialogBuilder(this).setTitle("Consertar esta aula no VK").setMessage(motivo).setPositiveButton("Ok", null).show()
-        return
-    }
-    VkConserto.obter(this, id.removePrefix("vk-"))?.let { t ->
-        MaterialAlertDialogBuilder(this).setTitle("Já está sendo consertada")
-            .setMessage("Agora: ${VkConserto.nomeFase(t.optString("f"))}. Acompanhe pela notificação.")
-            .setPositiveButton("Ok", null).show()
-        return
-    }
-    val titulo = item.mediaMetadata.title?.toString().orEmpty()
-    val dur = PlaylistAtual.duracoes[id] ?: 0
-    MaterialAlertDialogBuilder(this)
-        .setTitle("Consertar esta aula no VK")
-        .setMessage("O VK só refaz o vídeo em partes de uma aula quando ela é enviada de novo. O app vai:\n\n" +
-            "1. Baixar o arquivo da aula na melhor qualidade\n" +
-            "2. Enviar de novo ao VK (privado, mesmo nome, mesma lista)\n" +
-            "3. Esperar o VK preparar e conferir se toca\n" +
-            "4. Pôr na mesma posição da lista, com o progresso da aula\n\n" +
-            "Baixar e enviar só acontecem no Wi-Fi: nos dados móveis, ele espera. " +
-            (if (dur > 0) "A aula tem ${Nomes.tempo(dur)}; o gasto é o tamanho dela duas vezes (baixar e enviar). " else "O gasto é o tamanho da aula duas vezes (baixar e enviar). ") +
-            "Acompanhe pela notificação.\n\nNo fim, o app pergunta se pode apagar o vídeo antigo. Antes disso, nada é apagado.")
-        .setPositiveButton("Consertar") { _, _ ->
-            VkConserto.pedir(this, id, titulo, PlaylistAtual.slug, PlaylistAtual.chapterId, dur)
-            Ui.aviso(this, if (SoWifi.naWifi(this)) "Conserto começou — acompanhe pela notificação" else "Conserto na fila — começa quando o celular estiver no Wi-Fi")
-        }
-        .setNegativeButton("Cancelar", null)
-        .show()
+    val nome = PlaylistAtual.secoes.flatMap { it.videos }.firstOrNull { it.id == id }?.nome?.takeIf { it.isNotBlank() }
+        ?: item.mediaMetadata.title?.toString().orEmpty()
+    MenuVideoVk.consertar(this, id, nome, PlaylistAtual.slug, PlaylistAtual.chapterId, PlaylistAtual.duracoes[id] ?: 0)
 }

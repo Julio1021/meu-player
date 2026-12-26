@@ -100,4 +100,26 @@ class RenomearNumeroTest {
         assertEquals(listOf("novo", "outro"), Vk.comNomesNovos(s, listOf("vk-1_2" to "meio", "vk-1_2" to "novo"))[0].videos.map { it.nome })
         assertTrue(Vk.comNomesNovos(s, listOf("vk-9_9" to "nada")) === s)
     }
+
+    @Test
+    fun numeroSugeridoParaQuemNaoTem() {
+        // sem ter salvo nada: o da posição
+        assertEquals(da.size, NumeroVideo.sugerir(da, da.lastIndex, null))
+        // "Salvar e próximo": continua a contagem, mesmo com a lista começando no 050
+        val lista = mutableListOf("050 - A", "Aula", "Aula", "Aula")
+        assertEquals(51, NumeroVideo.sugerir(lista, 1, 50)); lista[1] = "051 - B"
+        assertEquals(52, NumeroVideo.sugerir(lista, 2, 51)); lista[2] = "052 - C"
+        // o seguinte já é de outro vídeo (ou não cabe ali): volta para o da posição
+        assertEquals(3, NumeroVideo.sugerir(listOf("001 - A", "003 - C", "Aula"), 2, 2))
+        assertEquals(1, NumeroVideo.sugerir(listOf("Aula", "001 - A"), 0, 7))
+    }
+
+    @Test
+    fun numeroNaFrenteSoEmListaNumerada() {
+        assertTrue(NumeroVideo.numerada(da))
+        assertFalse(NumeroVideo.numerada(listOf("Aula 01", "Aula 02", "03 - Extra")))
+        assertFalse(NumeroVideo.numerada(emptyList()))
+        assertEquals("011", NumeroVideo.etiqueta(da[8]))       // 9º da lista, mas é o 011
+        assertEquals("s/nº", NumeroVideo.etiqueta(da.last()))
+    }
 }

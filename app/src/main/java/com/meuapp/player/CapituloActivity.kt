@@ -33,6 +33,10 @@ class CapituloActivity : AppCompatActivity() {
     /** Seções longas em que o usuário pediu "mostrar todos". */
     private val mostrarTudo = HashSet<String>()
     private var rolouParaAtual = false
+    /** Lista do VK numerada: mostra o número do nome ("003") em vez da posição. */
+    private var numerada = false
+    /** Vídeo → linha dele na tela (renomear troca só ela). */
+    private val linhas = HashMap<String, View>()
     /** Renomeações e ordenações do VK que esta tela já mostra. */
     private var nomesVistos = Vk.renomeados.size
     private var ordemVista = Vk.ordenacoes
@@ -116,9 +120,14 @@ class CapituloActivity : AppCompatActivity() {
         }.start()
     }
 
+    /** A lista do VK mudou de ordem por aqui: relê. */
+    private fun relerOrdem() { if (!isDestroyed) { ordemVista = Vk.ordenacoes; carregar(atualizar = false) } }
+
     private fun montar() {
         corpo.removeCallbacks(atualizador)
         corpo.removeAllViews()
+        linhas.clear()
+        numerada = Vk.eh(slug) && NumeroVideo.numerada(secoes.orEmpty().flatMap { it.videos }.map { it.nome })
         progressoTxt = null; progressoBarra = null
 
         // barra de cima
@@ -145,7 +154,21 @@ class CapituloActivity : AppCompatActivity() {
             mais = icone(R.drawable.ms_mais_opcoes, "Mais opções") {
                 android.widget.PopupMenu(this, mais).apply {
                     menu.add(0, 1, 0, "Copiar lista de títulos")
-                    setOnMenuItemClickListener { if (it.itemId == 1) copiarTitulos(); true }
+                    // lista da própria conta no VK: ordenar e recuperar daqui mesmo
+                    val lista = Vk.listaPropria(this@CapituloActivity, slug, capId)
+                    val nome = cap?.nome?.takeIf { it.isNotBlank() } ?: "esta lista"
+                    if (lista != null) {
+                        menu.add(0, 2, 1, "Ordenar lista pelo nome")
+                        menu.add(0, 3, 2, "Recuperar vídeos que saíram da lista")
+                    }
+                    setOnMenuItemClickListener {
+                        when (it.itemId) {
+                            1 -> copiarTitulos()
+                            2 -> PainelNuvem.confirmarOrdenacao(this@CapituloActivity, lista!!, nome, ::relerOrdem)
+                            3 -> PainelNuvem.procurarQueFaltam(this@CapituloActivity, lista!!, nome, ::relerOrdem)
+                        }
+                        true
+                    }
                 }.show()
             }
             topo.addView(mais, LinearLayout.LayoutParams(dp(44), dp(44)))
@@ -387,7 +410,7 @@ class CapituloActivity : AppCompatActivity() {
         bt.addView(Ui.texto(this, when { terminou -> "Rever do início"; !comecou -> "Começar"; else -> "Continuar" }, 16f, R.color.mp_sobre_destaque, true))
         if (!terminou && vAlvo != null && secAlvo != null) {
             val n = secAlvo.videos.indexOf(vAlvo) + 1
-            val onde = (if (s.size > 1) secAlvo.titulo.trim() + "  ·  " else "") + "$n. " + Nomes.curto(vAlvo.nome, secAlvo.titulo) +
+            val onde = (if (s.size > 1) secAlvo.titulo.trim() + "  ·  " else "") + (if (numerada) "${NumeroVideo.etiqueta(vAlvo.nome)}  ·  " else "$n. ") + Nomes.curto(vAlvo.nome, secAlvo.titulo) +
                 (if (retomar) "  ·  de ${Nomes.tempo(((estado[alvo]?.posicao ?: 0) / 1000).toInt())}" else "")
             bt.addView(Ui.texto(this, onde, 13f, R.color.mp_sobre_destaque).apply { alpha = 0.85f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         }
@@ -502,6 +525,9 @@ class CapituloActivity : AppCompatActivity() {
                 }
             }
             bloco.addView(cab)
+            // VK: ensina o gesto até a pessoa usar uma vez
+            if (s.size == 1 && Vk.eh(slug) && getSharedPreferences("ui", MODE_PRIVATE).getBoolean("dica_segurar_vk", true))
+                bloco.addView(Ui.texto(this, "Segure o dedo num vídeo para renomear", 12.5f, R.color.mp_texto2).apply { setPadding(dp(4), 0, dp(4), dp(8)) })
             bloco.addView(cartao)
             corpo.addView(bloco)
             if (sec === secAlvo && comecou) cabecalhoAlvo = bloco
@@ -730,7 +756,8 @@ class CapituloActivity : AppCompatActivity() {
     private fun linhaVideo(sec: Secao, v: VideoAula, ultimo: Boolean): View {
         val e = Progresso.de(this, v.id)
         val curto = Nomes.curto(v.nome, sec.titulo)
-        val num = (sec.videos.indexOf(v) + 1).toString()  // posição na seção (o número do nome é o da aula do curso)
+        val pos = (sec.videos.indexOf(v) + 1).toString()  // posição na seção (o número do nome é o da aula do curso)
+        val num = if (numerada) NumeroVideo.etiqueta(v.nome) else pos
         val l = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -739,7 +766,9 @@ class CapituloActivity : AppCompatActivity() {
             val toque = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
             if (ultimo) { setBackgroundColor(Ui.corAtivo(this@CapituloActivity)); foreground = toque } else background = toque
             setOnClickListener { tocar(v.id) }
+            if (Vk.eh(slug)) setOnLongClickListener { menuVideo(sec, v); true }
         }
+        linhas[v.id] = l
         // botão "aula concluída"
         val marca = ImageButton(this).apply {
             fun pintar(ok: Boolean) {
@@ -761,7 +790,7 @@ class CapituloActivity : AppCompatActivity() {
 
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, dp(8), 0) }
         // o número da posição, discreto; some quando o nome já começa com ele ("1 · Parte 01" vira "Parte 01")
-        val repete = num.isNotEmpty() && Regex("^(parte|aula|v[ií]deo|bloco)?\\s*0*$num\\b", RegexOption.IGNORE_CASE).containsMatchIn(curto)
+        val repete = num.isNotEmpty() && Regex("^(parte|aula|v[ií]deo|bloco)?\\s*0*${num.toIntOrNull() ?: pos}\\b", RegexOption.IGNORE_CASE).containsMatchIn(curto)
         val rotuloVideo: CharSequence = if (num.isEmpty() || repete) curto else android.text.SpannableString("$num  ·  $curto").apply {
             if (!ultimo) setSpan(android.text.style.ForegroundColorSpan(cor(R.color.mp_texto2)), 0, num.length + 3, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
@@ -807,6 +836,42 @@ class CapituloActivity : AppCompatActivity() {
             videos.drop(i + 1).firstOrNull { !Progresso.de(this, it.id).concluido }?.let { return it.id }
         }
         return videos.firstOrNull { !Progresso.de(this, it.id).concluido }?.id ?: videos.firstOrNull()?.id
+    }
+
+    // ---------------------------------------------------------------- VK: segurar um vídeo
+
+    private fun menuVideo(sec: Secao, v: VideoAula) {
+        // já descobriu o gesto: a dica some na próxima vez
+        getSharedPreferences("ui", MODE_PRIVATE).edit().putBoolean("dica_segurar_vk", false).apply()
+        MenuVideoVk.abrir(this, v.nome, listOfNotNull("${sec.videos.indexOf(v) + 1} de ${sec.videos.size}",
+            if (v.duracao > 0) Nomes.tempo(v.duracao) else null).joinToString("  ·  "),
+            renomear = { renomear(v.id) },
+            consertar = { MenuVideoVk.consertar(this, v.id, v.nome, slug, capId, v.duracao) })
+    }
+
+    private fun renomear(id: String) {
+        val videos = secoes.orEmpty().flatMap { it.videos }
+        RenomearVk(this, slug, capId, cap?.nome.orEmpty(), videos.map { it.id }, videos.map { it.nome },
+            aoRenomear = { qual, novo ->
+                nomesVistos = Vk.renomeados.size
+                secoes = secoes?.let { Vk.comNomesNovos(it, listOf(qual to novo)) }
+                // a mesma playlist aberta no player (ou tocando em segundo plano) muda junto, sem parar
+                if (qual in PlaylistAtual.itens) PlaylistAtual.trocarNome(qual, novo).let { PlaylistService.instancia?.trocarNome(qual, it) }
+                trocarLinha(qual)
+            },
+            aoFechar = { n -> if (n > 0) montar() },   // "Continuar" pode mostrar o nome antigo
+            aoOrdenar = ::relerOrdem).abrir(videos.indexOfFirst { it.id == id })
+    }
+
+    /** Refaz só a linha de um vídeo (a lista não sai do lugar). */
+    private fun trocarLinha(id: String) {
+        val velha = linhas[id] ?: return
+        val pai = velha.parent as? LinearLayout ?: return
+        val sec = secoes?.firstOrNull { s -> s.videos.any { it.id == id } } ?: return
+        val ultimo = Progresso.ultimo(this, slug)?.takeIf { it.first == capId }?.second
+        val onde = pai.indexOfChild(velha)
+        pai.removeViewAt(onde)
+        pai.addView(linhaVideo(sec, sec.videos.first { it.id == id }, id == ultimo), onde)
     }
 
     private fun tocar(videoId: String?, doZero: Boolean = false) {

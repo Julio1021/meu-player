@@ -53,6 +53,18 @@ object PlaylistAtual {
         else -> melhor[id]
     }
 
+    /** VK: o vídeo mudou de nome. Atualiza a playlist na memória e devolve o nome curto (o que o player mostra). */
+    fun trocarNome(id: String, novo: String): String {
+        val curto = Nomes.curto(novo, secaoDe[id].orEmpty())
+        itens[id]?.let { itens[id] = comTitulo(it, curto) }
+        secoes = Vk.comNomesNovos(secoes, listOf(id to novo))
+        return curto
+    }
+
+    /** O mesmo item com outro título (mesmo endereço: o player não recomeça). */
+    fun comTitulo(m: MediaItem, titulo: String): MediaItem =
+        m.buildUpon().setMediaMetadata(m.mediaMetadata.buildUpon().setTitle(titulo).setDisplayTitle(titulo).build()).build()
+
     /** O item na qualidade pedida (baixados tocam sempre do aparelho). */
     fun item(id: String, modo: String): MediaItem? {
         val base = itens[id] ?: return null
@@ -240,6 +252,13 @@ class PlaylistService : MediaSessionService() {
     /** A aula atual do VK está tocando pelo vídeo em partes (HLS)? */
     fun vkEmPartes(): Boolean =
         sessao?.player?.currentMediaItem?.localConfiguration?.uri?.toString()?.let { Vk.ehPseudo(it) && it.endsWith(".m3u8") } == true
+
+    /** VK: vídeo renomeado fora do player. Se ele está na playlist que toca, troca o nome lá, sem parar. */
+    fun trocarNome(id: String, titulo: String) {
+        val p = sessao?.player ?: return
+        val i = (0 until p.mediaItemCount).firstOrNull { p.getMediaItemAt(it).mediaId == id } ?: return
+        p.replaceMediaItem(i, PlaylistAtual.comTitulo(p.getMediaItemAt(i), titulo))
+    }
 
     /** Botão "Tentar de novo" da aula com defeito: link novo do VK. */
     fun tentarDeNovoVk() {

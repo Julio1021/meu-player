@@ -174,6 +174,9 @@ internal fun MainActivity.guardarAcesso(url: String?) {
 internal fun MainActivity.registrarRequisicao(request: WebResourceRequest) {
     val u = request.url.toString()
     val caminho = (request.url.path ?: "").lowercase()
+    if (request.method == "GET" && !request.isForMainFrame && TeraboxInvestigacao.eh(u)) synchronized(pedidosTb) {
+        pedidosTb.addLast(u); while (pedidosTb.size > 150) pedidosTb.removeFirst()
+    }
     when {
         caminho.endsWith(".m3u8") || u.contains(".m3u8", true) -> lembrar(m3u8Vistas, u)
         caminho.endsWith(".mpd") -> lembrar(mpdVistas, u)
@@ -491,6 +494,7 @@ internal fun MainActivity.investigarCurso() {
     if (VkInvestigacao.eh(webView.url ?: "")) { investigarVk(); return }
     if (FocusInvestigacao.eh(webView.url ?: "")) { investigarFocus(); return }
     if (OkInvestigacao.eh(webView.url ?: "")) { investigarOk(); return }
+    if (TeraboxInvestigacao.eh(webView.url ?: "")) { investigarTerabox(); return }
     val carregando = janelaCarregando("Investigando o curso…", "Lendo o índice e os dados que o site carregou")
     webView.evaluateJavascript("JSON.stringify({api:(window.__mpApi||[]).map(function(a){return [a.url,a.texto];})," +
         "todas:(window.__mpTodas||[]).map(function(a){return [a.url,a.tamanho,a.texto];}),cab:Object.keys(window.__mpCab||{})})") { bruto ->
@@ -538,6 +542,26 @@ internal fun MainActivity.investigarOk() {
         webView.evaluateJavascript(OkInvestigacao.JS_SONDA_LER) { s ->
             val pronto = runCatching { JSONObject(JSONTokener(s).nextValue() as String).optBoolean("pronto") }.getOrDefault(false)
             if (!pronto && System.currentTimeMillis() - inicio < 25_000) webView.postDelayed({ esperar() }, 700) else concluir(s)
+        }
+    }
+    webView.postDelayed({ esperar() }, 900)
+}
+
+/** TeraBox: como o site lista a pasta aberta e entrega um vídeo (só leitura, sem links nem login no relatório). */
+internal fun MainActivity.investigarTerabox() {
+    val carregando = janelaCarregando("Investigando o TeraBox…", "Lendo a pasta aberta e um vídeo dela (não muda nada na conta)")
+    val pagina = webView.url ?: ""
+    val vistos = synchronized(pedidosTb) { pedidosTb.toList() }
+    webView.evaluateJavascript(TeraboxInvestigacao.js(assets.open("terabox_sonda.js").bufferedReader().use { it.readText() }, vistos), null)
+    val inicio = System.currentTimeMillis()
+    fun esperar() {
+        webView.evaluateJavascript(TeraboxInvestigacao.JS_LER) { s ->
+            val pronto = runCatching { JSONObject(JSONTokener(s).nextValue() as String).optBoolean("pronto") }.getOrDefault(false)
+            if (!pronto && System.currentTimeMillis() - inicio < 60_000) { webView.postDelayed({ esperar() }, 700); return@evaluateJavascript }
+            Investigacao.relatorio = runCatching { TeraboxInvestigacao.executar(pagina, s) }
+                .getOrElse { e -> "INVESTIGAÇÃO — TERABOX\nFalhou: ${e.javaClass.simpleName}: ${e.message}" }
+            carregando.dismiss()
+            if (!isDestroyed) startActivity(Intent(this, InvestigacaoActivity::class.java))
         }
     }
     webView.postDelayed({ esperar() }, 900)

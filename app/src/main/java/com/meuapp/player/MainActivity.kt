@@ -335,6 +335,8 @@ class MainActivity : AppCompatActivity() {
     internal val recentes = ArrayDeque<String>()
     internal val pedidosPanda = ArrayDeque<String>()
     internal val pedidosOk = ArrayDeque<String>()
+    /** Endereços que a página do TeraBox pediu (só na memória, para a investigação). */
+    internal val pedidosTb = ArrayDeque<String>()
 
     /** Altura (ex.: 720) da qualidade fixada pelo usuário; 0 = automática. */
     @Volatile internal var alvoAltura = 0

@@ -355,7 +355,8 @@ object PainelNuvem {
             // marca sozinho só quando há um único candidato para o número e é certo que não está em outra lista
             val marcas = b.achados.map { x ->
                 com.google.android.material.checkbox.MaterialCheckBox(a).apply {
-                    text = x.video.titulo + (if (x.duracao > 0) "  ·  ${Nomes.tempo(x.duracao)}" else "")
+                    text = x.video.titulo + (if (x.duracao > 0) "  ·  ${Nomes.tempo(x.duracao)}" else "") +
+                        (if (x.semLista) "" else "\n(o VK não confirmou se está em outra lista)")
                     isChecked = x.semLista && b.achados.count { it.numero == x.numero } == 1
                     setTextColor(Ui.cor(a, R.color.mp_texto)); textSize = 14.5f
                     setPadding(paddingLeft, dp(a, 6), paddingRight, dp(a, 6))
@@ -363,7 +364,7 @@ object PainelNuvem {
             }
             val caixa = LinearLayout(a).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(a, 20), dp(a, 4), dp(a, 20), 0)
-                addView(Ui.texto(a, (if (b.faltam.isEmpty()) "" else "Faltam na lista: ${numeros(b.faltam)}. ") + "Achei na sua conta, fora de qualquer lista:", 14f, R.color.mp_texto2)
+                addView(Ui.texto(a, (if (b.faltam.isEmpty()) "" else "Faltam na lista: ${numeros(b.faltam)}. ") + "Achei na sua conta, fora das outras listas:", 14f, R.color.mp_texto2)
                     .apply { setPadding(0, 0, 0, dp(a, 6)) })
                 marcas.forEach { addView(it) }
                 if (b.naoAchados.isNotEmpty()) addView(Ui.texto(a, "Não achei: ${numeros(b.naoAchados)}.", 13.5f, R.color.mp_alerta).apply { setPadding(0, dp(a, 6), 0, 0) })

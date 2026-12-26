@@ -530,7 +530,8 @@ object Saude {
         if (maior == 0) return Etapa("Navegador interno", Estado.PULADO, texto)
         if (!CompatSite.precisa(ctx)) return Etapa("Navegador interno", Estado.OK, texto)
         val compat = CompatSite.ligado(ctx)
-        val travado = if (doFabricante) " — o fabricante não deixa atualizar" else " (antigo)"
+        val travado = (if (doFabricante) " — o fabricante não deixa atualizar" else " (antigo)") +
+            if (CompatSite.complementos) " · Complementos de JavaScript ligados (comandos novos que faltam no navegador)" else ""
         return when {
             compat -> Etapa("Navegador interno", Estado.OK, "$texto$travado · Modo compatível ligado: o app converte o visual dos sites modernos" +
                 if (CompatSite.convertidos > 0) " (${CompatSite.convertidos} arquivo${if (CompatSite.convertidos == 1) "" else "s"} nesta sessão)" else "")

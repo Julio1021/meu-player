@@ -22,6 +22,8 @@ object CompatSite {
     @Volatile private var versao = -1
     @Volatile var convertidos = 0
         private set
+    /** Os complementos de JavaScript para navegador antigo estão ligados na aba Site. */
+    @Volatile var complementos = false
 
     /** Versão principal do navegador interno (0 = desconhecida). */
     fun versaoNavegador(ctx: Context): Int {

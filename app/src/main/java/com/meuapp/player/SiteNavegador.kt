@@ -81,6 +81,17 @@ internal fun MainActivity.configurarWebView() {
     }
 
     webView.addJavascriptInterface(Ponte(), "MeuPlayerApp")
+    // Navegador interno antigo (ex.: WebView 91 travado pelo fabricante): ensina os comandos novos de
+    // JavaScript que os sites passaram a usar (ex.: .at(), que deixava o curso do CJ em branco).
+    // Vem antes dos scripts do site; cada complemento só entra se o comando faltar.
+    if (CompatSite.precisa(this) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        runCatching {
+            WebViewCompat.addDocumentStartJavaScript(
+                webView, assets.open("complementos.js").bufferedReader().use { it.readText() }, setOf("*")
+            )
+            CompatSite.complementos = true
+        }
+    }
     // Lê as respostas do site (antes dos scripts dele) procurando links de vídeo/download.
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
         runCatching {

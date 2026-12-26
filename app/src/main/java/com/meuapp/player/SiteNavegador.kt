@@ -84,14 +84,13 @@ internal fun MainActivity.configurarWebView() {
     // Navegador interno antigo (ex.: WebView 91 travado pelo fabricante): ensina os comandos novos de
     // JavaScript que os sites passaram a usar (ex.: .at(), que deixava o curso do CJ em branco).
     // Vem antes dos scripts do site; cada complemento só entra se o comando faltar.
-    if (CompatSite.precisa(this) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-        runCatching {
-            WebViewCompat.addDocumentStartJavaScript(
-                webView, assets.open("complementos.js").bufferedReader().use { it.readText() }, setOf("*")
-            )
-            CompatSite.complementos = true
-        }
+    // Dois caminhos: antes da página (se o navegador oferecer) e, em qualquer navegador, quando a página
+    // começa a abrir, durante o carregamento, ao terminar e ao trocar de tela sem recarregar (entra uma vez só).
+    val complementos = CompatSite.codigoComplementos(this)
+    if (complementos != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        runCatching { WebViewCompat.addDocumentStartJavaScript(webView, complementos, setOf("*")) }
     }
+    fun complementar(v: WebView?) { if (complementos != null) runCatching { v?.evaluateJavascript(complementos, null) } }
     // Lê as respostas do site (antes dos scripts dele) procurando links de vídeo/download.
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
         runCatching {
@@ -125,6 +124,7 @@ internal fun MainActivity.configurarWebView() {
                 Midia.estado = null
                 PlayerService.atualizar(this@configurarWebView)
             }
+            complementar(view)
             if (temBarraSite) barraSite.aoComecar(url)
             bloqueados = 0
             if (playerAberto) {
@@ -171,6 +171,7 @@ internal fun MainActivity.configurarWebView() {
         // Chamado também na navegação interna do site (sem recarregar a página).
         override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
             super.doUpdateVisitedHistory(view, url, isReload)
+            complementar(view)
             if (temBarraSite) barraSite.aoMudarEndereco(url)
             if (url != null && (url.startsWith("https://") || url.startsWith("http://"))) {
                 getSharedPreferences("ui", android.content.Context.MODE_PRIVATE).edit().putString("ultimaPagina", url).apply()
@@ -180,6 +181,7 @@ internal fun MainActivity.configurarWebView() {
 
         override fun onPageFinished(view: WebView?, url: String?) {
             super.onPageFinished(view, url)
+            complementar(view)
             if (temBarraSite) barraSite.aoTerminar(url)
             principal.postDelayed({ guardarAcesso(webView.url) }, 4000)
             // celular lento: o login que a página guarda pode demorar mais; lê de novo (só se ainda na mesma página)
@@ -325,6 +327,7 @@ internal fun MainActivity.configurarWebView() {
         }
 
         override fun onProgressChanged(view: WebView?, newProgress: Int) {
+            if (newProgress < 100) complementar(view)
             if (temBarraSite) barraSite.aoProgresso(newProgress)
         }
 

@@ -531,7 +531,12 @@ object Saude {
         if (!CompatSite.precisa(ctx)) return Etapa("Navegador interno", Estado.OK, texto)
         val compat = CompatSite.ligado(ctx)
         val travado = (if (doFabricante) " — o fabricante não deixa atualizar" else " (antigo)") +
-            if (CompatSite.complementos) " · Complementos de JavaScript ligados (comandos novos que faltam no navegador)" else ""
+            when {
+                CompatSite.complementosAtivos.isNotEmpty() -> " · Complementos de JavaScript ativos em " +
+                    CompatSite.complementosAtivos.entries.sortedBy { it.key }.take(6).joinToString(", ") { "${it.key} (${it.value} comandos adicionados)" }
+                CompatSite.complementos -> " · Complementos de JavaScript prontos (nenhuma página da aba Site avisou ainda nesta sessão)"
+                else -> ""
+            }
         return when {
             compat -> Etapa("Navegador interno", Estado.OK, "$texto$travado · Modo compatível ligado: o app converte o visual dos sites modernos" +
                 if (CompatSite.convertidos > 0) " (${CompatSite.convertidos} arquivo${if (CompatSite.convertidos == 1) "" else "s"} nesta sessão)" else "")

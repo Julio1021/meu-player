@@ -24,6 +24,17 @@ object CompatSite {
         private set
     /** Os complementos de JavaScript para navegador antigo estão ligados na aba Site. */
     @Volatile var complementos = false
+    /** Páginas que avisaram que os complementos estão ativos: site → quantos comandos foram adicionados. */
+    val complementosAtivos = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    @Volatile private var jsComplementos: String? = null
+    /** O código dos complementos (só em navegador antigo; null nos atualizados). */
+    fun codigoComplementos(ctx: Context): String? {
+        if (!precisa(ctx)) return null
+        jsComplementos?.let { return it }
+        return runCatching { ctx.assets.open("complementos.js").bufferedReader().use { it.readText() } }
+            .getOrNull()?.also { jsComplementos = it; complementos = true }
+    }
 
     /** Versão principal do navegador interno (0 = desconhecida). */
     fun versaoNavegador(ctx: Context): Int {

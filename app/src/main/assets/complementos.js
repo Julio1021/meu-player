@@ -5,9 +5,10 @@
   if (window.__mpComplementos) return;
   window.__mpComplementos = true;
 
+  var adicionados = 0;
   function def(obj, nome, valor) {
     if (!obj || nome in obj) return;
-    try { Object.defineProperty(obj, nome, { value: valor, writable: true, configurable: true, enumerable: false }); } catch (e) {}
+    try { Object.defineProperty(obj, nome, { value: valor, writable: true, configurable: true, enumerable: false }); adicionados++; } catch (e) {}
   }
   function inteiro(n) { n = Math.trunc(+n) || 0; return n; }
 
@@ -150,4 +151,10 @@
   // String.prototype.isWellFormed / toWellFormed — Chrome 111
   def(String.prototype, 'isWellFormed', function () { return !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(String(this)); });
   def(String.prototype, 'toWellFormed', function () { return String(this).replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|([^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/g, function (m, a) { return a === undefined ? '\uFFFD' : a + '\uFFFD'; }); });
+
+  // avisa o app que os complementos estão ativos nesta página (só a página principal, para a Saúde)
+  try {
+    if (window.top === window && window.MeuPlayerApp && MeuPlayerApp.complementosAtivos)
+      MeuPlayerApp.complementosAtivos(String(location.host || ''), adicionados);
+  } catch (e) {}
 })();

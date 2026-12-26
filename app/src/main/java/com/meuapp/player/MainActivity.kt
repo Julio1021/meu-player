@@ -151,6 +151,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class Ponte {
+        /** A página avisou que os complementos para navegador antigo estão ativos (para a Saúde). */
+        @JavascriptInterface
+        fun complementosAtivos(site: String?, adicionados: Int) {
+            val s = site?.takeIf { it.isNotBlank() }?.take(80) ?: return
+            CompatSite.complementosAtivos[s] = adicionados
+        }
+
         @JavascriptInterface
         fun playerAberto(aberto: Boolean) = runOnUiThread {
             playerAberto = aberto

@@ -25,7 +25,7 @@ object TeraboxQualidade {
         val falhaPassageira get() = itens.any { !it.veio && it.motivo == Terabox.POR_INTERNET }
     }
 
-    enum class Veredito { MELHOR, HA_MAIOR, LIMITE_SITE, SEM_ORIGINAL, INCERTO }
+    enum class Veredito { MELHOR, QUASE_IGUAL, HA_MAIOR, LIMITE_SITE, SEM_ORIGINAL, INCERTO }
 
     /** Mesma altura, com folga para arredondamentos (1088 × 1080, 478 × 480). */
     private fun alcanca(a: Int, b: Int) = a >= b * 95 / 100
@@ -38,6 +38,8 @@ object TeraboxQualidade {
             melhor > 0 && !alcanca(atual, melhor) -> Veredito.HA_MAIOR
             original <= 0 -> Veredito.SEM_ORIGINAL
             alcanca(atual, original) -> Veredito.MELHOR
+            // original pequeno: não há 720p/1080p para existir, e a diferença mal aparece no celular
+            original <= 480 && atual >= original * 85 / 100 -> Veredito.QUASE_IGUAL
             melhor <= 0 -> Veredito.INCERTO
             else -> Veredito.LIMITE_SITE
         }
@@ -111,8 +113,17 @@ object TeraboxQualidade {
         return if (n.size == 2) par(n[0], n[1]) else null
     }
 
+    /** Endereço final do arquivo original (depois dos redirecionamentos) e o tamanho. */
+    fun linkOriginal(ctx: Context, pseudo: String): Pair<String, Long> {
+        val info = Terabox.dadosDoArquivo(ctx, pseudo)
+        val l = Leitor(ctx, info.optString("dlink").takeIf { it.startsWith("https://") } ?: throw IOException("O TeraBox não liberou o arquivo original."))
+        l.ler(0, 8) ?: throw IOException("O arquivo original veio vazio.")
+        return l.url to (if (l.total > 0) l.total else info.optLong("size"))
+    }
+
     /** Lê trechos do arquivo (64 KB por pedido). Servidor que não aceita trecho: desiste, para nunca baixar o vídeo. */
     private class Leitor(val ctx: Context, var url: String) {
+        var total = 0L; private set
         private var ini = -1L; private var bloco = ByteArray(0); private var pedidos = 0
         fun ler(pos: Long, n: Int): ByteArray? {
             if (ini < 0 || pos < ini || pos + n > ini + bloco.size) { bloco = pedir(pos); ini = pos }
@@ -131,6 +142,7 @@ object TeraboxQualidade {
                     val cod = c.responseCode
                     if (cod in 300..399) { url = URL(URL(url), c.getHeaderField("Location") ?: throw IOException("redirecionamento sem destino")).toString(); continue }
                     if (cod != 206) throw IOException("o TeraBox não deixou ler o arquivo original (HTTP $cod)")
+                    total = c.getHeaderField("Content-Range")?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: total
                     return lerAte(c, 65536)
                 } finally { c.disconnect() }
             }
@@ -180,6 +192,7 @@ object TeraboxQualidade {
         val v = veredito(tocando, r.melhor, r.original)
         val titulo = when (v) {
             Veredito.MELHOR -> "É a melhor qualidade"
+            Veredito.QUASE_IGUAL -> "Praticamente igual ao original"
             Veredito.HA_MAIOR -> "Dá para melhorar"
             Veredito.LIMITE_SITE -> if (r.falhaPassageira) "Não deu para ter certeza" else "É a melhor que o TeraBox entrega"
             Veredito.SEM_ORIGINAL -> if (r.falhaPassageira) "Não deu para ter certeza" else "É a maior que o TeraBox entregou"
@@ -191,6 +204,7 @@ object TeraboxQualidade {
         r.itens.forEach { i -> sb.append("${i.pedida}p: " + (if (!i.veio) i.motivo else if (i.altura > 0) "entregou, com imagem de ${i.altura}p" else "entregou") + "\n") }
         sb.append("\n").append(when (v) {
             Veredito.MELHOR -> "A imagem é igual à do arquivo original."
+            Veredito.QUASE_IGUAL -> "O original é ${r.original}p. Não existe versão maior desta aula."
             Veredito.HA_MAIOR -> if (maxima) "Há uma versão maior que a que está tocando. Toque em \"Tocar na maior\"."
                 else "Há uma versão maior, mas o app está em qualidade econômica. Para usar a maior, escolha Automática ou Máxima."
             Veredito.LIMITE_SITE -> if (r.falhaPassageira) "O original é maior, mas a internet falhou ao pedir uma das qualidades. Confira de novo daqui a pouco."

@@ -481,6 +481,37 @@ internal fun PlaylistPlayerActivity.escolherQualidade() {
         .show()
 }
 
+/** TeraBox: tocar o arquivo original da aula — só no Wi-Fi, mostrando o tamanho antes. */
+internal fun PlaylistPlayerActivity.perguntarOriginalTerabox() {
+    val id = controle?.currentMediaItem?.mediaId ?: return
+    val u = PlaylistAtual.itens[id]?.localConfiguration?.uri?.toString()?.takeIf { Terabox.ehPseudo(it) } ?: return
+    fun janela() = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    if (Qualidade.redeMedida(this)) {
+        janela().setTitle("Conecte ao Wi-Fi").setMessage("O arquivo original é grande e só toca no Wi-Fi.").setPositiveButton("Ok", null).show()
+        return
+    }
+    val d = janela().setTitle("Abrindo o original…").setMessage("Conferindo o arquivo no TeraBox.").setNegativeButton("Cancelar", null).show()
+    Thread {
+        val r = runCatching { Terabox.abrirOriginal(applicationContext, u) }
+        runOnUiThread {
+            if (isDestroyed || !d.isShowing) return@runOnUiThread
+            d.dismiss()
+            if (controle?.currentMediaItem?.mediaId != id) return@runOnUiThread
+            r.onFailure { e ->
+                Registro.info(applicationContext, "TeraBox", "original não abriu: ${e.message}")
+                janela().setTitle("Não deu para abrir o original").setMessage(e.message ?: "Erro desconhecido.").setPositiveButton("Ok", null).show()
+            }
+            r.onSuccess { (_, bytes) ->
+                janela().setTitle("Tocar o arquivo original?")
+                    .setMessage((if (bytes > 0) "Ele tem ${HlsCliente.tamanhoTexto(bytes)}. " else "") +
+                        "O player carrega aos poucos, só no Wi-Fi. Se o Wi-Fi cair, o app volta ao vídeo em partes e não usa os dados móveis para o original.")
+                    .setPositiveButton("Tocar") { _, _ -> erroPainel.visibility = View.GONE; PlaylistService.instancia?.tocarOriginalTerabox() }
+                    .setNegativeButton("Cancelar", null).show()
+            }
+        }
+    }.start()
+}
+
 /** TeraBox: a aula está na melhor qualidade? Compara o que toca, o que o site entrega e o arquivo original. */
 internal fun PlaylistPlayerActivity.conferirQualidadeTerabox() {
     val id = controle?.currentMediaItem?.mediaId ?: return

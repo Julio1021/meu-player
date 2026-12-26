@@ -42,6 +42,13 @@ object Terabox {
     class PastaSumiu(msg: String) : IOException(msg)
     class Cancelado : IOException("Cancelado")
 
+    /**
+     * O TeraBox ainda está preparando o vídeo para assistir em partes (acontece na 1ª vez, e demora mais
+     * em aulas grandes). [prontos] de [total] segundos já saíram (0 = não informou). [detalhe] = o que ele respondeu.
+     */
+    class Preparando(val id: String, val prontos: Int, val total: Int, val detalhe: String) :
+        IOException("O TeraBox ainda está preparando este vídeo" + (if (prontos > 0 && total > 0) " (${prontos / 60} de ${total / 60} min prontos)" else "") + ".")
+
     @Volatile private var app: Context? = null
     fun iniciar(ctx: Context) { app = ctx.applicationContext }
 
@@ -133,7 +140,6 @@ object Terabox {
         return when {
             e == -6 || r.codigo == 401 -> SemLogin("O TeraBox pediu login. Entre nele pela aba Site e tente de novo.")
             e == -9 || e == 31066 -> PastaSumiu("$oque não está mais no mesmo lugar no TeraBox. Se mudou de nome ou de pasta, atualize a playlist.")
-            e == 31341 -> IOException("O TeraBox ainda está preparando este vídeo. Tente daqui a alguns minutos.")
             else -> IOException("O TeraBox não respondeu como esperado (${motivo(r)}). Abra o TeraBox na aba Site, espere carregar e tente de novo.")
         }
     }
@@ -437,7 +443,18 @@ object Terabox {
     internal const val POR_INTERNET = "a internet falhou"
 
     /** Uma qualidade pedida: as partes, ou o motivo. [recusa] = o TeraBox disse não (não foi falha passageira). */
-    internal class Tentativa(val altura: Int, val partes: Partes?, val motivo: String, val recusa: Boolean, val erro: IOException?)
+    internal class Tentativa(val altura: Int, val partes: Partes?, val motivo: String, val recusa: Boolean, val erro: IOException?,
+                             val preparando: Boolean = false, val parcial: Partes? = null)
+
+    /**
+     * A lista cobre a aula? Com a marca de fim, basta chegar perto da duração; sem a marca, tem que cobrir
+     * praticamente tudo (o TeraBox às vezes demora a marcar o fim). Testada.
+     */
+    internal fun pronta(segundos: Int, temFim: Boolean, dur: Int) =
+        if (dur <= 60) temFim else segundos >= dur * (if (temFim) 90 else 97) / 100
+
+    private const val FIM = "#EXT-X-ENDLIST"
+    private fun comFim(t: String) = if (FIM in t) t else t.trimEnd() + "\n$FIM\n"
 
     private fun caminhoDe(pseudo: String) = parametro(pseudo, "p") ?: throw IOException("Endereço do vídeo incompleto. Atualize a playlist.")
 
@@ -454,12 +471,11 @@ object Terabox {
         if (p == null) {
             val e = errno(r)
             val passageira = r.codigo >= 500 || r.codigo == 429 || e == 31341
-            return Tentativa(h, null, if (e == 31341) "ainda está sendo preparada" else "o TeraBox não entregou (${motivo(r)})", !passageira, erro(r, "O vídeo"))
+            return Tentativa(h, null, if (e == 31341) "ainda está sendo preparada" else "o TeraBox não entregou (${motivo(r)})", !passageira, erro(r, "O vídeo"), preparando = e == 31341)
         }
         // versão cortada ou ainda sendo preparada não serve (o vídeo pararia no meio)
-        if (!p.completa) return Tentativa(h, null, "ainda está sendo preparada", false, IOException("O TeraBox ainda está preparando este vídeo. Tente daqui a alguns minutos."))
-        if (dur > 60 && p.segundos < dur * 9 / 10) return Tentativa(h, null, "veio cortada (${p.segundos / 60} de ${dur / 60} min)", true,
-            IOException("O TeraBox entregou só ${p.segundos / 60} dos ${dur / 60} min deste vídeo."))
+        if (!pronta(p.segundos, p.completa, dur)) return Tentativa(h, null, "ainda está sendo preparada (${p.segundos / 60} de ${dur / 60} min)", false,
+            IOException("vídeo incompleto"), preparando = true, parcial = p)
         return Tentativa(h, p, "", false, null)
     }
 
@@ -479,6 +495,45 @@ object Terabox {
     private fun pedirSimples(ctx: Context, url: String): Resposta =
         if (peloNavegador) TeraWeb.pegar(ctx, origem(ctx), url, ua(ctx)).let { Resposta(it.first, it.second) } else direto(ctx, url)
 
+    // ---- aula ainda sendo preparada
+
+    /** Últimas respostas "preparando" (20 s): o player insiste sozinho e não precisa repetir o pedido. */
+    private val emPreparo = ConcurrentHashMap<String, Pair<Long, Preparando>>()
+    /** A pessoa pediu para tocar o que já está pronto: vídeo → mínimo de segundos prontos para começar. */
+    private val aceitaParte = ConcurrentHashMap<String, Int>()
+    /** Vídeos que estão tocando só uma parte → duração verdadeira, em ms. */
+    private val incompletos = ConcurrentHashMap<String, Long>()
+
+    fun mediaIdDe(pseudo: String) = "tb-" + pseudo.removePrefix(MP).substringBefore('/')
+    private fun idDe(mediaId: String?) = mediaId?.takeIf { it.startsWith("tb-") }?.removePrefix("tb-")
+    fun aceitarParte(mediaId: String, minimo: Int) { idDe(mediaId)?.let { aceitaParte[it] = minimo; esquecer(mediaId) } }
+    /** Duração verdadeira (ms) se o que está tocando é só a parte pronta; null = o vídeo está inteiro. */
+    fun duracaoVerdadeira(mediaId: String?): Long? = idDe(mediaId)?.let { incompletos[it] }
+
+    // ---- arquivo original: só no Wi-Fi e só quando a pessoa escolhe
+
+    private class Original(val url: String, val rede: String, val vale: Long)
+    private val originais = ConcurrentHashMap<String, Original>()
+    fun ehOriginal(u: String?) = ehPseudo(u) && "/orig.mp4" in u!!
+    fun enderecoOriginal(pseudo: String) = pseudo.replace(Regex("/[a-z]+\\.m3u8\\?"), "/orig.mp4?").substringBefore("&r=")
+
+    /** Link atual do arquivo original e o tamanho (0 = desconhecido). Confere que ele aceita ser lido aos poucos. */
+    fun abrirOriginal(ctx: Context, pseudo: String): Pair<String, Long> {
+        if (Qualidade.redeMedida(ctx)) throw IOException("O arquivo original só toca no Wi-Fi.")
+        val (url, bytes) = TeraboxQualidade.linkOriginal(ctx, pseudo)
+        originais[pseudo.removePrefix(MP).substringBefore('/')] = Original(url, redeAtual(ctx), System.currentTimeMillis() + 20 * 60_000L)
+        return url to bytes
+    }
+
+    fun originalParaPlayer(ctx: Context, u: String): String {
+        if (Qualidade.redeMedida(ctx)) throw IOException("O arquivo original só toca no Wi-Fi.")
+        return originais[u.removePrefix(MP).substringBefore('/')]?.takeIf { it.rede == redeAtual(ctx) && System.currentTimeMillis() < it.vale }?.url ?: abrirOriginal(ctx, u).first
+    }
+
+    /** Troca geral de qualidade: a aula que já está neste endereço (renovado, ou o original no Wi-Fi) não recomeça. Testada. */
+    internal fun manter(atual: String?, novo: String?, dados: Boolean, trocouModo: Boolean): Boolean =
+        ehPseudo(atual) && (atual!!.substringBefore("&r=") == novo || (ehOriginal(atual) && !dados && !trocouModo))
+
     /** Pede ao TeraBox a lista de partes do vídeo e devolve o arquivo (no celular) que o player abre. */
     fun listaParaPlayer(ctx: Context, pseudo: String): String {
         val id = pseudo.removePrefix(MP).substringBefore('/')
@@ -487,6 +542,7 @@ object Terabox {
         val dados = Qualidade.redeMedida(ctx)
         val chave = "$id|$q|$dados"
         listas[chave]?.let { l -> if (l.rede == rede && System.currentTimeMillis() < l.vale && l.arquivo.exists()) return android.net.Uri.fromFile(l.arquivo).toString() }
+        emPreparo[chave]?.let { (t, e) -> if (System.currentTimeMillis() - t < 20_000L) throw e }
         val pasta = mae(caminhoDe(pseudo))
         val ordem = alturas(q, dados, listOf(1080, 720).filter { recusada(pasta, it) }.toSet())
         val antes = peloNavegador
@@ -503,16 +559,28 @@ object Terabox {
             if (boa?.altura?.let { it <= 480 } != false) tentar(ctx, pseudo, h).let { t -> feitas.removeAll { it.altura == h }; if (t.partes != null) boa = t else feitas += t }
         }
         feitas.filter { it.altura > 480 && it.recusa }.forEach { anotarRecusa(pasta, it.altura, id) }
-        val b = boa ?: throw (feitas.lastOrNull { it.altura <= 480 }?.erro ?: IOException("O TeraBox não entregou este vídeo."))
-        val p = b.partes!!
+        // nenhuma inteira, mas alguma sendo preparada: toca a parte pronta (se a pessoa pediu) ou avisa e espera
+        val emEspera = if (boa != null) emptyList() else feitas.filter { it.preparando && it.altura <= 480 }
+        val maior = emEspera.mapNotNull { x -> x.parcial?.let { x to it } }.maxByOrNull { it.second.segundos }
+        val total = parametro(pseudo, "d")?.toIntOrNull() ?: 0
+        val minimo = aceitaParte[id]
+        val parte = maior?.takeIf { minimo != null && it.second.segundos >= minimo }
+        if (emEspera.isNotEmpty() && parte == null) {
+            val e = Preparando(id, maior?.second?.segundos ?: 0, total, feitas.joinToString(" · ") { "${it.altura}p: ${it.motivo}" })
+            emPreparo[chave] = System.currentTimeMillis() to e
+            throw e
+        }
+        if (parte != null) incompletos[id] = total * 1000L else if (boa != null) { incompletos.remove(id); aceitaParte.remove(id) }
+        val b = boa ?: parte?.first ?: throw (feitas.firstOrNull { it.altura <= 480 }?.erro ?: IOException("O TeraBox não entregou este vídeo."))
+        val p = b.partes ?: parte!!.second
         val dir = File(ctx.cacheDir, "terabox").apply { mkdirs() }
         dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 24 * 3600_000L }?.forEach { it.delete() }
         val f = File(dir, "$id-$q-${System.currentTimeMillis()}.m3u8")
-        f.writeText(p.texto)
+        f.writeText(comFim(p.texto))
         // uma maior falhou só por um momento: a próxima abertura desta aula já tenta de novo
-        val passageira = feitas.any { it.altura > b.altura && !it.recusa }
+        val passageira = parte != null || feitas.any { it.altura > b.altura && !it.recusa }
         listas[chave] = Lista(f, rede, System.currentTimeMillis() + if (passageira) 60_000L else 60 * 60_000L)
-        Registro.info(ctx, "TeraBox", "vídeo $id: em partes, pedido ${b.altura}p (${p.quantas} partes, ${p.segundos / 60} min)" + (if (dados) " · dados móveis" else "") +
+        Registro.info(ctx, "TeraBox", "vídeo $id: em partes, pedido ${b.altura}p (${p.quantas} partes, ${p.segundos / 60} min)" + (if (parte != null) " · só a parte pronta, de ${total / 60} min" else "") + (if (dados) " · dados móveis" else "") +
             feitas.filter { it.altura > b.altura }.joinToString("") { " · ${it.altura}p: ${it.motivo}" })
         return android.net.Uri.fromFile(f).toString()
     }
@@ -529,6 +597,8 @@ object Terabox {
     fun esquecer(u: String?) {
         val id = when { u == null -> return; ehPseudo(u) -> u.removePrefix(MP).substringBefore('/'); u.startsWith("tb-") -> u.removePrefix("tb-"); else -> return }
         listas.keys.filter { it.startsWith("$id|") }.forEach { listas.remove(it) }
+        emPreparo.keys.filter { it.startsWith("$id|") }.forEach { emPreparo.remove(it) }
+        originais.remove(id)
     }
 
     // ---------------------------------------------------------------- pasta aberta na aba Site

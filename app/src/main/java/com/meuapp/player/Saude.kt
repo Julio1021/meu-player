@@ -337,6 +337,7 @@ object Saude {
         val orig = if (r.original > 0) "original ${r.original}p" else "original não lido: ${r.semOriginal}"
         return when (TeraboxQualidade.veredito(0, r.melhor, r.original)) {
             TeraboxQualidade.Veredito.MELHOR -> Etapa("Qualidade máxima", Estado.OK, "${r.melhor}p, igual ao original")
+            TeraboxQualidade.Veredito.QUASE_IGUAL -> Etapa("Qualidade máxima", Estado.OK, "${r.melhor}p, praticamente igual ao original (${r.original}p)")
             TeraboxQualidade.Veredito.LIMITE_SITE -> Etapa("Qualidade máxima", Estado.AVISO, "$lista · $orig",
                 if (r.falhaPassageira) "A internet falhou em um dos pedidos: teste de novo." else "O TeraBox não entregou versão maior para assistir. Pode ser limite da conta.")
             else -> Etapa("Qualidade máxima", Estado.AVISO, "$lista · $orig", "Não deu para comparar com o arquivo original.")

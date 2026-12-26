@@ -293,7 +293,7 @@ internal fun PlaylistPlayerActivity.montarErro() {
     acoes.addView(acao("Tentar de novo", principal = true) {
         erroPainel.visibility = View.GONE
         val s = PlaylistService.instancia
-        if (erroVkDefeito && s != null) s.tentarDeNovoVk() else controle?.run { prepare(); play() }
+        if (erroVkDefeito && s != null) s.tentarDeNovoVk() else if (s?.tbEspera != null) s.conferirTerabox() else controle?.run { prepare(); play() }
     })
     // aula do VK com defeito no vídeo em partes: só troca se a pessoa pedir
     erroBtnArquivo = acao("Tocar pelo arquivo") {
@@ -303,7 +303,7 @@ internal fun PlaylistPlayerActivity.montarErro() {
     acoes.addView(erroBtnArquivo, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
     erroBtnCopiar = acao("Copiar detalhes") {
         getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
-            android.content.ClipData.newPlainText("Erro", "Meu Player ${versaoApp(this)}\n${erroTxt.text}\n${controle?.currentMediaItem?.localConfiguration?.uri}"))
+            android.content.ClipData.newPlainText("Erro", "Meu Player ${versaoApp(this)}\n${erroTitulo.text}\n${erroTxt.text}\n${PlaylistService.instancia?.tbEspera?.let { it.detalhe + "\n" }.orEmpty()}${controle?.currentMediaItem?.localConfiguration?.uri}"))
         Ui.aviso(this, "Detalhes copiados")
     }
     acoes.addView(erroBtnCopiar, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
@@ -322,5 +322,19 @@ internal fun PlaylistPlayerActivity.montarErro() {
         setOnClickListener { controle?.currentMediaItem?.let { consertarAulaVk(it) } }
     }
     erroPainel.addView(erroBtnConsertar)
+    // TeraBox ainda preparando: tocar o que já saiu, ou o arquivo original (só no Wi-Fi, com o tamanho na pergunta)
+    fun link(t: String, f: () -> Unit) = TextView(this).apply {
+        text = t; setTextColor(Color.WHITE); textSize = 13f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
+        paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+        setPadding(dp(8), dp(12), dp(8), dp(4))
+        setOnClickListener { f() }
+    }
+    erroLinkParte = link("Tocar os minutos prontos") { erroPainel.visibility = View.GONE; PlaylistService.instancia?.tocarParteTerabox() }
+    erroLinksTb = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; visibility = View.GONE
+        addView(erroLinkParte)
+        addView(link("Tocar o original…") { perguntarOriginalTerabox() })
+    }
+    erroPainel.addView(erroLinksTb)
     areaVideo.addView(erroPainel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(dp(16), 0, dp(16), 0) })
 }

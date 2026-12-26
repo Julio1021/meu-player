@@ -47,6 +47,8 @@ class TeraboxQualidadeTest {
         assertEquals(Veredito.MELHOR, TeraboxQualidade.veredito(720, 720, 720))
         assertEquals(Veredito.MELHOR, TeraboxQualidade.veredito(480, 480, 360))
         assertEquals(Veredito.HA_MAIOR, TeraboxQualidade.veredito(480, 720, 720))
+        assertEquals(Veredito.QUASE_IGUAL, TeraboxQualidade.veredito(424, 424, 480))
+        assertEquals(Veredito.LIMITE_SITE, TeraboxQualidade.veredito(360, 360, 480))
         assertEquals(Veredito.LIMITE_SITE, TeraboxQualidade.veredito(480, 480, 1080))
         assertEquals(Veredito.SEM_ORIGINAL, TeraboxQualidade.veredito(480, 480, 0))
         assertEquals(Veredito.INCERTO, TeraboxQualidade.veredito(0, 0, 720))

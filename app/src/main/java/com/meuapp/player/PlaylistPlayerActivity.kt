@@ -241,6 +241,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     internal lateinit var erroBtnCopiar: TextView
     internal lateinit var erroBtnConsertar: TextView
     internal var erroVkDefeito = false
+    internal lateinit var erroLinksTb: LinearLayout
+    internal lateinit var erroLinkParte: TextView
     internal var insetTopo = 0
     internal var insetBase = 0
     internal var listaMontadaPara = -1
@@ -683,7 +685,9 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             c.addListener(object : Player.Listener {
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                     if (playWhenReady) { esconderASeguir(); return }
-                    if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) fimDoVideo()
+                    if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
+                        // TeraBox: acabou só a parte pronta (o serviço continua sozinho)
+                        System.currentTimeMillis() - (PlaylistService.instancia?.fimDeParteEm ?: 0L) > 3_000) fimDoVideo()
                     atualizarTopo()
                 }
                 override fun onPlaybackParametersChanged(p: androidx.media3.common.PlaybackParameters) {
@@ -744,7 +748,17 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                     erroBtnArquivo.visibility = if (oferecerArquivo) View.VISIBLE else View.GONE
                     erroBtnCopiar.visibility = if (oferecerArquivo) View.GONE else View.VISIBLE
                     erroBtnConsertar.visibility = if (erroVkDefeito) View.VISIBLE else View.GONE
-                    if (erroVkDefeito) {
+                    // TeraBox ainda preparando a aula: aviso claro no lugar do erro técnico
+                    val tb = svc?.tbEspera?.takeIf { "tb-${it.id}" == controle?.currentMediaItem?.mediaId }
+                    erroLinksTb.visibility = if (tb != null) View.VISIBLE else View.GONE
+                    if (tb != null) {
+                        val pos = ((controle?.currentPosition ?: 0L) / 1000).toInt()
+                        erroTitulo.text = "O TeraBox está preparando esta aula"
+                        erroLinkParte.visibility = if (tb.prontos >= pos + 60) View.VISIBLE else View.GONE
+                        erroLinkParte.text = "Tocar os ${tb.prontos / 60} min prontos"
+                        erroTxt.text = (if (tb.prontos > 0) "${tb.prontos / 60} de ${tb.total / 60} min prontos. " else "Ele ainda não disse quanto falta. ") +
+                            "O app confere sozinho a cada 30 segundos."
+                    } else if (erroVkDefeito) {
                         val codigo = generateSequence(error as Throwable) { it.cause }.take(8)
                             .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
                         erroTxt.text = "O servidor de vídeo do VK respondeu com erro" + (codigo?.let { " ($it)" } ?: "") +

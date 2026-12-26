@@ -88,4 +88,25 @@ class TeraboxTest {
         assertTrue(Terabox.ehHostVideo("v4.freeterabox.com")); assertFalse(Terabox.ehHostVideo("vkvideo.ru"))
         assertNotNull(Terabox.nomeDe("/"))
     }
+
+    @Test fun listaProntaOuAindaEmPreparo() {
+        assertTrue(Terabox.pronta(5030, temFim = true, dur = 5030))
+        assertTrue("sem a marca de fim, mas inteira", Terabox.pronta(5020, temFim = false, dur = 5030))
+        assertFalse(Terabox.pronta(2400, temFim = false, dur = 5030))
+        assertFalse("marca de fim numa parte só", Terabox.pronta(2400, temFim = true, dur = 5030))
+        assertTrue(Terabox.pronta(30, temFim = true, dur = 0)); assertFalse(Terabox.pronta(30, temFim = false, dur = 0))
+    }
+
+    @Test fun originalSoNoWifi() {
+        val u = "https://www.terabox.com/mp/123/max.m3u8?d=5030&p=%2Fa.mp4"
+        val o = Terabox.enderecoOriginal("$u&r=55")
+        assertEquals("https://www.terabox.com/mp/123/orig.mp4?d=5030&p=%2Fa.mp4", o)
+        assertTrue(Terabox.ehOriginal(o) && !CursoApi.ehHls(o)); assertFalse(Terabox.ehOriginal(u))
+        assertEquals("tb-123", Terabox.mediaIdDe(o))
+        assertTrue(Terabox.manter(o, u, dados = false, trocouModo = false))
+        assertFalse("nos dados móveis, sai do original", Terabox.manter(o, u, dados = true, trocouModo = false))
+        assertFalse(Terabox.manter(o, u, dados = false, trocouModo = true))
+        assertTrue(Terabox.manter("$u&r=9", u, dados = true, trocouModo = true))
+        assertFalse(Terabox.manter("https://vkvideo.ru/mp/1/max.m3u8", u, dados = false, trocouModo = false))
+    }
 }

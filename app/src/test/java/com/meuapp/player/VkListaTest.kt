@@ -76,7 +76,8 @@ class VkListaTest {
         val r = arrumar(vk)
         assertEquals(certa, vk.lista)
         assertTrue(r.conferiu)
-        assertEquals(80, r.refeitos); assertEquals(80, vk.tirados); assertEquals(80, vk.postos)
+        // do 001 ao 079; o 080 já está em sequência com o 081 e nem sai da lista
+        assertEquals(79, r.refeitos); assertEquals(79, vk.tirados); assertEquals(79, vk.postos)
         assertTrue(r.repostos.isEmpty() && r.fora.isEmpty() && vk.anotados.isEmpty())
     }
 
@@ -166,7 +167,7 @@ class VkListaTest {
             val vk = VkFalso(baguncada).apply { engole = { x, k -> k == 1 && x == v(50) } }
             val r = arrumar(vk, parar = { n++ >= quando })
             assertEquals("parou em $quando", certa.toSet(), vk.lista.toSet())
-            assertEquals(quando < 80, r.parado)
+            assertEquals("parou em $quando", quando < 79, r.parado)
         }
     }
 
@@ -178,7 +179,7 @@ class VkListaTest {
         val lento = object : VkLista.Acesso by vk { override fun ler(): List<Video> { if (++lidas == 2) vk.atraso = 2; return vk.ler() } }
         val r = VkLista.arrumar(lento) { VkLista.porNome(it, true) }
         assertTrue(r.conferiu)
-        assertEquals(80, r.refeitos)          // não mexeu de novo só porque o VK demorou
+        assertEquals(79, r.refeitos)          // não mexeu de novo só porque o VK demorou
         assertTrue(r.repostos.isEmpty())
     }
 

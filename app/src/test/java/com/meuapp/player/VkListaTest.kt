@@ -162,12 +162,13 @@ class VkListaTest {
 
     @Test
     fun pararNoMeioDeixaTodosNaLista() {
-        for (quando in 0..90 step 7) {
+        // 79 na primeira rodada + 50 (001 ao 050) na que corrige o 050 engolido
+        for (quando in 0..140 step 7) {
             var n = 0
             val vk = VkFalso(baguncada).apply { engole = { x, k -> k == 1 && x == v(50) } }
             val r = arrumar(vk, parar = { n++ >= quando })
             assertEquals("parou em $quando", certa.toSet(), vk.lista.toSet())
-            assertEquals("parou em $quando", quando < 79, r.parado)
+            assertEquals("parou em $quando", quando < 79 + 50, r.parado)
         }
     }
 

@@ -51,15 +51,19 @@ internal object NumeroVideo {
         nomes.indices.firstOrNull { it != indice && valor(nomes[it]) == numero }
 
     /**
-     * Números pulados na numeração da lista (sem contar o do próprio vídeo). Vazio quando a lista
+     * Números pulados na numeração da lista. Vazio quando a lista
      * não está numerada em sequência ou falta coisa demais para ser só um buraco.
      */
-    fun faltando(nomes: List<String>, indice: Int, maximo: Int = 12): List<Int> {
-        val teto = nomes.size * 2 + 10          // "2024 - Revisão" não é número de sequência
-        val usados = nomes.mapNotNull { valor(it) }.filter { it in 1..teto }.toSortedSet()
+    fun faltando(nomes: List<String>, maximo: Int = 12): List<Int> {
+        // maior trecho seguido: um "2024 - Revisão" solto no meio não conta como fim da numeração
+        val trechos = ArrayList<MutableList<Int>>()
+        nomes.mapNotNull { valor(it) }.filter { it > 0 }.distinct().sorted().forEach { n ->
+            if (trechos.isEmpty() || n - trechos.last().last() > maximo + 1) trechos += mutableListOf(n) else trechos.last() += n
+        }
+        val usados = trechos.maxByOrNull { it.size } ?: return emptyList()
         if (usados.size < 3 || usados.size * 2 < nomes.size) return emptyList()
         val inicio = if (usados.first() <= 10) 1 else usados.first()
-        val faltam = (inicio..usados.last()).filter { it !in usados }
+        val faltam = (inicio..usados.last()) - usados.toSet()
         return if (faltam.size > maximo) emptyList() else faltam
     }
 

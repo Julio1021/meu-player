@@ -239,7 +239,7 @@ internal fun PlaylistPlayerActivity.renomearVideo(indice: Int, rotulo: TextView?
     val prefs = getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
     // o número do próprio vídeo; sem número, o da posição (ou nenhum, se a pessoa costuma deixar sem)
     val numeroInicial = partes.numero ?: if (prefs.getBoolean("renomear_numero", true)) daPosicao else ""
-    val faltam = NumeroVideo.faltando(nomes, indice)
+    val faltam = NumeroVideo.faltando(nomes)
 
     val campoNumero = com.google.android.material.textfield.TextInputEditText(this).apply {
         inputType = android.text.InputType.TYPE_CLASS_NUMBER

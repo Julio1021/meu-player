@@ -52,10 +52,11 @@ class RenomearNumeroTest {
 
     @Test
     fun numerosQueFaltamNaLista() {
-        assertEquals(listOf(2, 10, 80), NumeroVideo.faltando(da, da.lastIndex))
-        assertTrue(NumeroVideo.faltando(List(30) { "Aula ${it + 1}" }, 0).isEmpty())           // lista sem numeração
-        assertTrue(NumeroVideo.faltando(listOf("1 - a", "50 - b", "51 - c", "52 - d"), 0).isEmpty())   // falta demais
-        assertEquals(listOf(52), NumeroVideo.faltando(listOf("50 - a", "51 - b", "53 - c"), 0))      // começa no 50
+        assertEquals(listOf(2, 10, 80), NumeroVideo.faltando(da))
+        assertTrue(NumeroVideo.faltando(List(30) { "Aula ${it + 1}" }).isEmpty())           // lista sem numeração
+        assertTrue(NumeroVideo.faltando(listOf("1 - a", "50 - b", "51 - c", "52 - d")).isEmpty())   // falta demais
+        assertEquals(listOf(52), NumeroVideo.faltando(listOf("50 - a", "51 - b", "53 - c")))      // começa no 50
+        assertEquals(listOf(2), NumeroVideo.faltando(listOf("1 - a", "3 - b", "4 - c", "2024 - Revisão")))   // o ano não conta
     }
 
     @Test

@@ -382,6 +382,7 @@ object BaixarCapitulo {
             Vk.eh(slug) -> "${Vk.SITE}/"
             Ok.eh(slug) -> "${Ok.SITE}/"
             CursoApi.ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/"
+            CursoApi.ehMil(slug) -> "${SiteEstrategia.MIL.url}/"
             CursoApi.ehVest(slug) -> "${CursoApi.SITE_VEST}/"
             else -> "${CursoApi.SITE_CJ}/"
         }
@@ -396,7 +397,7 @@ object BaixarCapitulo {
             val preferida = if (nivel == Qualidade.MAX && e.video.fontes.size > 1) PlaylistAtual.fontePreferida(ctx, slug) else null
             if (preferida != null) e.video.fontes.firstOrNull { it.first == preferida }?.second?.let { src = it }
             val host = runCatching { java.net.URL(src).host }.getOrNull()
-            if (host != null && !cabecalhos.has(host)) cabecalhos.put(host, JSONObject(CursoApi.cabecalhosPara(ctx, src) as Map<*, *>))
+            if (host != null && !cabecalhos.has(host)) cabecalhos.put(host, JSONObject(CursoApi.comCurso(slug) { CursoApi.cabecalhosPara(ctx, src) } as Map<*, *>))
             val pedido = JSONObject()
                 .put("titulo", e.titulo)
                 .put("src", src)

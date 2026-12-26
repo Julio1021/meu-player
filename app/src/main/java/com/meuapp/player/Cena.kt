@@ -65,7 +65,7 @@ object Cena {
                 // a versão menor (360p/480p) tem a mesma cena e chega mais rápido
                 var url = v.economica?.takeIf(CursoApi::ehMp4) ?: v.url
                 url = when {
-                    url.contains("/materiais/sign/") -> CursoApi.enderecoFinal(ctx, url)
+                    url.contains("/materiais/sign/") -> CursoApi.comCurso(slug) { CursoApi.enderecoFinal(ctx, url) }
                     url.contains("cdn.estrategiaconcursos.com.br") -> CursoApi.renovarLink(ctx, slug, capitulo, url)
                     Vk.ehPseudo(url) -> Vk.resolver(ctx, url)
                     Ok.ehPseudo(url) -> Ok.resolver(ctx, url)

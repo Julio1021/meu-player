@@ -16,7 +16,11 @@ object AbrirVideo {
     /**
      * [slug]/[aula] só para o Estratégia Concursos renovar o link (padrão: a playlist que está tocando).
      */
-    fun destino(ctx: Context, u: String, slug: String? = null, aula: String? = null): Destino {
+    fun destino(ctx: Context, u: String, slug: String? = null, aula: String? = null): Destino =
+        // o login do Estratégia é o do site do curso que está tocando (ou sendo testado)
+        CursoApi.comCurso(slug ?: PlaylistAtual.slug) { achar(ctx, u, slug, aula) }
+
+    private fun achar(ctx: Context, u: String, slug: String?, aula: String?): Destino {
         if (!u.startsWith("http")) return Destino(u)
         val host = Uri.parse(u).host ?: ""
         return when {

@@ -737,7 +737,7 @@ class CapituloActivity : AppCompatActivity() {
             .show()
         Thread {
             val rel = runCatching {
-                CursoApi.investigarNomes(this, c) { msg -> runOnUiThread { janela.setMessage(msg) } }
+                CursoApi.comCurso(slug) { CursoApi.investigarNomes(this, c) { msg -> runOnUiThread { janela.setMessage(msg) } } }
             }.getOrElse { e -> "ERRO: ${e.javaClass.simpleName}: ${e.message}" }
             val texto = "Meu Player ${versaoApp(this)}\n$rel"
             runOnUiThread {

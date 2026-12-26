@@ -246,7 +246,7 @@ object Saude {
         var videos: List<VideoAula> = emptyList()
         var erro: Throwable? = null
         var semVideo = 0
-        val estrategia = Plataforma.de(slug) in setOf(Plataforma.CJ, Plataforma.EV, Plataforma.EC)
+        val estrategia = Plataforma.de(slug) in setOf(Plataforma.CJ, Plataforma.EV, Plataforma.EM, Plataforma.EC)
         var diag = ""
         for (c in candidatas) {
             try {
@@ -302,7 +302,7 @@ object Saude {
         if (!s.ok) return
 
         // 4. qualidade máxima de verdade
-        etapas += qualidade(ctx, v, preferida ?: v.url, s)
+        etapas += CursoApi.comCurso(slug) { qualidade(ctx, v, preferida ?: v.url, s) }
     }
 
     /** Qualidade máxima: vídeo em partes → a maior variante; arquivo → confere se não há fonte maior que a usada. */

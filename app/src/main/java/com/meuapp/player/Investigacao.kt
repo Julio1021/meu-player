@@ -112,7 +112,7 @@ object Investigacao {
     /** Relatório do índice do curso (para montar as playlists). Rodar fora da thread principal. */
     fun executarCurso(
         api: List<Pair<String, String>>, caminhos: List<String>, pagina: String,
-        todas: List<Triple<String, Int, String>> = emptyList(), cabecalhos: List<String> = emptyList()
+        todas: List<Triple<String, Int, String>> = emptyList(), cabecalhos: List<String> = emptyList(), direto: String = ""
     ): String {
         encontrados = emptyList(); mp4s = emptyList(); pedido = null
         val sb = StringBuilder()
@@ -127,6 +127,8 @@ object Investigacao {
         l("Capítulo aberto: ${capId ?: "?"}")
         l("Item aberto: ${itemId ?: "?"}")
         l()
+
+        if (direto.isNotBlank()) { l("═══ TESTE DIRETO (como as playlists leem) ═══"); l(direto) }
 
         l("═══ 1. RESPOSTAS DO CURSO GUARDADAS (${api.size}) ═══")
         api.groupBy { semQuery(it.first).replace(UUID_RX, "{id}") }.forEach { (modelo, lista) ->

@@ -491,7 +491,7 @@ class BaixarService : Service() {
                 val f = a.optJSONArray(i) ?: return@mapNotNull null
                 val u = f.optString(1)
                 if (CursoApi.ehHls(u)) return@mapNotNull null
-                val tam = runCatching { CursoApi.tamanhoRemoto(this, u) }.getOrDefault(0L)
+                val tam = runCatching { CursoApi.comCurso(t.p.optString("playlist_slug")) { CursoApi.tamanhoRemoto(this, u) } }.getOrDefault(0L)
                 Triple(f.optString(0), u, tam).takeIf { tam > 0 }
             }
             medidas.maxByOrNull { it.third }?.let { (r, u, tam) ->
@@ -544,7 +544,7 @@ class BaixarService : Service() {
         // vídeo em partes por link assinado do site (sem ".m3u8" no fim): troca pelo endereço final da lista
         var srcHls = CursoApi.ehHls(src)
         if (srcHls && src.contains("/materiais/sign/")) runCatching {
-            val f = CursoApi.enderecoFinal(this, src.removeSuffix(CursoApi.MARCA_HLS))
+            val f = CursoApi.comCurso(t.p.optString("playlist_slug")) { CursoApi.enderecoFinal(this, src.removeSuffix(CursoApi.MARCA_HLS)) }
             if (f != src) { src = f; t.p.put("src", f); t.anota("Lista do vídeo liberada pelo site") }
         }
         if (srcHls) t.p.put("src_hls", true)

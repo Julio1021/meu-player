@@ -1,0 +1,57 @@
+package com.meuapp.player
+
+import com.meuapp.player.SiteEstrategia.CJ
+import com.meuapp.player.SiteEstrategia.MIL
+import com.meuapp.player.SiteEstrategia.VEST
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class SitesEstrategiaTest {
+    private val a = "3f6d56da-5600-4137-993c-66b5bef3070d"
+    private val b = "d8df30d1-9647-48c2-8645-46dd9fc216b8"
+    private val api = "https://api.estrategia.com/v3/mci"
+    private fun site(url: String, curso: SiteEstrategia?, idsVest: Set<String> = emptySet(), idsMil: Set<String> = emptySet()) =
+        SiteEstrategia.doPedido(url, curso, setOf("bio"), idsVest, setOf("afa"), idsMil)
+
+    @Test fun reconheceOCursoAberto() {
+        assertEquals(MIL to "5-curso-interativo-afa-portugues-prof-a-fabiola-soares",
+            SiteEstrategia.cursoDaUrl("https://militares.estrategia.com/ldi/5-curso-interativo-afa-portugues-prof-a-fabiola-soares"))
+        assertEquals(MIL to "afa", SiteEstrategia.cursoDaUrl("https://militares.estrategia.com/ldi/afa/chapters/$a?x=1"))
+        assertEquals(CJ to "da", SiteEstrategia.cursoDaUrl("https://cj.estrategia.com/ldi/da#x"))
+        assertEquals(VEST to "bio", SiteEstrategia.cursoDaUrl("https://vestibulares.estrategia.com/ldi/bio"))
+        listOf("https://militares.estrategia.com/", "https://outro.com/?u=https://militares.estrategia.com/ldi/x", null).forEach { assertNull(SiteEstrategia.cursoDaUrl(it)) }
+    }
+
+    @Test fun loginVaiParaOSiteCerto() {
+        assertEquals(MIL, SiteEstrategia.doLogin("militares", null, "https://cj.estrategia.com"))
+        assertEquals(MIL, SiteEstrategia.doLogin(null, "https://militares.estrategia.com", "https://cj.estrategia.com"))
+        // pedido atrasado do CJ, com a página do Militares já abrindo
+        assertEquals(CJ, SiteEstrategia.doLogin(null, "https://cj.estrategia.com/", "https://militares.estrategia.com"))
+        assertEquals(VEST, SiteEstrategia.doLogin(null, null, "https://vestibulares.estrategia.com"))
+        assertEquals(CJ, SiteEstrategia.doLogin(null, null, "https://cj.estrategia.com"))
+        assertEquals(CJ, SiteEstrategia.doLogin("carreiras-juridicas", null, null))
+    }
+
+    @Test fun cursoDoMilitaresUsaOLoginDele() {
+        assertEquals(MIL, site("$api/courses/slug/afa/cached-toc", null))
+        assertEquals(MIL, site("$api/items/$a?page=1", MIL))
+        assertEquals(MIL, site("$api/blocks/$b/navigation", MIL))
+        assertEquals("vídeo emprestado do Vestibulares", MIL, site("https://api.estrategia.com/x/vestibulares/v.mp4", MIL, idsVest = setOf(a)))
+        assertEquals(MIL, site("$api/items/$a", null, idsMil = setOf(a)))
+    }
+
+    @Test fun capituloEmComumNaoTrocaOLoginDosOutros() {
+        assertEquals(CJ, site("$api/items/$a", CJ, idsMil = setOf(a)))
+        assertEquals(VEST, site("$api/items/$a", VEST, idsVest = setOf(a), idsMil = setOf(a)))
+        assertEquals(CJ, site("https://api.estrategia.com/x/militares/v.mp4", CJ))
+        assertEquals("o endereço diz o curso", CJ, site("$api/courses/slug/da/cached-toc", MIL))
+    }
+
+    @Test fun cjEVestibularesComoAntes() {
+        assertEquals(CJ, site("$api/items/$a", null)); assertEquals(CJ, site("https://api.estrategia.com", null))
+        assertEquals(VEST, site("$api/items/$a", null, idsVest = setOf(a)))
+        assertEquals(VEST, site("$api/courses/slug/bio/cached-toc", null))
+        assertEquals(VEST, site("https://api.estrategia.com/x/vestibulares/v.mp4", CJ))
+    }
+}

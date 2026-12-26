@@ -479,7 +479,7 @@ class PlaylistService : MediaSessionService() {
         val id = item.mediaId
         val slug = PlaylistAtual.slug
         val plat = Plataforma.de(slug)
-        if (plat != Plataforma.CJ && plat != Plataforma.EV) return
+        if (plat != Plataforma.CJ && plat != Plataforma.EV && plat != Plataforma.EM) return
         if (Qualidade.efetiva(this) != Qualidade.MAX) return
         val altura = minOf(vs.width, vs.height)
         if (altura <= 0) return
@@ -945,7 +945,7 @@ class PlaylistService : MediaSessionService() {
             proximos.forEach { u ->
                 runCatching {
                     when {
-                        u.contains("/materiais/sign/") -> CursoApi.enderecoFinal(this, u)
+                        u.contains("/materiais/sign/") -> CursoApi.comCurso(PlaylistAtual.slug) { CursoApi.enderecoFinal(this, u) }
                         u.contains("cdn.estrategiaconcursos.com.br") -> CursoApi.urlFresca(this, u)
                         Vk.ehPseudo(u) -> Vk.resolver(this, u)
                         Ok.ehPseudo(u) -> Ok.resolver(this, u)

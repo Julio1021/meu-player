@@ -65,12 +65,18 @@ object CursoApi {
     const val SITE_VEST = "https://vestibulares.estrategia.com"
     @Volatile private var vestSlugs: Set<String>? = null
     @Volatile private var vestIds: Set<String> = emptySet()
+    // Estratégia Militares (militares.estrategia.com): mesmo sistema, também com login próprio
+    @Volatile private var milSlugs: Set<String> = emptySet()
+    @Volatile private var milIds: Set<String> = emptySet()
 
     private fun carregarVest(p: android.content.SharedPreferences) {
         if (vestSlugs != null) return
         synchronized(this) {
             if (vestSlugs != null) return
             vestIds = HashSet(p.getStringSet("vest_ids", emptySet()) ?: emptySet())
+            milIds = HashSet(p.getStringSet("mil_ids", emptySet()) ?: emptySet())
+            milSlugs = HashSet(p.getStringSet("mil", emptySet()) ?: emptySet())
+            separarLoginMil(p)
             vestSlugs = HashSet(p.getStringSet("vest", emptySet()) ?: emptySet())
         }
     }
@@ -99,14 +105,55 @@ object CursoApi {
         prefs(ctx).edit().putStringSet("vest_ids", HashSet(vestIds)).apply()
     }
 
-    /** Este pedido à api.estrategia.com é de um curso do Vestibulares? */
-    private fun urlEhVest(url: String): Boolean {
-        if (url.contains("/vestibulares/")) return true
-        val slugs = vestSlugs ?: return false
-        if (slugs.isEmpty()) return false
-        Regex("/courses/slug/([^/?#]+)").find(url)?.let { if (it.groupValues[1] in slugs) return true }
-        val ids = vestIds
-        return UUID_RX.findAll(url).any { it.value.lowercase() in ids }
+    /** Curso do Estratégia Militares? */
+    fun ehMil(slug: String) = slug in milSlugs
+
+    /** Curso aberto na aba Site: guarda de qual site do Estratégia ele é (vale o último em que foi aberto). */
+    @Synchronized
+    fun marcarSite(ctx: Context, slug: String, site: SiteEstrategia) {
+        val p = prefs(ctx)
+        if (site == SiteEstrategia.VEST) marcarVest(ctx, slug)
+        val novo = if (site == SiteEstrategia.MIL) milSlugs + slug else milSlugs - slug
+        if (novo != milSlugs) { milSlugs = novo; p.edit().putStringSet("mil", HashSet(novo)).apply() }
+    }
+
+    @Synchronized
+    private fun anotarIdsMil(ctx: Context, texto: String) {
+        val novos = UUID_RX.findAll(texto).map { it.value.lowercase() }.toSet()
+        if (milIds.containsAll(novos)) return
+        milIds = milIds + novos
+        prefs(ctx).edit().putStringSet("mil_ids", HashSet(milIds)).apply()
+    }
+
+    /**
+     * Antes do Militares ser reconhecido, abrir o site dele gravava o login no lugar do Carreiras Jurídicas.
+     * Se foi o que aconteceu, o login vai para o lugar certo e o do CJ deixa de se dizer "militares"
+     * (o valor certo volta na próxima vez que um curso do CJ for aberto na aba Site).
+     */
+    private fun separarLoginMil(p: android.content.SharedPreferences) {
+        runCatching {
+            val o = JSONObject(p.getString("cab", null) ?: return)
+            val k = o.keys().asSequence().firstOrNull { it.equals("x-vertical", true) } ?: return
+            if (!o.optString(k).contains("milit", true)) return
+            val e = p.edit()
+            if (!p.contains("cab_mil")) e.putString("cab_mil", o.toString())
+            o.remove(k)
+            e.putString("cab", o.toString()).apply()
+        }
+    }
+
+    // De qual curso são os pedidos feitos nesta linha de execução (cada curso usa o login do site dele)
+    private val cursoDaVez = ThreadLocal<String?>()
+    fun <T> comCurso(slug: String?, f: () -> T): T {
+        val antes = cursoDaVez.get()
+        cursoDaVez.set(slug?.takeIf { it.isNotBlank() } ?: antes)
+        try { return f() } finally { cursoDaVez.set(antes) }
+    }
+
+    private fun siteDoPedido(url: String): SiteEstrategia {
+        val c = cursoDaVez.get()
+        val curso = if (c == null) null else if (ehMil(c)) SiteEstrategia.MIL else if (ehVest(c)) SiteEstrategia.VEST else SiteEstrategia.CJ
+        return SiteEstrategia.doPedido(url, curso, vestSlugs.orEmpty(), vestIds, milSlugs, milIds)
     }
 
     // ------------------------------------------------------------ cursos e login
@@ -201,6 +248,7 @@ object CursoApi {
         Ok.eh(slug) -> "${Ok.SITE}/video/myAlbums"
         YtSite.eh(slug) -> "${YtSite.SITE}/feed/playlists"
         ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/app/dashboard/cursos/${slug.removePrefix("ec-")}"
+        ehMil(slug) -> "${SiteEstrategia.MIL.url}/ldi/$slug"
         ehVest(slug) -> "$SITE_VEST/ldi/$slug"
         else -> "$SITE_CJ/ldi/$slug"
     }
@@ -449,15 +497,20 @@ object CursoApi {
         val m = LinkedHashMap<String, String>()
         val host = runCatching { URL(url).host }.getOrDefault("")
         if (host.endsWith("estrategia.com")) {
-            val vest = urlEhVest(url)
-            // login do site do curso; sem ele ainda, o do outro site (mesma conta do Estratégia)
-            val chave = if (vest && prefs(ctx).contains("cab_vest")) "cab_vest" else if (!vest && !prefs(ctx).contains("cab") && prefs(ctx).contains("cab_vest")) "cab_vest" else "cab"
-            runCatching { JSONObject(prefs(ctx).getString(chave, "{}")) }.getOrNull()?.let { o ->
+            val site = siteDoPedido(url)
+            val p = prefs(ctx)
+            // login do site do curso; sem ele ainda, o de outro site (mesma conta do Estratégia)
+            val chave = when {
+                p.contains(site.chave) -> site.chave
+                site == SiteEstrategia.CJ && p.contains("cab_vest") -> "cab_vest"
+                else -> "cab"
+            }
+            runCatching { JSONObject(p.getString(chave, "{}")) }.getOrNull()?.let { o ->
                 o.keys().forEach { k -> m[k] = o.optString(k) }
             }
-            val site = if (vest) SITE_VEST else SITE_CJ
-            m["Origin"] = site
-            m["Referer"] = "$site/"
+            if (site == SiteEstrategia.MIL && chave != site.chave) m.keys.firstOrNull { it.equals("x-vertical", true) }?.let { m[it] = "militares" }
+            m["Origin"] = site.url
+            m["Referer"] = "${site.url}/"
         } else if (host == "api.estrategiaconcursos.com.br") {
             runCatching { JSONObject(prefs(ctx).getString("cab_ec", "{}")) }.getOrNull()?.let { o ->
                 o.keys().forEach { k -> m[k] = o.optString(k) }
@@ -537,7 +590,9 @@ object CursoApi {
         return ind
     }
 
-    private fun indiceCj(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
+    private fun indiceCj(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso = comCurso(slug) { lerIndiceCj(ctx, slug, atualizar) }
+
+    private fun lerIndiceCj(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
         val fToc = File(pasta(ctx, slug), "indice.json")
         val fEst = File(pasta(ctx, slug), "estimativas.json")
         var toc = if (atualizar) null else ler(fToc)
@@ -545,7 +600,7 @@ object CursoApi {
             toc = get(ctx, "$API/v3/mci/courses/slug/$slug/cached-toc")
             gravar(fToc, toc)
         }
-        if (ehVest(slug)) anotarIdsVest(ctx, toc)
+        if (ehMil(slug)) anotarIdsMil(ctx, toc) else if (ehVest(slug)) anotarIdsVest(ctx, toc)
         val raiz = JSONObject(toc).optJSONObject("data") ?: throw IOException("Índice do curso em formato inesperado.")
         val id = raiz.optString("id")
         var est = if (atualizar) null else ler(fEst)
@@ -774,7 +829,7 @@ object CursoApi {
         if (faltam.isNotEmpty()) {
             val pool = Executors.newFixedThreadPool(6)
             try {
-                val lidas = pool.invokeAll(faltam.map { v -> Callable { v.id to duracaoDoArquivo(ctx, (v.economica?.takeIf(::ehMp4)) ?: v.url) } }, 60, TimeUnit.SECONDS)
+                val lidas = pool.invokeAll(faltam.map { v -> Callable { v.id to comCurso(slug) { duracaoDoArquivo(ctx, (v.economica?.takeIf(::ehMp4)) ?: v.url) } } }, 60, TimeUnit.SECONDS)
                     .mapNotNull { runCatching { it.get() }.getOrNull() }
                 synchronized(this) {
                     val atual = runCatching { JSONObject(ler(f) ?: "{}") }.getOrElse { JSONObject() }
@@ -1160,6 +1215,40 @@ object CursoApi {
         return r.toString()
     }
 
+    private fun siteDoSlug(slug: String) = if (ehMil(slug)) SiteEstrategia.MIL else if (ehVest(slug)) SiteEstrategia.VEST else SiteEstrategia.CJ
+
+    /**
+     * "Investigar o curso" nos sites LDI do Estratégia: lê o índice e uma aula direto do servidor, do jeito
+     * que as playlists leem, e conta o que deu certo. Devolve o texto e as respostas (para o esboço).
+     */
+    fun testarLdi(ctx: Context, slug: String, itemId: String?): Pair<String, List<Pair<String, String>>> {
+        val sb = StringBuilder(); val respostas = ArrayList<Pair<String, String>>()
+        fun l(t: String) { sb.append(t).append('\n') }
+        val site = siteDoSlug(slug)
+        val cab = comCurso(slug) { cabecalhosPara(ctx, API) }
+        l("Site: ${site.url.removePrefix("https://")} · curso: $slug")
+        l("Login próprio deste site: ${if (prefs(ctx).contains(site.chave)) "sim" else "não (usando o de outro site do Estratégia)"}")
+        l("Cabeçalhos: ${cab.keys.joinToString()} · x-vertical: ${cab.entries.firstOrNull { it.key.equals("x-vertical", true) }?.value ?: "nenhum"}")
+        val ind = try { indice(ctx, slug, atualizar = true) } catch (e: Throwable) {
+            l("❌ Lista de capítulos: ${e.message ?: e.javaClass.simpleName}"); return sb.toString() to respostas
+        }
+        ler(File(pasta(ctx, slug), "indice.json"))?.let { respostas += "$API/v3/mci/courses/slug/$slug/cached-toc" to it }
+        l("✅ Lista de capítulos: \"${ind.nome}\" · ${ind.capitulos.size} capítulos · ${ind.capitulos.sumOf { it.itensComVideo.size }} seções com vídeo")
+        val cap = ind.capitulos.firstOrNull { c -> itemId != null && c.itens.any { it.first == itemId } }
+            ?: ind.capitulos.firstOrNull { it.itensComVideo.isNotEmpty() } ?: ind.capitulos.firstOrNull()
+        if (cap == null) { l("❌ O curso não tem capítulos"); return sb.toString() to respostas }
+        try {
+            val vs = secoes(ctx, slug, cap, atualizar = true) { _, _ -> }.flatMap { it.videos }
+            l((if (vs.isEmpty()) "❌ " else "✅ ") + "Vídeos de \"${cap.nome}\": ${vs.size}")
+            vs.take(5).forEach { v -> l("   ${v.titulo.take(80)} · ${v.duracao / 60} min · ${v.fontes.size.coerceAtLeast(1)} fontes · ${if (ehHls(v.url)) "em partes" else "arquivo"}") }
+            if (vs.isEmpty()) l(Registro.semSegredos(diagnostico.take(6000)))
+        } catch (e: Throwable) { l("❌ Vídeos de \"${cap.nome}\": ${e.message ?: e.javaClass.simpleName}") }
+        (itemId?.takeIf { id -> cap.itens.any { it.first == id } } ?: cap.itensComVideo.firstOrNull())?.let { id ->
+            ler(File(File(pasta(ctx, slug), "itens2"), "$id.json"))?.let { respostas += "$API/v3/mci/items/$id" to it }
+        }
+        return sb.toString() to respostas
+    }
+
     /** Diagnóstico da última carga de capítulo (para copiar e enviar). */
     @Volatile var diagnostico: String = ""
 
@@ -1190,7 +1279,7 @@ object CursoApi {
             return r
         }
         if (ehConcursos(slug)) log.append("Estratégia Concursos · aula ${cap.chapterId} · cabeçalhos salvos: ${cabecalhosPara(ctx, "$EC_API/").keys.joinToString()}\n")
-        else log.append("Pedido: ${urlItem(ctx, "{id}", 1)} · cabeçalhos salvos: ${cabecalhosPara(ctx, API).keys.joinToString()}\n")
+        else log.append("Pedido: ${urlItem(ctx, "{id}", 1)} · site: ${siteDoSlug(slug).name} · cabeçalhos salvos: ${comCurso(slug) { cabecalhosPara(ctx, API) }.keys.joinToString()}\n")
         // todas as seções (o índice às vezes não marca uma seção que tem vídeo): nenhum vídeo fica de fora
         if (atualizar) rotaFalhouEm = 0L
         val r = carregarSecoes(ctx, slug, cap, cap.itens, atualizar, progresso, log)
@@ -1225,7 +1314,7 @@ object CursoApi {
                     val semDoc = { t: String -> !ec && t.contains("videoMyDocuments") && (t.contains("\"mp_tentativas\"") || !t.contains("\"resolved\"")) }
                     val txt = (if (atualizar || velho) null else ler(f)?.takeUnless(semDoc)) ?: try {
                         origem = "internet"
-                        (if (ec) baixarAulaEc(ctx, itemId) else baixarItem(ctx, itemId)).also { gravar(f, it) }
+                        comCurso(slug) { if (ec) baixarAulaEc(ctx, itemId) else baixarItem(ctx, itemId) }.also { gravar(f, it) }
                     } catch (e: SemLogin) {
                         semLogin = e; origem = "SEM LOGIN (${e.message})"; ler(f)
                     } catch (e: Exception) {

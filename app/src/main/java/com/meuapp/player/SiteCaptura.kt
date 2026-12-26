@@ -53,9 +53,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 internal fun MainActivity.guardarAcesso(url: String?) {
     // TeraBox: o site e o navegador usados (para as playlists pedirem as pastas do mesmo jeito)
     if (TeraboxInvestigacao.eh(url ?: "")) Terabox.lembrarSite(this, url ?: "", webView.settings.userAgentString)
-    Regex("(cj|vestibulares)\\.estrategia\\.com/ldi/([^/?#]+)").find(url ?: "")?.groupValues?.let { g ->
-        val slug = g[2]
-        if (g[1] == "vestibulares") CursoApi.marcarVest(this, slug)
+    SiteEstrategia.cursoDaUrl(url)?.let { (site, slug) ->
+        CursoApi.marcarSite(this, slug, site)
         CursoApi.registrarCurso(this, slug)
         CursoApi.selecionar(this, slug)
     }
@@ -162,7 +161,8 @@ internal fun MainActivity.guardarAcesso(url: String?) {
     webView.evaluateJavascript("JSON.stringify({cj:window.__mpCab||{},ec:window.__mpCabEc||{}})") { bruto ->
         runCatching {
             val o = JSONObject(JSONTokener(bruto).nextValue() as String)
-            val cabEst = if ((url ?: "").contains("vestibulares.estrategia.com")) "cab_vest" else "cab"
+            val vertical = o.optJSONObject("cj")?.let { c -> c.keys().asSequence().firstOrNull { it.equals("x-vertical", true) }?.let { c.optString(it) } }
+            val cabEst = SiteEstrategia.doLogin(vertical, null, url).chave
             listOf("cj" to cabEst, "ec" to "cab_ec").forEach { (k, chave) ->
                 val x = o.optJSONObject(k) ?: return@forEach
                 val m = HashMap<String, String>()
@@ -195,8 +195,9 @@ internal fun MainActivity.registrarRequisicao(request: WebResourceRequest) {
             runCatching { CursoApi.salvarFormatoItem(this, request.url.encodedQuery) }
         }
         val agora = System.currentTimeMillis()
-        // o login de cada site do Estratégia (Carreiras Jurídicas / Vestibulares) fica separado
-        val chave = if (origemPagina.contains("vestibulares.estrategia.com")) "cab_vest" else "cab"
+        // o login de cada site do Estratégia (Carreiras Jurídicas / Vestibulares / Militares) fica separado
+        fun cab(n: String) = request.requestHeaders.entries.firstOrNull { it.key.equals(n, true) }?.value
+        val chave = SiteEstrategia.doLogin(cab("x-vertical"), cab("Origin") ?: cab("Referer"), origemPagina).chave
         if (agora - ultimoCab > 15_000 || chave != ultimaChaveCab) {
             ultimoCab = agora; ultimaChaveCab = chave
             runCatching { CursoApi.salvarCabecalhos(this, HashMap(request.requestHeaders), null, chave) }
@@ -514,7 +515,12 @@ internal fun MainActivity.investigarCurso() {
         val caminhos = synchronized(recentes) { recentes.toList() }
         val pagina = webView.url ?: ""
         Thread {
-            runCatching { Investigacao.executarCurso(api, caminhos, pagina, todas, cab) }
+            runCatching {
+                // sites LDI do Estratégia: testa direto no servidor, como as playlists (não depende do que a página guardou)
+                val item = caminhos.asReversed().firstNotNullOfOrNull { Regex("/items/([0-9a-f-]{36})").find(it)?.groupValues?.get(1) }
+                val teste = SiteEstrategia.cursoDaUrl(pagina)?.let { (_, slug) -> CursoApi.testarLdi(applicationContext, slug, item) }
+                Investigacao.executarCurso(api + teste?.second.orEmpty(), caminhos, pagina, todas, cab, teste?.first.orEmpty())
+            }
                 .onFailure { e -> Investigacao.relatorio = "Falha na investigação do curso: ${e.message}" }
             runOnUiThread {
                 carregando.dismiss()

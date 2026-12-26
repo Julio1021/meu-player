@@ -33,10 +33,23 @@ object Nomes {
         while (marca.containsMatchIn(resto)) resto = resto.replace(marca, "").trim()
         // o nome da seção já aparece no cabeçalho
         val s = secao.trim()
-        if (s.isNotBlank() && resto.startsWith(s, ignoreCase = true)) resto = resto.substring(s.length).trimStart(' ', '-', '–', ':').trim()
+        if (s.isNotBlank() && repeteSecao(resto, s)) resto = resto.substring(s.length).trimStart(' ', '-', '–', ':').trim()
         // só sobrou o nome da seção: é o vídeo de abertura do tema
         if (resto.isBlank()) resto = "Introdução"
         return num to resto
+    }
+
+    /** Palavra de ligação logo depois: o nome continua a frase ("Bens Públicos em Espécie"), não repete a seção. */
+    private val CONTINUA = Regex("^\\s+(?:e|em|de|do|da|dos|das|no|na|nos|nas|a|o|os|as|ao|aos|à|às|ou|com|sem|sob|sobre|para|por|pelo|pela|pelos|pelas|entre|contra|que|segundo|conforme)\\s")
+
+    /** O nome repete o título da seção na frente, como rótulo? ("Bens Públicos - 1/6", "Bens Públicos Parte 2"). */
+    internal fun repeteSecao(nome: String, secao: String): Boolean {
+        if (secao.isEmpty() || !nome.startsWith(secao, ignoreCase = true)) return false
+        val d = nome.substring(secao.length)
+        if (d.isEmpty()) return true
+        if (secao.last().isLetterOrDigit() && d[0].isLetterOrDigit()) return false          // "Ato" em "Atos…", "Aula 1" em "Aula 10"
+        if (secao.last().isDigit() && Regex("^[.,/]\\d").containsMatchIn(d)) return false    // "Lei 8" em "Lei 8.112"
+        return !CONTINUA.containsMatchIn(d)
     }
 
     fun curto(nome: String, secao: String) = partes(nome, secao).second

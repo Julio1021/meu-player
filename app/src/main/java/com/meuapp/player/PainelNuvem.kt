@@ -264,18 +264,23 @@ object PainelNuvem {
                 .setTitle("Qual lista ordenar?")
                 .setItems(todas.map { (id, t) -> qtdListas[id]?.let { "$t  ·  $it vídeos" } ?: t }.toTypedArray()) { _, i ->
                     val (id, nome) = todas[i]
-                    MaterialAlertDialogBuilder(a)
-                        .setTitle("Ordenar \"$nome\"")
-                        .setMessage("Os vídeos ficam em ordem pelo nome — os números contam pelo valor (Aula 2 antes de Aula 10). " +
-                            "Nada é apagado nem reenviado: cada vídeo sai e volta para a lista na ordem certa (uns 2 por segundo).")
-                        .setPositiveButton("Crescente (01 → 99)") { _, _ -> executarOrdenacao(a, id, nome, true) }
-                        .setNeutralButton("Decrescente") { _, _ -> executarOrdenacao(a, id, nome, false) }
-                        .setNegativeButton("Cancelar", null)
-                        .show()
+                    confirmarOrdenacao(a, id, nome)
                 }
                 .setNegativeButton("Cancelar", null)
                 .show()
         }
+    }
+
+    /** Explica e põe em ordem pelo nome uma lista da conta ([id] = número da lista no VK). */
+    internal fun confirmarOrdenacao(a: Activity, id: String, nome: String) {
+        MaterialAlertDialogBuilder(a)
+            .setTitle("Ordenar \"$nome\"")
+            .setMessage("Os vídeos ficam em ordem pelo nome — os números contam pelo valor (Aula 2 antes de Aula 10). " +
+                "Nada é apagado nem reenviado: cada vídeo sai e volta para a lista na ordem certa (uns 2 por segundo).")
+            .setPositiveButton("Crescente (01 → 99)") { _, _ -> executarOrdenacao(a, id, nome, true) }
+            .setNeutralButton("Decrescente") { _, _ -> executarOrdenacao(a, id, nome, false) }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun executarOrdenacao(a: Activity, lista: String, nome: String, crescente: Boolean) {
@@ -307,6 +312,7 @@ object PainelNuvem {
                 runCatching { d.dismiss() }
                 r.onSuccess { o ->
                     Vk.esquecerListas(a)
+                    Vk.ordenacoes++
                     val msg = when {
                         o.jaEstava -> "\"$nome\" já estava em ordem pelo nome (${o.total} vídeos)."
                         parar -> "Parado no meio: ${o.refeitos} de ${o.foraDoLugar} vídeos fora do lugar já reposicionados. Rode de novo para terminar (só falta o resto)."

@@ -33,6 +33,9 @@ class CapituloActivity : AppCompatActivity() {
     /** Seções longas em que o usuário pediu "mostrar todos". */
     private val mostrarTudo = HashSet<String>()
     private var rolouParaAtual = false
+    /** Renomeações e ordenações do VK que esta tela já mostra. */
+    private var nomesVistos = Vk.renomeados.size
+    private var ordemVista = Vk.ordenacoes
     /** Situação dos downloads dos vídeos (lida uma vez por montagem da tela). */
     private var dl: Map<String, BaixarCapitulo.Estado> = emptyMap()
     private val atualizador = Runnable { if (!isDestroyed && secoes != null) montar() }
@@ -67,7 +70,12 @@ class CapituloActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (::barra.isInitialized) barra.aoVoltar()
-        if (secoes != null) montar() // atualiza concluídas, posições e downloads
+        // VK: vídeo renomeado no player aparece com o nome novo (também na lista de títulos copiada)
+        val nomes = Vk.renomeados.toList()
+        if (nomes.size > nomesVistos) { secoes = secoes?.let { Vk.comNomesNovos(it, nomes.drop(nomesVistos)) }; nomesVistos = nomes.size }
+        // lista do VK reordenada pelo app: relê a ordem nova
+        if (secoes != null && ordemVista != Vk.ordenacoes && Vk.eh(slug)) { ordemVista = Vk.ordenacoes; carregar(atualizar = false) }
+        else if (secoes != null) montar() // atualiza concluídas, posições e downloads
     }
 
     override fun onPause() {

@@ -365,7 +365,20 @@ object Vk {
                 if (mudou) { val idade = f.lastModified(); gravar(f, o.toString()); f.setLastModified(idade) }
             }
         }
+        renomeados += mediaId to nome
         Registro.info(ctx, "VK", "vídeo $chave renomeado")
+    }
+
+    /** Renomeações desta sessão, na ordem (vídeo → nome novo): telas já abertas aplicam só as que ainda não viram. */
+    internal val renomeados = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
+    /** Quantas vezes uma lista do VK foi reordenada nesta sessão (a playlist aberta relê a ordem). */
+    @Volatile internal var ordenacoes = 0
+
+    /** As mesmas seções com os nomes trocados. */
+    internal fun comNomesNovos(secoes: List<Secao>, novos: List<Pair<String, String>>): List<Secao> {
+        val m = novos.toMap()
+        if (m.isEmpty() || secoes.none { s -> s.videos.any { it.id in m } }) return secoes
+        return secoes.map { s -> s.copy(videos = s.videos.map { v -> m[v.id]?.let { v.copy(nome = it) } ?: v }) }
     }
 
     fun esquecerListas(ctx: Context) {

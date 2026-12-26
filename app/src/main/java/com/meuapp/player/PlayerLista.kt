@@ -212,64 +212,148 @@ internal fun PlaylistPlayerActivity.topoNaLista(v: View, lista: View): Int {
     return y
 }
 
-/** VK: muda o nome do vídeo na conta e na playlist, sem parar o que está tocando. */
+/** Nome completo de cada vídeo da lista, com o número (o player mostra o nome curto, sem ele). */
+internal fun PlaylistPlayerActivity.nomesCompletos(): List<String> {
+    val c = controle ?: return emptyList()
+    val nomes = PlaylistAtual.secoes.flatMap { it.videos }.associate { it.id to it.nome }
+    return (0 until c.mediaItemCount).map { i ->
+        val item = c.getMediaItemAt(i)
+        nomes[item.mediaId]?.takeIf { it.isNotBlank() } ?: item.mediaMetadata.title?.toString().orEmpty()
+    }
+}
+
+/**
+ * VK: muda o nome do vídeo na conta e na playlist, sem parar o que está tocando.
+ * Número e assunto em campos separados: o número que o vídeo já tem é mantido; sem número, sugere o
+ * da posição. Avisa número repetido, mostra os que faltam na lista e se vai precisar ordenar.
+ */
 internal fun PlaylistPlayerActivity.renomearVideo(indice: Int, rotulo: TextView?) {
     val c = controle ?: return
     if (indice !in 0 until c.mediaItemCount) return
-    val item = c.getMediaItemAt(indice)
-    val atual = item.mediaMetadata.title?.toString().orEmpty()
-    // número da posição na lista, com zeros conforme o tamanho dela ("5", "05", "005")
-    val numero = numeroDaPosicao(indice + 1, c.mediaItemCount)
-    val prefixo = "$numero - "
+    val id = c.getMediaItemAt(indice).mediaId
+    val nomes = nomesCompletos()
+    val atual = NumeroVideo.limpar(nomes[indice])
+    val partes = NumeroVideo.separar(atual)
+    val digitos = NumeroVideo.digitos(nomes)
+    val daPosicao = NumeroVideo.formatar("${indice + 1}", digitos)
     val prefs = getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
-    val comNumero = prefs.getBoolean("renomear_numero", true)
-    // o assunto: o nome sem um número antigo na frente ("15 - Assunto" → "Assunto")
-    val assunto = semNumeroNaFrente(atual)
+    // o número do próprio vídeo; sem número, o da posição (ou nenhum, se a pessoa costuma deixar sem)
+    val numeroInicial = partes.numero ?: if (prefs.getBoolean("renomear_numero", true)) daPosicao else ""
+    val faltam = NumeroVideo.faltando(nomes, indice)
+
+    val campoNumero = com.google.android.material.textfield.TextInputEditText(this).apply {
+        inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        filters = arrayOf(android.text.InputFilter.LengthFilter(4))
+        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
+        setSelectAllOnFocus(true)
+        setText(numeroInicial)
+    }
+    val molduraNumero = com.google.android.material.textfield.TextInputLayout(this).apply { hint = "Nº"; addView(campoNumero) }
     val campo = com.google.android.material.textfield.TextInputEditText(this).apply {
-        val inicial = if (comNumero) assunto else atual
-        setText(inicial); setSelection(0, inicial.length)   // tudo selecionado: digitar já troca
-        setSingleLine(); imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
         inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-        filters = arrayOf(android.text.InputFilter.LengthFilter(128))
+        filters = arrayOf(android.text.InputFilter.LengthFilter(NumeroVideo.MAX_NOME))
+        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        setHorizontallyScrolling(false); maxLines = 3   // nome comprido aparece inteiro, e "Concluir" continua no teclado
+        setText(partes.assunto)
     }
-    val moldura = com.google.android.material.textfield.TextInputLayout(this).apply {
-        hint = if (comNumero) "Assunto" else "Nome do vídeo"
-        endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_CLEAR_TEXT
-        prefixText = if (comNumero) prefixo else null
-        addView(campo)
+    val moldura = com.google.android.material.textfield.TextInputLayout(this).apply { hint = "Assunto"; addView(campo) }
+    val usarPosicao = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        text = "Usar a posição ($daPosicao)"; isAllCaps = false
+        setTextColor(cor(R.color.mp_destaque))
+        setPadding(dp(8), 0, dp(8), 0)
+        setOnClickListener { campoNumero.setText(daPosicao); campoNumero.setSelection(daPosicao.length) }
     }
-    val numeroCaixa = com.google.android.material.checkbox.MaterialCheckBox(this).apply {
-        text = "Colocar o número da posição ($numero)"
-        isChecked = comNumero
-        setOnCheckedChangeListener { _, sim ->
-            prefs.edit().putBoolean("renomear_numero", sim).apply()
-            val txt = campo.text?.toString().orEmpty()
-            moldura.prefixText = if (sim) prefixo else null
-            moldura.hint = if (sim) "Assunto" else "Nome do vídeo"
-            // ao ligar, um número já digitado na frente sai (o da posição entra no lugar)
-            if (sim) semNumeroNaFrente(txt).let { if (it != txt) { campo.setText(it); campo.setSelection(it.length) } }
+    val linhaNumero = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        addView(molduraNumero, LinearLayout.LayoutParams(dp(92), -2))
+        addView(usarPosicao, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+    }
+    val previa = Ui.texto(this, "", 12.5f, R.color.mp_texto2).apply { setPadding(dp(2), dp(8), dp(2), 0) }
+    val alerta = Ui.texto(this, "", 13f, R.color.mp_alerta).apply { setPadding(dp(2), dp(6), dp(2), 0); visibility = View.GONE }
+
+    fun numeroAgora() = NumeroVideo.formatar(campoNumero.text?.toString().orEmpty(), digitos)
+    /** Número e assunto finais (um número colado na frente do assunto vale, se o campo Nº não foi mexido). */
+    fun resultado(): Pair<String, String> {
+        val digitado = NumeroVideo.limpar(campo.text?.toString().orEmpty())
+        val p = NumeroVideo.separar(digitado)
+        val mexeuNoNumero = campoNumero.text?.toString().orEmpty() != numeroInicial
+        // assunto que já começava com número ("011 - 3. Requisitos"): faz parte do assunto
+        val colado = p.numero != null && NumeroVideo.separar(partes.assunto).numero == null
+        return when {
+            !colado -> numeroAgora() to digitado
+            mexeuNoNumero && numeroAgora().isNotEmpty() -> numeroAgora() to p.assunto
+            else -> NumeroVideo.formatar(p.numero!!, digitos) to p.assunto
         }
     }
-    val caixa = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(6), dp(20), 0)
-        addView(moldura, LinearLayout.LayoutParams(-1, -2))
-        addView(numeroCaixa, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+    fun conferir() {
+        val (numero, assunto) = resultado()
+        val n = numero.toIntOrNull()
+        if (assunto.isNotEmpty()) moldura.error = null
+        previa.text = if (assunto.isEmpty()) "" else "Vai ficar: ${NumeroVideo.montar(numero, assunto)}"
+        usarPosicao.visibility = if (numero == daPosicao) View.INVISIBLE else View.VISIBLE
+        val repetido = n?.let { NumeroVideo.repetidoEm(nomes, indice, it) }
+        val aviso = when {
+            repetido != null -> "O $numero já está em: ${NumeroVideo.separar(nomes[repetido]).assunto.take(70)}"
+            n != null && NumeroVideo.foraDoLugar(nomes, indice, n) ->
+                "Este vídeo está na posição ${indice + 1} da lista. Depois de salvar, toque em \"Ordenar lista\" para ele ir ao lugar do $numero."
+            else -> null
+        }
+        alerta.text = aviso.orEmpty()
+        alerta.visibility = if (aviso == null) View.GONE else View.VISIBLE
     }
-    val d = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-        .setTitle("Renomear vídeo ${indice + 1} de ${c.mediaItemCount}")
-        .setMessage("O nome muda também no VK.")
-        .setView(caixa)
+    val vigia = object : android.text.TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) = Unit
+        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) = Unit
+        override fun afterTextChanged(s: android.text.Editable?) = conferir()
+    }
+    campoNumero.addTextChangedListener(vigia)
+    campo.addTextChangedListener(vigia)
+
+    // o número sugerido precisa de atenção? (já usado por outro vídeo ou fora da sequência)
+    val conflito = numeroInicial.toIntOrNull()?.let {
+        NumeroVideo.repetidoEm(nomes, indice, it) != null || NumeroVideo.foraDoLugar(nomes, indice, it)
+    } == true
+    val caixa = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(6), dp(20), dp(4))
+        addView(linhaNumero, LinearLayout.LayoutParams(-1, -2))
+        // números pulados na lista: um toque preenche (só para quem está sem número certo)
+        if (faltam.isNotEmpty() && (partes.numero == null || conflito)) {
+            addView(Ui.texto(context, if (faltam.size == 1) "Número que falta na lista" else "Números que faltam na lista", 12.5f, R.color.mp_texto2)
+                .apply { setPadding(dp(2), dp(8), 0, 0) })
+            addView(com.google.android.material.chip.ChipGroup(context).apply {
+                chipSpacingHorizontal = dp(8)
+                faltam.forEach { n ->
+                    val txt = NumeroVideo.formatar("$n", digitos)
+                    addView(com.google.android.material.chip.Chip(context).apply {
+                        text = txt; contentDescription = "Usar o número $txt"
+                        isCheckable = false
+                        chipCornerRadius = dp(18).toFloat()
+                        chipBackgroundColor = ColorStateList.valueOf(cor(R.color.mp_destaque_suave))
+                        setTextColor(cor(R.color.mp_destaque))
+                        chipStrokeWidth = 0f
+                        setOnClickListener { campoNumero.setText(txt); campoNumero.setSelection(txt.length) }
+                    })
+                }
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        addView(moldura, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        addView(previa)
+        addView(alerta)
+    }
+    val d = MaterialAlertDialogBuilder(this)
+        .setTitle("Renomear vídeo ${indice + 1} de ${nomes.size}")
+        .setMessage("O nome muda também no VK. Para ficar sem número, apague o Nº.")
+        .setView(ScrollView(this).apply { addView(caixa) })
         .setPositiveButton("Salvar", null)
         .setNegativeButton("Cancelar", null)
         .create()
-    fun salvar() {
-        val digitado = campo.text?.toString().orEmpty().replace(Regex("\\s+"), " ").trim()
-        if (digitado.isEmpty()) { moldura.error = if (numeroCaixa.isChecked) "Digite o assunto" else "Digite um nome"; return }
-        // com o número: "15 - Assunto" (um número digitado na frente é trocado pelo da posição)
-        val novo = (if (numeroCaixa.isChecked) prefixo + semNumeroNaFrente(digitado) else digitado).take(128)
+
+    fun gravar(numero: String, novo: String) {
         d.dismiss()
+        // lembra se a pessoa costuma pôr número (só conta quando o vídeo não tinha)
+        if (partes.numero == null) prefs.edit().putBoolean("renomear_numero", numero.isNotEmpty()).apply()
         if (novo == atual) return
-        val id = item.mediaId
+        val ordenarDepois = numero.toIntOrNull()?.let { NumeroVideo.foraDoLugar(nomes, indice, it) } == true
         Thread {
             val r = runCatching { Vk.renomear(this, id, novo) }
             runOnUiThread {
@@ -286,42 +370,50 @@ internal fun PlaylistPlayerActivity.renomearVideo(indice: Int, rotulo: TextView?
                     PlaylistAtual.itens[id]?.let { b ->
                         PlaylistAtual.itens[id] = b.buildUpon().setMediaMetadata(b.mediaMetadata.buildUpon().setTitle(novo).setDisplayTitle(novo).build()).build()
                     }
+                    // o nome completo também muda na memória (a próxima renomeação confere com ele)
+                    PlaylistAtual.secoes = Vk.comNomesNovos(PlaylistAtual.secoes, listOf(id to novo))
                     rotulo?.text = novo
                     listaMontadaPara = -1
                     painel.post { atualizarTopo(); montarListaInline() }
-                    Ui.aviso(this, "Renomeado: $novo")
+                    val (donoLista, album) = Vk.partesLista(Vk.dono(PlaylistAtual.slug), PlaylistAtual.chapterId)
+                    if (ordenarDepois && donoLista == Vk.usuario(this) && (album.toLongOrNull() ?: 0L) > 0L)
+                        Ui.aviso(this, "Renomeado: ${novo.take(60)}", "Ordenar lista") {
+                            PainelNuvem.confirmarOrdenacao(this, album, PlaylistAtual.nomeCapitulo.ifBlank { "esta lista" })
+                        }
+                    else Ui.aviso(this, "Renomeado: $novo")
                 }.onFailure { e ->
-                    com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    MaterialAlertDialogBuilder(this)
                         .setTitle("Não consegui renomear").setMessage(e.message ?: "Erro desconhecido")
                         .setPositiveButton("Ok", null).show()
                 }
             }
         }.start()
     }
+    fun salvar() {
+        val (numero, assunto) = resultado()
+        if (assunto.isEmpty()) { moldura.error = "Digite o assunto"; campo.requestFocus(); return }
+        val novo = NumeroVideo.montar(numero, assunto)
+        val n = numero.toIntOrNull()
+        val repetido = if (n == null || n == partes.numero?.toIntOrNull()) null else NumeroVideo.repetidoEm(nomes, indice, n)
+        if (repetido == null) { gravar(numero, novo); return }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("O número $numero já está em uso")
+            .setMessage("Ele está em \"${nomes[repetido].take(90)}\" (posição ${repetido + 1}). Com dois vídeos de mesmo número, a ordem entre eles fica pelo nome.")
+            .setPositiveButton("Corrigir") { _, _ -> campoNumero.requestFocus() }
+            .setNegativeButton("Salvar assim mesmo") { _, _ -> gravar(numero, novo) }
+            .show()
+    }
     campo.setOnEditorActionListener { _, a, _ -> if (a == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { salvar(); true } else false }
+    conferir()
     d.setOnShowListener {
         d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener { salvar() }
-        campo.requestFocus()
-        campo.setSelection(0, campo.text?.length ?: 0)
-        d.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        // número a conferir: começa nele; senão, no assunto (tudo selecionado: digitar já troca)
+        if (partes.numero == null && conflito) { campoNumero.requestFocus(); campoNumero.selectAll() }
+        else { campo.requestFocus(); campo.setSelection(0, campo.text?.length ?: 0) }
+        d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
-    d.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    d.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     d.show()
-}
-
-/** Número da posição com zeros pelo tamanho da lista: 5 (até 9), 05 (até 99), 005 (100 ou mais). */
-internal fun numeroDaPosicao(posicao: Int, total: Int): String =
-    posicao.toString().padStart(total.coerceAtLeast(posicao).toString().length, '0')
-
-/**
- * Tira um número de posição da frente do nome: "15 - Assunto", "015 – Assunto", "7) Assunto",
- * "3. Assunto" → "Assunto". Não mexe em "Aula 04.5 - …" nem em "05.1 - …" (número com ponto e dígito).
- */
-internal fun semNumeroNaFrente(nome: String): String {
-    val t = nome.trim()
-    val m = Regex("^\\d{1,4}\\s*(?:[-–—)]|\\.(?=\\s))\\s*").find(t) ?: return t
-    val resto = t.substring(m.range.last + 1).trim()
-    return resto.ifEmpty { t }
 }
 
 internal fun PlaylistPlayerActivity.montarAtalhosLista(moldura: FrameLayout) {

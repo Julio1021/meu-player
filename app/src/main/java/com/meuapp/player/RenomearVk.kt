@@ -114,7 +114,7 @@ internal class RenomearVk(
         val cab = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val textos = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
         textos.addView(Ui.texto(act, "Renomear vídeo", 18f, R.color.mp_texto, true))
-        detalhe = Ui.texto(act, "", 12.5f, R.color.mp_texto2)
+        detalhe = Ui.texto(act, "", 12.5f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         textos.addView(detalhe)
         cab.addView(textos, LinearLayout.LayoutParams(0, -2, 1f))
         cab.addView(ImageButton(act).apply {
@@ -151,9 +151,9 @@ internal class RenomearVk(
             setOnEditorActionListener { _, a, _ -> if (a == EditorInfo.IME_ACTION_DONE) { salvar(false); true } else false }
         }
         moldura = TextInputLayout(act).apply { hint = "Assunto"; addView(campo) }
-        previa = Ui.texto(act, "", 12.5f, R.color.mp_texto2).apply { setPadding(dp(2), dp(8), dp(2), 0); maxLines = 3; ellipsize = TextUtils.TruncateAt.END }
+        previa = Ui.texto(act, "", 12.5f, R.color.mp_texto2).apply { setPadding(dp(4), dp(8), dp(4), 0); maxLines = 3; ellipsize = TextUtils.TruncateAt.END }
         alerta = Ui.texto(act, "", 13f, R.color.mp_alerta).apply {
-            setPadding(dp(2), dp(6), dp(2), 0); visibility = View.GONE
+            setPadding(dp(4), dp(6), dp(4), 0); visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         val vigia = object : TextWatcher {
@@ -178,7 +178,7 @@ internal class RenomearVk(
             setOnClickListener { ao() }
         }
         btProximo = botao(com.google.android.material.R.attr.materialButtonOutlinedStyle) { salvar(true) }
-        btSalvar = botao(com.google.android.material.R.attr.materialButtonStyle) { salvar(false) }
+        btSalvar = botao(com.google.android.material.R.attr.materialButtonStyle) { salvar(false) }.apply { text = "Salvar" }
         val botoes = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0)
             addView(btProximo, LinearLayout.LayoutParams(0, dp(50), 1.35f).apply { rightMargin = dp(10) })
@@ -216,7 +216,7 @@ internal class RenomearVk(
         campo.setText(partes.assunto)
         montando = false
         moldura.error = null
-        detalhe.text = "${i + 1} de ${ids.size}  ·  o nome muda também no VK"
+        detalhe.text = "${i + 1} de ${ids.size}  ·  muda também no VK"
         btProximo.visibility = if (seguinte() == null) View.GONE else View.VISIBLE
 
         // números pulados na lista: um toque preenche (só para quem está sem número certo)
@@ -224,7 +224,7 @@ internal class RenomearVk(
         val faltam = if (partes.numero == null || conflito()) NumeroVideo.faltando(nomes) else emptyList()
         faixaFaltam.visibility = if (faltam.isEmpty()) View.GONE else View.VISIBLE
         if (faltam.isNotEmpty()) {
-            linhaFaltam.addView(Ui.texto(act, if (faltam.size == 1) "Falta na lista" else "Faltam na lista", 12.5f, R.color.mp_texto2).apply { setPadding(dp(2), 0, dp(10), 0) })
+            linhaFaltam.addView(Ui.texto(act, if (faltam.size == 1) "Falta na lista" else "Faltam na lista", 12.5f, R.color.mp_texto2).apply { setPadding(dp(4), 0, dp(10), 0) })
             faltam.forEach { n ->
                 val txt = NumeroVideo.formatar("$n", digitos)
                 linhaFaltam.addView(Chip(act).apply {
@@ -267,7 +267,7 @@ internal class RenomearVk(
         val novo = if (assunto.isEmpty()) "" else NumeroVideo.montar(numero, assunto)
         val mudou = novo != nomes[indice]
         if (assunto.isNotEmpty()) moldura.error = null
-        previa.text = when { novo.isEmpty() -> ""; mudou -> "Vai ficar: $novo"; else -> "Nome atual: $novo" }
+        previa.text = when { novo.isEmpty() -> ""; mudou -> "Vai ficar: $novo"; else -> "Nada mudou neste vídeo" }
         usarPosicao.text = "Usar a posição (${daPosicao()})"
         usarPosicao.visibility = if (numero == daPosicao()) View.INVISIBLE else View.VISIBLE
         btProximo.text = if (mudou) "Salvar e próximo" else "Próximo"
@@ -384,7 +384,7 @@ internal object MenuVideoVk {
             v.addView(l)
         }
         linha(R.drawable.ms_editar, "Renomear", "Número e assunto; muda também no VK", renomear)
-        linha(R.drawable.ms_atualizar, "Consertar esta aula no VK", "Para aula que dá erro ao tocar: envia de novo ao VK", consertar)
+        linha(R.drawable.ms_atualizar, "Consertar esta aula no VK", "Para aula que dá erro ao tocar: reenvia o vídeo", consertar)
         folha.setContentView(ScrollView(act).apply { addView(v) })
         folha.behavior.skipCollapsed = true
         folha.behavior.state = BottomSheetBehavior.STATE_EXPANDED   // deitado, abre inteira

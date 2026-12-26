@@ -211,6 +211,12 @@ class MainActivity : AppCompatActivity() {
             }.onFailure { Registro.erro(applicationContext, "Qconcursos", "não guardou os materiais de apoio", it) }
         }
 
+        /** TeraBox: tocou em "Criar playlist" na página de uma pasta. */
+        @JavascriptInterface
+        fun teraboxPlaylist(url: String) {
+            if (TeraboxInvestigacao.eh(origemPagina)) runOnUiThread { criarPlaylistTerabox(url) }
+        }
+
         /** Qconcursos: o botão ⋮ de um vídeo de página de disciplina/assunto foi tocado. */
         @JavascriptInterface
         fun qcVideoMenu(json: String) {

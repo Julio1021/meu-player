@@ -21,7 +21,8 @@ enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val log
     PC("PC", "pCloud", 0xFF17A9C4.toInt(), R.drawable.logo_pc),
     VK("VK", "VK Vídeo", 0xFFFF2B42.toInt(), R.drawable.logo_vk),
     OK("OK", "OK.ru", 0xFFEE8208.toInt(), R.drawable.logo_ok),
-    YT("YT", "YouTube", 0xFFFF0033.toInt(), R.drawable.logo_yt);
+    YT("YT", "YouTube", 0xFFFF0033.toInt(), R.drawable.logo_yt),
+    TB("TB", "TeraBox", 0xFF2F6BFF.toInt(), R.drawable.logo_tb);
 
     companion object {
         fun de(slug: String) = when {
@@ -33,6 +34,7 @@ enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val log
             Vk.eh(slug) -> VK
             Ok.eh(slug) -> OK
             YtSite.eh(slug) -> YT
+            Terabox.eh(slug) -> TB
             CursoApi.ehConcursos(slug) -> EC
             CursoApi.ehVest(slug) -> EV
             else -> CJ

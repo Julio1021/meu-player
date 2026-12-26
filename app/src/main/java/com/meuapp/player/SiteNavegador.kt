@@ -192,6 +192,7 @@ internal fun MainActivity.configurarWebView() {
             principal.postDelayed({ MenuSite.registrar(this@configurarWebView, webView.url, webView.title) }, 1500)
             if (SiteOpcoes.computador(this@configurarWebView)) view?.evaluateJavascript("window.__mpComputador=true", null)
             view?.evaluateJavascript(injectJs, null)
+            if (TeraboxInvestigacao.eh(url ?: "")) view?.evaluateJavascript(Terabox.JS_BOTAO, null)
             if ((url ?: "").contains("qconcursos.com", true)) view?.evaluateJavascript(JS_MATERIAIS_QC, null)
             if (temPuxar) puxar.isRefreshing = false
         }

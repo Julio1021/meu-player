@@ -154,7 +154,10 @@ class PlaylistsActivity : AppCompatActivity() {
         // da internet só quando falta o índice, o login falhou ou ele tem mais de 6 h
         val slug = CursoApi.cursoAtual(this)
         val idade = slug?.let { CursoApi.idadeIndice(this, it) }
-        carregar(atualizar = semLogin || idade == null || (indice == null && idade > 6 * 3600_000L))
+        // TeraBox: reler todas as pastas pode demorar — só quando a pessoa pede (Atualizar)
+        val tb = slug != null && Terabox.eh(slug)
+        if (tb && semLogin) { semLogin = false; erro = null }   // pode ter entrado no site agora
+        carregar(atualizar = if (tb) idade == null else semLogin || idade == null || (indice == null && idade > 6 * 3600_000L))
     }
 
     /** Mostra o cache na hora e atualiza pela internet em seguida. */
@@ -444,7 +447,7 @@ class PlaylistsActivity : AppCompatActivity() {
                         (if (nVideos > 0) "  ·  $feitos de $nVideos vídeos" else ""), 12.5f, R.color.mp_texto2))
                     addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
                     // ⋮ da matéria: baixar todos os capítulos dela, numerados em sequência
-                    addView(ImageView(this@PlaylistsActivity).apply {
+                    if (!Terabox.eh(ind.slug)) addView(ImageView(this@PlaylistsActivity).apply {
                         setImageResource(R.drawable.ms_mais_opcoes); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
                         setPadding(dp(8), dp(8), dp(8), dp(8))
                         background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
@@ -452,7 +455,7 @@ class PlaylistsActivity : AppCompatActivity() {
                         setOnClickListener { opcoesMateria(ind, g, doGrupo) }
                     }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(2) })
                     addView(seta, LinearLayout.LayoutParams(dp(24), dp(24)))
-                    setOnLongClickListener { opcoesMateria(ind, g, doGrupo); true }
+                    if (!Terabox.eh(ind.slug)) setOnLongClickListener { opcoesMateria(ind, g, doGrupo); true }
                     setOnClickListener {
                         val abrir = conteudo.visibility != View.VISIBLE
                         gruposAbertos[g] = abrir
@@ -1121,7 +1124,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 completo -> "concluído"
                 qtd > 0 && feitos > 0 -> "$feitos de $qtd vídeos"
                 qtd > 0 -> if (qtd == 1) "1 vídeo" else "$qtd vídeos"
-                CursoApi.ehConcursos(ind.slug) || Qc.eh(ind.slug) || Vk.eh(ind.slug) || Ok.eh(ind.slug) || YtSite.eh(ind.slug) || Gran.eh(ind.slug) || Focus.eh(ind.slug) || Direcao.eh(ind.slug) || PcloudCurso.eh(ind.slug) -> "toque para ver os vídeos"
+                CursoApi.ehConcursos(ind.slug) || Qc.eh(ind.slug) || Vk.eh(ind.slug) || Ok.eh(ind.slug) || YtSite.eh(ind.slug) || Gran.eh(ind.slug) || Focus.eh(ind.slug) || Direcao.eh(ind.slug) || PcloudCurso.eh(ind.slug) || Terabox.eh(ind.slug) -> "toque para ver os vídeos"
                 else -> "${cap.itensComVideo.size} seções"
             },
             when {
@@ -1176,6 +1179,7 @@ class PlaylistsActivity : AppCompatActivity() {
             Plataforma.FC -> "Curso do Focus"
             Plataforma.DC -> "Curso do Direção"
             Plataforma.PC -> "Pasta do pCloud"
+            Plataforma.TB -> "Pasta do TeraBox"
             else -> Qc.curso(slug).replace(Regex("-\\d+$"), "").split('-').filter { it.isNotBlank() }
                 .joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
         }
@@ -1554,6 +1558,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 MaterialAlertDialogBuilder(this)
                     .setTitle("Remover \"$nome\"?")
                     .setMessage(if (PcloudCurso.eh(slug)) "A pasta sai da lista (nada é apagado no pCloud). O progresso e os downloads continuam guardados; escolher a pasta de novo a traz de volta."
+                        else if (Terabox.eh(slug)) "A playlist sai da lista (nada é apagado no TeraBox). O progresso continua guardado; criar a playlist da mesma pasta de novo a traz de volta."
                         else "O curso sai da lista. O progresso e os downloads continuam guardados; abrir o curso no site o traz de volta.")
                     .setPositiveButton("Remover") { _, _ ->
                         fecharLista()

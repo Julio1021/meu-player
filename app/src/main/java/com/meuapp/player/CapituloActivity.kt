@@ -254,7 +254,7 @@ class CapituloActivity : AppCompatActivity() {
                 Ui.aviso(this@CapituloActivity, "Diagnóstico copiado")
             }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
-        if (!CursoApi.ehConcursos(slug) && !Qc.eh(slug) && !Vk.eh(slug) && !Ok.eh(slug) && !YtSite.eh(slug) && !Gran.eh(slug) && !Focus.eh(slug) && !Direcao.eh(slug) && !PcloudCurso.eh(slug)) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        if (!CursoApi.ehConcursos(slug) && !Qc.eh(slug) && !Vk.eh(slug) && !Ok.eh(slug) && !YtSite.eh(slug) && !Gran.eh(slug) && !Focus.eh(slug) && !Direcao.eh(slug) && !PcloudCurso.eh(slug) && !Terabox.eh(slug)) corpo.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
             text = "Investigar os nomes dos vídeos"; isAllCaps = false; textSize = 13f
             setOnClickListener { investigarNomes() }
         }, LinearLayout.LayoutParams(-1, -2))
@@ -423,8 +423,9 @@ class CapituloActivity : AppCompatActivity() {
         else corpo.addView(View(this), LinearLayout.LayoutParams(1, dp(8)))
 
         // baixar o capítulo inteiro
+        // TeraBox: por enquanto só assiste
         // YouTube não deixa baixar (o botão do player leva ao app do YouTube, que baixa com o Premium)
-        if (c != null && !YtSite.eh(slug)) montarBaixar(c, s, videos)
+        if (c != null && !YtSite.eh(slug) && !Terabox.eh(slug)) montarBaixar(c, s, videos)
 
         // seções: recolhíveis, com contador; só a seção de onde você continua começa aberta
         var cabecalhoAlvo: View? = null

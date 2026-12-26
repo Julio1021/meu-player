@@ -51,6 +51,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 
 /** Guarda o curso aberto e o login que o site usa (para as playlists). */
 internal fun MainActivity.guardarAcesso(url: String?) {
+    // TeraBox: o site e o navegador usados (para as playlists pedirem as pastas do mesmo jeito)
+    if (TeraboxInvestigacao.eh(url ?: "")) Terabox.lembrarSite(this, url ?: "", webView.settings.userAgentString)
     Regex("(cj|vestibulares)\\.estrategia\\.com/ldi/([^/?#]+)").find(url ?: "")?.groupValues?.let { g ->
         val slug = g[2]
         if (g[1] == "vestibulares") CursoApi.marcarVest(this, slug)
@@ -176,6 +178,7 @@ internal fun MainActivity.registrarRequisicao(request: WebResourceRequest) {
     val caminho = (request.url.path ?: "").lowercase()
     if (request.method == "GET" && !request.isForMainFrame && TeraboxInvestigacao.eh(u)) synchronized(pedidosTb) {
         pedidosTb.addLast(u); while (pedidosTb.size > 150) pedidosTb.removeFirst()
+        runCatching { Terabox.lembrarPedido(applicationContext, u) }
     }
     when {
         caminho.endsWith(".m3u8") || u.contains(".m3u8", true) -> lembrar(m3u8Vistas, u)
@@ -545,6 +548,56 @@ internal fun MainActivity.investigarOk() {
         }
     }
     webView.postDelayed({ esperar() }, 900)
+}
+
+/** TeraBox: a pasta aberta vira playlist (com confirmação, progresso e Cancelar). Só lê; nada muda na conta. */
+internal fun MainActivity.criarPlaylistTerabox(url: String?) {
+    if (isDestroyed || isFinishing) return
+    val pasta = Terabox.pastaDaUrl(url)
+    fun janela() = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    if (pasta == null) {
+        janela().setTitle("Entre numa pasta").setMessage("Abra no TeraBox a pasta com as aulas (a de um curso ou matéria) e toque de novo.").setPositiveButton("Ok", null).show()
+        return
+    }
+    Terabox.lembrarSite(this, url!!, webView.settings.userAgentString)
+    val nome = Terabox.nomeDe(pasta)
+    fun abrir(slug: String) { CursoApi.selecionar(this, slug); BarraNavegacao.ir(this, R.id.nav_playlists) }
+    fun ler() {
+        val cancelado = java.util.concurrent.atomic.AtomicBoolean(false)
+        val d = janela().setTitle("Lendo \"${nome.take(60)}\"").setMessage("Abrindo a pasta…").setCancelable(false)
+            .setNegativeButton("Cancelar") { _, _ -> cancelado.set(true) }.show()
+        Thread {
+            val r = runCatching { Terabox.criar(applicationContext, pasta, { cancelado.get() }) { pastas, videos ->
+                runOnUiThread { if (d.isShowing) d.setMessage("$pastas ${if (pastas == 1) "pasta lida" else "pastas lidas"}  ·  $videos ${if (videos == 1) "vídeo" else "vídeos"}") }
+            } }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (d.isShowing) d.dismiss()
+                if (cancelado.get()) return@runOnUiThread
+                r.onSuccess { c ->
+                    val caps = c.indice.capitulos.size
+                    janela().setTitle("Playlist pronta")
+                        .setMessage("\"${c.indice.nome}\"\n${c.videos} ${if (c.videos == 1) "vídeo" else "vídeos"} em $caps ${if (caps == 1) "capítulo" else "capítulos"}." +
+                            if (c.falhas > 0) "\n\n${c.falhas} ${if (c.falhas == 1) "pasta não respondeu" else "pastas não responderam"}. Atualize a playlist mais tarde para completar." else "")
+                        .setPositiveButton("Abrir a playlist") { _, _ -> abrir(c.indice.slug) }
+                        .setNegativeButton("Continuar aqui", null).show()
+                }
+                r.onFailure { e ->
+                    if (e !is SemLogin) Registro.erro(applicationContext, "TeraBox", "não criou a playlist", e)
+                    janela().setTitle("Não deu para criar a playlist").setMessage(e.message ?: "Erro desconhecido.").setPositiveButton("Ok", null).show()
+                }
+            }
+        }.start()
+    }
+    if (Terabox.existe(this, pasta)) janela().setTitle("\"${nome.take(60)}\" já é uma playlist")
+        .setMessage("Atualizar lê a pasta de novo e acrescenta as aulas novas.")
+        .setPositiveButton("Abrir") { _, _ -> abrir(Terabox.slugDe(pasta)) }
+        .setNeutralButton("Atualizar") { _, _ -> ler() }
+        .setNegativeButton("Cancelar", null).show()
+    else janela().setTitle("Criar playlist de \"${nome.take(60)}\"?")
+        .setMessage("O app vai ler os vídeos desta pasta e das pastas de dentro. Ele só lê: nada muda no TeraBox. Pastas grandes podem levar alguns minutos.")
+        .setPositiveButton("Criar") { _, _ -> ler() }
+        .setNegativeButton("Cancelar", null).show()
 }
 
 /** TeraBox: como o site lista a pasta aberta e entrega um vídeo (só leitura, sem links nem login no relatório). */

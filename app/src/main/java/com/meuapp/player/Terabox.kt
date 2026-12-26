@@ -1,0 +1,512 @@
+package com.meuapp.player
+
+import android.content.Context
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Pastas do TeraBox como playlists. Só leitura: nada é criado, movido ou apagado na conta.
+ *
+ *  - a pasta escolhida na aba Site é o curso; as pastas de dentro viram capítulos e seções
+ *    (veja [capitulos]); a ordem é a natural dos nomes ("Aula 2" antes de "Aula 10");
+ *  - acesso: os mesmos pedidos da página, com o login da aba Site. Se o TeraBox não aceitar o pedido
+ *    feito pelo app, ele é repetido por um navegador invisível ([TeraWeb]), como a página faria;
+ *  - vídeo: sempre "em partes" (HLS). O arquivo original nunca é aberto. O app guarda um endereço
+ *    fixo por vídeo e pede a lista de partes na hora de tocar, porque os links vencem.
+ */
+object Terabox {
+    private const val MP = "https://www.terabox.com/mp/"
+    private const val PADRAO = "https://www.terabox.com"
+    private const val POR_PAGINA = 100
+    private const val MAX_PASTAS = 3000
+    private const val MAX_NIVEL = 15
+
+    fun eh(slug: String) = slug.startsWith("tb-")
+    fun ehPseudo(u: String?) = u != null && u.startsWith(MP)
+    fun slugDe(pasta: String) = "tb-" + resumo(pasta)
+    fun ehHostVideo(host: String) = TeraboxInvestigacao.eh("https://$host/")
+
+    /** A pasta não existe mais no TeraBox (apagada, movida ou renomeada). */
+    class PastaSumiu(msg: String) : IOException(msg)
+    class Cancelado : IOException("Cancelado")
+
+    @Volatile private var app: Context? = null
+    fun iniciar(ctx: Context) { app = ctx.applicationContext }
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("terabox", Context.MODE_PRIVATE)
+    private fun resumo(t: String) = java.security.MessageDigest.getInstance("SHA-1").digest(t.toByteArray())
+        .take(8).joinToString("") { "%02x".format(it) }
+    private fun enc(t: String) = URLEncoder.encode(t, "UTF-8").replace("+", "%20")
+    private fun dec(t: String) = runCatching { URLDecoder.decode(t, "UTF-8") }.getOrDefault(t)
+
+    // ---------------------------------------------------------------- acesso (login da aba Site)
+
+    fun origem(ctx: Context) = prefs(ctx).getString("origem", null) ?: PADRAO
+    fun ua(ctx: Context) = prefs(ctx).getString("ua", null)
+        ?: runCatching { WebSettings.getDefaultUserAgent(ctx) }.getOrDefault("Mozilla/5.0")
+
+    /** Página do TeraBox aberta na aba Site: guarda o endereço do site e o navegador usado. */
+    fun lembrarSite(ctx: Context, url: String, ua: String?) {
+        val o = runCatching { URL(url).let { "https://${it.host}" } }.getOrNull() ?: return
+        val p = prefs(ctx)
+        if (p.getString("origem", null) != o || p.getString("ua", null) != ua) p.edit().putString("origem", o).putString("ua", ua).apply()
+    }
+
+    /** A página listou uma pasta: o formato do pedido (com o código dela) serve para o app listar as outras. */
+    fun lembrarPedido(ctx: Context, url: String) {
+        if (!url.substringBefore('?').endsWith("/api/list")) return
+        val p = prefs(ctx)
+        if (p.getString("lista", null) != url) p.edit().putString("lista", url).apply()
+    }
+
+    /** Endereço para listar [pasta], no formato que a página usa ([modelo]; null = o básico). Testada. */
+    internal fun pedidoLista(modelo: String?, origem: String, pasta: String, pagina: Int): String {
+        val base = modelo?.takeIf { it.startsWith("$origem/") } ?: "$origem/api/list?app_id=250528&web=1&channel=dubox&clienttype=0"
+        val meus = setOf("dir", "num", "page", "order", "desc", "showempty")
+        val resto = base.substringAfter('?', "").split('&').filter { it.isNotBlank() && it.substringBefore('=') !in meus }
+        return base.substringBefore('?') + "?" + (resto + listOf("order=name", "desc=0", "dir=${enc(pasta)}",
+            "num=$POR_PAGINA", "page=$pagina", "showempty=0")).joinToString("&")
+    }
+
+    private fun cookies(url: String) = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    /** Cabeçalhos para as partes do vídeo (iguais aos do navegador na página). */
+    fun cabecalhosVideo(ctx: Context, url: String): Map<String, String> = LinkedHashMap<String, String>().apply {
+        put("User-Agent", ua(ctx)); put("Referer", "${origem(ctx)}/"); put("Origin", origem(ctx))
+        cookies(url)?.let { put("Cookie", it) }
+    }
+
+    private class Resposta(val codigo: Int, val texto: String)
+
+    private fun direto(ctx: Context, url: String): Resposta {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 15_000; c.readTimeout = 30_000
+            c.setRequestProperty("User-Agent", ua(ctx))
+            c.setRequestProperty("Accept", "application/json, text/plain, */*")
+            c.setRequestProperty("Accept-Language", "pt-BR,pt;q=0.9,en;q=0.8")
+            c.setRequestProperty("Referer", "${origem(ctx)}/main")
+            cookies(url)?.let { c.setRequestProperty("Cookie", it) }
+            val cod = c.responseCode
+            val txt = (if (cod in 200..299) c.inputStream else c.errorStream)?.use { String(it.readBytes()) }.orEmpty()
+            return Resposta(cod, txt)
+        } finally { c.disconnect() }
+    }
+
+    /** O pedido direto foi recusado e o do navegador invisível deu certo: os próximos já vão por ele. */
+    @Volatile private var peloNavegador = false
+
+    /** [serve] diz se a resposta é a esperada. Direto primeiro; recusado, pelo navegador invisível. */
+    private fun pedir(ctx: Context, url: String, serve: (Resposta) -> Boolean): Resposta {
+        val d = if (peloNavegador) null else direto(ctx, url)
+        if (d != null && serve(d)) return d
+        val w = runCatching { TeraWeb.pegar(ctx, origem(ctx), url, ua(ctx)).let { Resposta(it.first, it.second) } }
+            .onFailure { Registro.info(ctx, "TeraBox", "navegador invisível: ${it.message}") }.getOrNull()
+        if (w != null && serve(w)) {
+            if (!peloNavegador) Registro.info(ctx, "TeraBox", "o pedido direto não foi aceito (${motivo(d)}); usando o navegador invisível")
+            peloNavegador = true
+            return w
+        }
+        if (w == null && d == null) return direto(ctx, url)
+        return d ?: w!!
+    }
+
+    private fun json(t: String) = if (t.trimStart().startsWith("{")) runCatching { JSONObject(t) }.getOrNull() else null
+    private fun errno(r: Resposta?) = r?.let { json(it.texto) }?.takeIf { it.has("errno") }?.optInt("errno")
+    private fun motivo(r: Resposta?) = r?.let { errno(it)?.let { e -> "código $e" } ?: "HTTP ${it.codigo}" } ?: "sem resposta"
+
+    /** Erro do TeraBox em palavras; -6 = sem login, -9 = pasta/arquivo inexistente. */
+    private fun erro(r: Resposta, oque: String): IOException {
+        val e = errno(r)
+        return when {
+            e == -6 || r.codigo == 401 -> SemLogin("O TeraBox pediu login. Entre nele pela aba Site e tente de novo.")
+            e == -9 || e == 31066 -> PastaSumiu("$oque não está mais no mesmo lugar no TeraBox. Se mudou de nome ou de pasta, atualize a playlist.")
+            e == 31341 -> IOException("O TeraBox ainda está preparando este vídeo. Tente daqui a alguns minutos.")
+            else -> IOException("O TeraBox não respondeu como esperado (${motivo(r)}). Abra o TeraBox na aba Site, espere carregar e tente de novo.")
+        }
+    }
+
+    // ---------------------------------------------------------------- pastas
+
+    class Video(val id: Long, val nome: String, val caminho: String, val dur: Int, val bytes: Long)
+    /** O que há direto numa pasta. */
+    class Conteudo(val videos: List<Video>, val pastas: List<String>)
+
+    private val EXT_VIDEO = setOf("mp4", "m4v", "mkv", "webm", "mov", "avi", "ts", "3gp", "mpg", "mpeg", "wmv", "flv")
+
+    /** Lê a resposta da listagem. O TeraBox informa a duração em milésimos de segundo. Testada. */
+    internal fun conteudo(lista: JSONArray): Conteudo {
+        val vs = ArrayList<Video>(); val ps = ArrayList<String>()
+        for (i in 0 until lista.length()) {
+            val o = lista.optJSONObject(i) ?: continue
+            val caminho = o.optString("path").takeIf { it.startsWith("/") } ?: continue
+            if (o.optInt("isdir") == 1) { ps += caminho; continue }
+            val nome = o.optString("server_filename").ifBlank { caminho.substringAfterLast('/') }
+            if (o.optInt("category") != 1 && nome.substringAfterLast('.', "").lowercase() !in EXT_VIDEO) continue
+            val id = o.optLong("fs_id").takeIf { it > 0 } ?: continue
+            vs += Video(id, nome, caminho, ((o.optDouble("duration", 0.0).takeIf { !it.isNaN() } ?: 0.0) / 1000).toInt(), o.optLong("size"))
+        }
+        return Conteudo(vs, ps)
+    }
+
+    fun listar(ctx: Context, pasta: String): Conteudo {
+        val vs = LinkedHashMap<Long, Video>(); val ps = LinkedHashSet<String>()
+        for (pagina in 1..200) {
+            val r = pedir(ctx, pedidoLista(prefs(ctx).getString("lista", null), origem(ctx), pasta, pagina)) { x ->
+                // pasta inexistente é resposta válida (não adianta repetir pelo navegador)
+                json(x.texto)?.let { it.optInt("errno", -1).let { e -> e == 0 && it.has("list") || e == -9 } } == true
+            }
+            val o = json(r.texto)
+            val lista = o?.optJSONArray("list")
+            if (o == null || o.optInt("errno", -1) != 0 || lista == null) throw erro(r, "A pasta \"${nomeDe(pasta)}\"")
+            val c = conteudo(lista)
+            val antes = vs.size + ps.size
+            c.videos.forEach { vs[it.id] = it }; ps += c.pastas
+            // última página, ou página repetida (nada novo numa página que trouxe vídeos/pastas)
+            if (lista.length() < POR_PAGINA || (c.videos.size + c.pastas.size > 0 && vs.size + ps.size == antes)) break
+        }
+        return Conteudo(vs.values.toList(), ps.toList())
+    }
+
+    class Leitura(val pastas: Map<String, List<Video>>, val falhas: List<String>)
+
+    /**
+     * Lê [raiz] e tudo dentro, nível por nível (3 pastas por vez). Pasta que não responder depois de
+     * 3 tentativas entra em [Leitura.falhas] e o resto segue; sem login ou sem internet, para tudo.
+     */
+    private fun ler(ctx: Context, raiz: String, cancelado: () -> Boolean, aviso: (Int, Int) -> Unit): Leitura {
+        val achados = ConcurrentHashMap<String, List<Video>>()
+        val falhas = java.util.Collections.synchronizedList(ArrayList<String>())
+        val lidas = AtomicInteger(); val videos = AtomicInteger()
+        fun uma(p: String): List<String> {
+            var ultimo: IOException? = null
+            for (t in 0 until 3) {
+                if (cancelado()) throw Cancelado()
+                try {
+                    val c = listar(ctx, p)
+                    if (c.videos.isNotEmpty()) achados[p] = c.videos
+                    aviso(lidas.incrementAndGet(), videos.addAndGet(c.videos.size))
+                    return c.pastas
+                } catch (e: SemLogin) { throw e }
+                catch (e: PastaSumiu) { if (p == raiz) throw e; return emptyList() }
+                catch (e: IOException) { ultimo = e; if (t < 2) Thread.sleep(700L * (t + 1)) }
+            }
+            val e = ultimo!!
+            val rede = e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.SocketTimeoutException || e is java.net.NoRouteToHostException
+            if (p == raiz || rede || falhas.size >= 10) throw if (rede) IOException("A internet falhou durante a leitura das pastas. Tente de novo.") else e
+            falhas += p
+            return emptyList()
+        }
+        val pool = Executors.newFixedThreadPool(3)
+        try {
+            var nivel = listOf(raiz); var prof = 0; var total = 1
+            while (nivel.isNotEmpty() && prof++ <= MAX_NIVEL) {
+                val res = pool.invokeAll(nivel.map { p -> Callable { uma(p) } })
+                nivel = res.flatMap { f -> try { f.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e } }
+                total += nivel.size
+                if (total > MAX_PASTAS) throw IOException("Esta pasta tem pastas demais para uma playlist só (mais de $MAX_PASTAS). Entre numa pasta de dentro, como a de um curso ou matéria.")
+            }
+        } finally { pool.shutdownNow() }
+        return Leitura(achados, falhas.toList())
+    }
+
+    // ---------------------------------------------------------------- capítulos
+
+    fun nomeDe(caminho: String) = caminho.trimEnd('/').substringAfterLast('/').trim().ifBlank { "TeraBox" }
+    private fun mae(caminho: String) = caminho.substringBeforeLast('/')
+
+    class Sec(val pasta: String, val titulo: String)
+    class Cap(val id: String, val pasta: String, val nome: String, val grupo: String, val secoes: List<Sec>)
+
+    /** Pastas na ordem natural, nível por nível ("Aula 2" antes de "Aula 10"; a pasta antes das de dentro). */
+    internal val ordemPastas = Comparator<String> { a, b ->
+        val x = a.split('/'); val y = b.split('/')
+        for (i in 0 until minOf(x.size, y.size)) PcloudCurso.ordemNatural.compare(x[i], y[i]).let { if (it != 0) return@Comparator it }
+        x.size - y.size
+    }
+
+    /** "02 - ESTRATÉGIA" → "ESTRATÉGIA" (a tela só agrupa nomes que não começam com número). */
+    private fun nomeGrupo(partes: List<String>): String = partes.joinToString(" / ") { p ->
+        val t = p.trim().replace(" · ", " - ")
+        t.replace(Regex("^\\d+\\s*[-–.)_]+\\s*"), "").ifBlank { t }
+    }.let { if (it.firstOrNull()?.isDigit() == true) "Pasta $it" else it }
+
+    /**
+     * Organiza as pastas que têm vídeo ([comVideo]) em capítulos:
+     *  - pasta logo abaixo da escolhida: um capítulo;
+     *  - mais fundo: a pasta de cima é o capítulo e cada pasta de vídeos, uma seção
+     *    (ESTRATÉGIA › ADMINISTRAÇÃO › AULA 0 → grupo › capítulo › seção);
+     *  - pasta com vídeos soltos e outras pastas dentro: ela mesma é o capítulo.
+     * Testada em TeraboxTest.
+     */
+    internal fun capitulos(raiz: String, comVideo: Collection<String>): List<Cap> {
+        val r = raiz.trimEnd('/')
+        val todas = comVideo.sortedWith(ordemPastas)
+        val temDentro = HashSet<String>()
+        todas.forEach { p -> var m = mae(p); while (m.length >= r.length && m.isNotEmpty()) { if (!temDentro.add(m)) break; m = mae(m) } }
+        fun nivel(p: String) = p.removePrefix(r).count { it == '/' }
+        val grupos = LinkedHashMap<String, MutableList<String>>()
+        todas.forEach { p -> grupos.getOrPut(if (nivel(p) <= 1 || p in temDentro) p else mae(p)) { mutableListOf() } += p }
+        return grupos.entries.sortedWith(compareBy(ordemPastas) { it.key }).map { (cap, ps) ->
+            val meio = cap.removePrefix(r).trim('/').split('/').filter { it.isNotBlank() }.dropLast(1)
+            Cap("p" + resumo(cap), cap,
+                if (cap == r && grupos.size > 1) "Vídeos da pasta" else nomeDe(cap),
+                if (meio.isEmpty()) "" else nomeGrupo(meio),
+                ps.map { p -> Sec(p, if (p == cap && ps.size > 1) "Vídeos da pasta" else nomeDe(p)) })
+        }
+    }
+
+    // ---------------------------------------------------------------- dados guardados
+
+    private fun arquivo(ctx: Context, slug: String) = File(File(File(ctx.filesDir, "cursos"), slug).apply { mkdirs() }, "indice.json")
+    private fun gravar(f: File, t: String) { val tmp = File(f.path + ".tmp"); tmp.writeText(t); tmp.renameTo(f) }
+    private class Arvore(val raiz: String, val pastas: Map<String, List<Video>>)
+
+    private fun ler(ctx: Context, slug: String): Arvore? = runCatching {
+        val o = JSONObject(arquivo(ctx, slug).takeIf { it.exists() }?.readText() ?: return null)
+        val ps = o.getJSONArray("pastas")
+        Arvore(o.getString("raiz"), (0 until ps.length()).associate { i ->
+            val p = ps.getJSONObject(i); val vs = p.getJSONArray("v")
+            p.getString("p") to (0 until vs.length()).map { j ->
+                vs.getJSONObject(j).let { v -> Video(v.getLong("i"), v.getString("n"), v.getString("c"), v.optInt("d"), v.optLong("b")) }
+            }
+        })
+    }.getOrNull()
+
+    private fun guardar(ctx: Context, slug: String, a: Arvore) {
+        val ps = JSONArray()
+        a.pastas.forEach { (p, vs) ->
+            ps.put(JSONObject().put("p", p).put("v", JSONArray(vs.map {
+                JSONObject().put("i", it.id).put("n", it.nome).put("c", it.caminho).put("d", it.dur).put("b", it.bytes)
+            })))
+        }
+        gravar(arquivo(ctx, slug), JSONObject().put("raiz", a.raiz).put("pastas", ps).toString())
+    }
+
+    private fun raizDe(ctx: Context, slug: String) = prefs(ctx).getString("pasta:$slug", null) ?: ler(ctx, slug)?.raiz
+
+    /** Endereço da pasta no site ("Abrir no site"). */
+    fun urlDoCurso(slug: String): String {
+        val c = app ?: return "$PADRAO/main"
+        return "${origem(c)}/main?category=all&path=" + enc(raizDe(c, slug) ?: "/")
+    }
+
+    /** Resultado de criar/atualizar: índice, vídeos e pastas que não responderam. */
+    class Criada(val indice: IndiceCurso, val videos: Int, val falhas: Int)
+
+    private val trava = Any()
+
+    /**
+     * Lê a pasta [raiz] do TeraBox e guarda como playlist. Se alguma pasta de dentro não responder,
+     * os vídeos dela que já estavam na playlist continuam (nada some por uma falha passageira).
+     */
+    fun criar(ctx: Context, raiz: String, cancelado: () -> Boolean = { false }, aviso: (Int, Int) -> Unit = { _, _ -> }): Criada = synchronized(trava) {
+        val r = raiz.trimEnd('/')
+        if (r.isEmpty()) throw IOException("Entre numa pasta do TeraBox primeiro.")
+        val slug = slugDe(r)
+        val l = ler(ctx, r, cancelado, aviso)
+        if (cancelado()) throw Cancelado()
+        val junto = HashMap(l.pastas)
+        if (l.falhas.isNotEmpty()) {
+            ler(ctx, slug)?.pastas?.forEach { (p, vs) -> if (l.falhas.any { p == it || p.startsWith("$it/") }) junto.putIfAbsent(p, vs) }
+            Registro.info(ctx, "TeraBox", "\"${nomeDe(r)}\": ${l.falhas.size} pastas não responderam")
+        }
+        if (junto.isEmpty()) throw IOException(if (l.falhas.isEmpty()) "Não achei vídeos nesta pasta nem nas de dentro." else "As pastas de dentro não responderam. Tente de novo daqui a pouco.")
+        prefs(ctx).edit().putString("pasta:$slug", r).apply()
+        guardar(ctx, slug, Arvore(r, junto))
+        val ind = indice(ctx, slug, atualizar = false)
+        val n = junto.values.sumOf { it.size }
+        Registro.info(ctx, "TeraBox", "playlist \"${ind.nome}\": ${ind.capitulos.size} capítulos, $n vídeos")
+        Criada(ind, n, l.falhas.size)
+    }
+
+    fun existe(ctx: Context, pasta: String) = slugDe(pasta.trimEnd('/')).let { s -> CursoApi.cursos(ctx).any { it.first == s } }
+
+    fun indice(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
+        val salva = if (atualizar) null else ler(ctx, slug)
+        if (salva == null) return criar(ctx, raizDe(ctx, slug) ?: throw IOException("Abra a pasta no TeraBox pela aba Site e crie a playlist de novo.")).indice
+        val nome = nomeDe(salva.raiz)
+        val caps = capitulos(salva.raiz, salva.pastas.keys).mapIndexed { i, c ->
+            val vs = c.secoes.flatMap { salva.pastas[it.pasta].orEmpty() }
+            val ids = c.secoes.map { "s" + resumo(it.pasta) }
+            CapituloCurso(c.id, c.nome, i, ids.zip(c.secoes.map { it.titulo }), ids.toSet(), emptyMap(), vs.sumOf { it.dur },
+                (if (c.grupo.isNotBlank()) "${c.grupo} · " else "") + "${vs.size} ${if (vs.size == 1) "vídeo" else "vídeos"}")
+        }
+        CursoApi.registrarCurso(ctx, slug, nome)
+        return IndiceCurso(slug, slug.removePrefix("tb-"), nome, caps)
+    }
+
+    private fun pseudo(v: Video, q: String) = "$MP${v.id}/$q.m3u8?d=${v.dur}&p=${enc(v.caminho)}"
+
+    fun secoes(ctx: Context, slug: String, cap: CapituloCurso, rede: Boolean, atualizar: Boolean, log: StringBuilder): List<Secao> {
+        var a = ler(ctx, slug) ?: throw IOException("A lista desta pasta não está no aparelho. Toque em Atualizar.")
+        var c = capitulos(a.raiz, a.pastas.keys).firstOrNull { it.id == cap.chapterId } ?: return emptyList()
+        if (rede && atualizar) synchronized(trava) {
+            // só este capítulo: a pasta dele e as de dentro (na pasta do curso, só os vídeos soltos)
+            a = ler(ctx, slug) ?: a
+            val novas = HashMap(a.pastas)
+            if (c.pasta == a.raiz) listar(ctx, c.pasta).videos.let { if (it.isEmpty()) novas.remove(c.pasta) else novas[c.pasta] = it }
+            else {
+                val l = ler(ctx, c.pasta, { false }) { _, _ -> }
+                novas.keys.filter { p -> (p == c.pasta || p.startsWith("${c.pasta}/")) && l.falhas.none { p == it || p.startsWith("$it/") } }.forEach { novas.remove(it) }
+                novas.putAll(l.pastas)
+                log.append("TeraBox · relido: ${l.pastas.size} pastas com vídeo · ${l.falhas.size} sem resposta\n")
+            }
+            if (novas.isEmpty()) throw IOException("Não achei mais vídeos nesta pasta do TeraBox.")
+            a = Arvore(a.raiz, novas)
+            guardar(ctx, slug, a)
+            c.secoes.forEach { s -> novas[s.pasta]?.forEach { v -> esquecer("tb-${v.id}") } }
+            c = capitulos(a.raiz, a.pastas.keys).firstOrNull { it.id == cap.chapterId } ?: return emptyList()
+        }
+        val r = c.secoes.mapNotNull { s ->
+            val vs = a.pastas[s.pasta].orEmpty().sortedWith(compareBy(PcloudCurso.ordemNatural) { it.nome }).map { v ->
+                VideoAula("tb-${v.id}", PcloudCurso.limpar(v.nome), pseudo(v, "max"), v.dur, v.bytes, null, pseudo(v, "eco"), pseudo(v, "min"))
+            }
+            Secao("s" + resumo(s.pasta), s.titulo, vs).takeIf { vs.isNotEmpty() }
+        }
+        log.append("TeraBox · capítulo ${cap.nome} · ${r.size} seções · ${r.sumOf { it.videos.size }} vídeos\n")
+        return r
+    }
+
+    // ---------------------------------------------------------------- lista de partes do vídeo
+
+    private class Lista(val arquivo: File, val altura: Int, val rede: String, val quando: Long)
+    private val listas = ConcurrentHashMap<String, Lista>()
+    /** Maior qualidade que cada pasta entregou nesta abertura do app (evita repetir pedidos recusados). */
+    private val melhorDaPasta = ConcurrentHashMap<String, Int>()
+
+    private fun redeAtual(ctx: Context): String = runCatching {
+        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+        val n = cm.activeNetwork
+        "$n|" + cm.getLinkProperties(n)?.linkAddresses?.joinToString(",") { it.address.hostAddress ?: "" }
+    }.getOrDefault("?")
+
+    /** Alturas a tentar, na ordem. Nos dados móveis nunca passa de 480p. Testada. */
+    internal fun alturas(q: String, dados: Boolean, conhecida: Int?): List<Int> = when {
+        q == "min" -> listOf(360, 480)
+        q == "eco" || dados -> listOf(480, 360)
+        else -> listOf(1080, 720, 480, 360).filter { conhecida == null || it <= conhecida }
+    }
+
+    /** O que uma lista de partes traz: endereços completos, duração e se terminou de ser preparada. */
+    internal class Partes(val texto: String, val segundos: Int, val completa: Boolean, val quantas: Int)
+
+    /** Lista de partes com os endereços completos, ou null se [texto] não é uma lista. Testada. */
+    internal fun partes(texto: String, base: String): Partes? {
+        if (!texto.trimStart('\uFEFF', ' ', '\r', '\n').startsWith("#EXTM3U")) return null
+        fun abs(u: String) = runCatching { URL(URL(base), u.trim()).toString() }.getOrDefault(u)
+        var seg = 0.0; var n = 0
+        val saida = texto.lines().joinToString("\n") { l0 ->
+            val l = l0.trim()
+            when {
+                l.isEmpty() -> l
+                !l.startsWith("#") -> { n++; abs(l) }
+                l.startsWith("#EXTINF:") -> { seg += l.removePrefix("#EXTINF:").substringBefore(',').toDoubleOrNull() ?: 0.0; l }
+                "URI=\"" in l -> l.replace(Regex("URI=\"([^\"]+)\"")) { m -> "URI=\"${abs(m.groupValues[1])}\"" }
+                else -> l
+            }
+        }
+        if (n == 0) return null
+        return Partes(saida, seg.toInt(), "#EXT-X-ENDLIST" in texto, n)
+    }
+
+    private fun parametro(u: String, nome: String) = u.substringAfter('?', "").split('&').firstOrNull { it.startsWith("$nome=") }?.substringAfter('=')?.let(::dec)
+
+    fun ehLista(u: String) = u.startsWith("file:") && "/terabox/" in u && u.endsWith(".m3u8")
+
+    /** Pede ao TeraBox a lista de partes do vídeo e devolve o arquivo (no celular) que o player abre. */
+    fun listaParaPlayer(ctx: Context, pseudo: String): String {
+        val id = pseudo.removePrefix(MP).substringBefore('/')
+        val q = pseudo.removePrefix("$MP$id/").substringBefore('.')
+        val caminho = parametro(pseudo, "p") ?: throw IOException("Endereço do vídeo incompleto. Atualize a playlist.")
+        val dur = parametro(pseudo, "d")?.toIntOrNull() ?: 0
+        val rede = redeAtual(ctx)
+        val dados = Qualidade.redeMedida(ctx)
+        val chave = "$id|$q|$dados"
+        listas[chave]?.let { l -> if (l.rede == rede && System.currentTimeMillis() - l.quando < 60 * 60_000L && l.arquivo.exists()) return android.net.Uri.fromFile(l.arquivo).toString() }
+        val pasta = mae(caminho)
+        val ordem = alturas(q, dados, melhorDaPasta[pasta])
+        var ultimo: IOException? = null
+        for (h in ordem) {
+            val url = "${origem(ctx)}/api/streaming?app_id=250528&web=1&channel=dubox&clienttype=0&type=M3U8_AUTO_$h&path=${enc(caminho)}"
+            // a qualidade maior é opcional: recusada, passa para a próxima sem insistir pelo navegador
+            val opcional = h > 480
+            val r = try { if (opcional && !peloNavegador) direto(ctx, url) else pedir(ctx, url) { partes(it.texto, url) != null || errno(it) in setOf(-9, 31066, 31341) } }
+                catch (e: IOException) { if (!opcional) throw e; continue }
+            val p = if (r.codigo in 200..299) partes(r.texto, url) else null
+            if (p == null) { if (!opcional) ultimo = erro(r, "O vídeo"); ultimo?.takeIf { it is PastaSumiu || it is SemLogin }?.let { throw it }; continue }
+            // versão cortada ou ainda sendo preparada não serve (o vídeo pararia no meio)
+            if (!p.completa || (dur > 60 && p.segundos < dur * 9 / 10)) {
+                if (!opcional) ultimo = IOException(if (!p.completa) "O TeraBox ainda está preparando este vídeo. Tente daqui a alguns minutos."
+                    else "O TeraBox entregou só ${p.segundos / 60} dos ${dur / 60} min deste vídeo.")
+                continue
+            }
+            if (ordem.first() > 480) melhorDaPasta[pasta] = maxOf(h, 480)
+            val dir = File(ctx.cacheDir, "terabox").apply { mkdirs() }
+            dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 24 * 3600_000L }?.forEach { it.delete() }
+            val f = File(dir, "$id-$q-${System.currentTimeMillis()}.m3u8")
+            f.writeText(p.texto)
+            listas[chave] = Lista(f, h, rede, System.currentTimeMillis())
+            Registro.info(ctx, "TeraBox", "vídeo $id: em partes, ${h}p (${p.quantas} partes, ${p.segundos / 60} min)" + if (dados) " · dados móveis" else "")
+            return android.net.Uri.fromFile(f).toString()
+        }
+        throw ultimo ?: IOException("O TeraBox não entregou este vídeo.")
+    }
+
+    /** Esquece a lista de partes (link vencido): a próxima abertura pede outra. */
+    fun esquecer(u: String?) {
+        val id = when { u == null -> return; ehPseudo(u) -> u.removePrefix(MP).substringBefore('/'); u.startsWith("tb-") -> u.removePrefix("tb-"); else -> return }
+        listas.keys.filter { it.startsWith("$id|") }.forEach { listas.remove(it) }
+    }
+
+    // ---------------------------------------------------------------- pasta aberta na aba Site
+
+    /** Pasta aberta na página do TeraBox (na página de um vídeo, a pasta dele); null = nenhuma. Testada. */
+    fun pastaDaUrl(url: String?): String? {
+        if (url == null || !TeraboxInvestigacao.eh(url)) return null
+        val bruto = Regex("[?&]path=([^&#]+)").find(url)?.groupValues?.get(1) ?: return null
+        val p = dec(bruto).trimEnd('/')
+        val pasta = if (Regex("/play/").containsMatchIn(url.substringBefore('?'))) mae(p) else p
+        return pasta.takeIf { it.startsWith("/") && it.length > 1 }
+    }
+
+    /** Botão "Criar playlist" nas páginas do TeraBox (aparece só dentro de uma pasta). */
+    const val JS_BOTAO = """(function(){
+  if (window.__mpTbBotao) return; window.__mpTbBotao = 1;
+  var b = null, fechado = false;
+  function dentro(){ var m = location.href.match(/[?&]path=([^&#]+)/); if (!m) return false;
+    try { return decodeURIComponent(m[1]).replace(/\/+$/,'').length > 1; } catch (e) { return false; } }
+  function criar(){
+    b = document.createElement('div');
+    b.style.cssText = 'position:fixed;right:12px;bottom:84px;z-index:2147483000;display:flex;align-items:center;border-radius:24px;' +
+      'background:#5B4FC9;color:#fff;font:600 14px/20px sans-serif;box-shadow:0 3px 12px rgba(0,0,0,.35);-webkit-tap-highlight-color:transparent;user-select:none';
+    var t = document.createElement('div'); t.setAttribute('role','button'); t.textContent = '+ Criar playlist'; t.style.cssText = 'padding:14px 6px 14px 18px;cursor:pointer';
+    var x = document.createElement('div'); x.setAttribute('role','button'); x.setAttribute('aria-label','Esconder este botão'); x.textContent = '\u00D7';
+    x.style.cssText = 'padding:14px 16px 14px 10px;cursor:pointer;opacity:.85;font-size:18px';
+    t.addEventListener('click', function(e){ e.preventDefault(); e.stopPropagation(); try { MeuPlayerApp.teraboxPlaylist(location.href); } catch (z) {} }, true);
+    x.addEventListener('click', function(e){ e.preventDefault(); e.stopPropagation(); fechado = true; ver(); }, true);
+    b.appendChild(t); b.appendChild(x);
+  }
+  function ver(){
+    if (!document.body) return;
+    var mostrar = !fechado && dentro() && !document.fullscreenElement;
+    if (mostrar && !b) criar();
+    if (!b) return;
+    if (mostrar && !b.isConnected) document.body.appendChild(b);
+    b.style.display = mostrar ? 'flex' : 'none';
+  }
+  ver(); setInterval(ver, 1200);
+})();"""
+}

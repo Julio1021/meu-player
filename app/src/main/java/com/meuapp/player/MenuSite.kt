@@ -236,6 +236,9 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
         secao(corpo, "Esta página")
         if (principal != null) {
             item(corpo, R.drawable.ms_baixar, "Baixar vídeos desta página") { folha.dismiss(); principal.acaoBaixar() }
+            if (TeraboxInvestigacao.eh(web.url.orEmpty())) item(corpo, R.drawable.ms_playlist, "Criar playlist desta pasta", "As aulas do TeraBox no player do app") {
+                val u = web.url; folha.dismiss(); principal.criarPlaylistTerabox(u)
+            }
             item(corpo, R.drawable.ms_buscar, "Localizar na página") { folha.dismiss(); principal.localizarNaPagina() }
         }
         // texto: − 100% +

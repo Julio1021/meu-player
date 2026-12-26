@@ -367,6 +367,7 @@ object BaixarCapitulo {
 
     /** [pelosDados]: baixar agora mesmo nos dados móveis ("Baixar só no Wi-Fi" ligado). */
     fun enfileirarPedidos(ctx: Context, slug: String, pedidos: List<Pedido>, nivelPedido: String, pelosDados: Boolean = false): Int {
+        if (Terabox.eh(slug)) return 0   // só para assistir
         // envio ao VK ligado: sempre a melhor qualidade (vale para todos os caminhos de download)
         val nivel = if (VkEnvio.exigeMelhor(ctx, slug) || OkEnvio.exigeMelhor(ctx, slug)) Qualidade.MAX else nivelPedido
         val est = estados(ctx, pedidos.map { it.video })

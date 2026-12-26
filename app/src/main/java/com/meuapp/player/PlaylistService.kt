@@ -228,7 +228,8 @@ class PlaylistService : MediaSessionService() {
             Focus.esquecer(it.mediaId)
             Direcao.esquecer(it.mediaId)
             Ok.esquecer(it.mediaId); Ok.esquecer(it.localConfiguration?.uri?.toString())
-            PcloudCurso.esquecer(it.mediaId) }
+            PcloudCurso.esquecer(it.mediaId)
+            Terabox.esquecer(it.mediaId) }
         p.prepare()   // continua do mesmo ponto, tocando se estava tocando
     }
     private val zerarTentativas = Runnable { tentativas = 0 }
@@ -773,6 +774,7 @@ class PlaylistService : MediaSessionService() {
                         Gran.ehPseudo(u) -> Gran.resolver(this, u)
                         Focus.ehPseudo(u) -> Focus.listaReal(this, u)
                         Direcao.ehPseudo(u) -> Direcao.resolver(this, u)
+                        Terabox.ehPseudo(u) -> Terabox.listaParaPlayer(this, u)
                         PcloudCurso.ehPseudo(u) -> try { PcloudCurso.resolver(this, u) } catch (e: PcloudCurso.TrocarParaPartes) {
                             // o próximo vídeo do pCloud não tem versão pronta: já deixa ele "em partes"
                             // (assim a troca de vídeo não passa por um erro)

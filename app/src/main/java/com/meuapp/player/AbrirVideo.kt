@@ -38,6 +38,9 @@ object AbrirVideo {
             // pCloud: endereço fixo do app → link atual do arquivo (o do pCloud vence em horas)
             PcloudCurso.ehLista(u) -> Destino(PcloudCurso.listaParaPlayer(ctx, u))
             PcloudCurso.ehPseudo(u) -> Destino(PcloudCurso.resolver(ctx, u))
+            // TeraBox: endereço fixo do app → lista de partes do vídeo, pedida na hora (os links vencem)
+            Terabox.ehPseudo(u) -> Destino(Terabox.listaParaPlayer(ctx, u))
+            Terabox.ehHostVideo(host) -> Destino(u, Terabox.cabecalhosVideo(ctx, u))
             host.endsWith("grancursosonline.com.br") -> Destino(u, CursoApi.cabecalhosPara(ctx, u))
             // Concursos: link assinado que vence; renova se preciso (sem login no arquivo)
             u.contains("cdn.estrategiaconcursos.com.br") -> Destino(runCatching {

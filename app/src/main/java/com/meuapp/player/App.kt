@@ -16,6 +16,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         runCatching { CursoApi.iniciar(this) }
+        Terabox.iniciar(this)
         estrearCoruja(this)
         temaAtual = tema(this)
         aplicarTema(this)

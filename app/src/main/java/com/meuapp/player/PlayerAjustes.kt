@@ -305,6 +305,7 @@ internal fun PlaylistPlayerActivity.atualizarBaixar() {
 }
 
 internal fun PlaylistPlayerActivity.baixarEste() {
+    if (Terabox.eh(PlaylistAtual.slug)) { Ui.aviso(this, "As aulas do TeraBox, por enquanto, são só para assistir"); return }
     val id = controle?.currentMediaItem?.mediaId ?: return
     val e = estadoDownload()
     when (e?.situacao) {

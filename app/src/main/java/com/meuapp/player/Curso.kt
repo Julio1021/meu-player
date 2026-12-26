@@ -196,6 +196,7 @@ object CursoApi {
         Focus.eh(slug) -> Focus.urlDoCurso(slug)
         Direcao.eh(slug) -> Direcao.urlDoCurso(slug)
         PcloudCurso.eh(slug) -> PcloudCurso.urlDoCurso(slug)
+        Terabox.eh(slug) -> Terabox.urlDoCurso(slug)
         Vk.eh(slug) -> "${Vk.SITE}/my_albums"
         Ok.eh(slug) -> "${Ok.SITE}/video/myAlbums"
         YtSite.eh(slug) -> "${YtSite.SITE}/feed/playlists"
@@ -525,6 +526,7 @@ object CursoApi {
             Focus.eh(slug) -> Focus.indice(ctx, slug, atualizar)
             Direcao.eh(slug) -> Direcao.indice(ctx, slug, atualizar)
             PcloudCurso.eh(slug) -> PcloudCurso.indice(ctx, slug, atualizar)
+            Terabox.eh(slug) -> Terabox.indice(ctx, slug, atualizar)
             Vk.eh(slug) -> Vk.indice(ctx, slug, atualizar)
             Ok.eh(slug) -> Ok.indice(ctx, slug, atualizar)
             YtSite.eh(slug) -> YtSite.indice(ctx, slug, atualizar)
@@ -758,7 +760,7 @@ object CursoApi {
      * apareceu). Devolve as seções atualizadas, ou null se nada mudou.
      */
     fun completarDuracoesDoCapitulo(ctx: Context, slug: String, secoes: List<Secao>): List<Secao>? {
-        if (YtSite.eh(slug)) return null   // a duração do YouTube vem da página / do player
+        if (YtSite.eh(slug) || Terabox.eh(slug)) return null   // a duração vem da página / do player
         if (secoes.none { s -> s.videos.any { it.duracao == 0 } }) return null
         val novas = secoes.map { s -> s.copy(videos = completarDuracoes(ctx, slug, s.videos)) }
         return novas.takeIf { it != secoes }
@@ -1169,8 +1171,9 @@ object CursoApi {
         val log = StringBuilder()
         log.append("Capítulo: ${cap.nome} (${cap.chapterId}) · seções: ${cap.itens.size} · com vídeo pelo índice: ${cap.itensComVideo.size}\n")
         log.append("Tempo de vídeo pelo site: ${cap.estimativa / 60} min\n")
-        if (Qc.eh(slug) || Vk.eh(slug) || Ok.eh(slug) || YtSite.eh(slug) || Gran.eh(slug) || Focus.eh(slug) || Direcao.eh(slug) || PcloudCurso.eh(slug)) {
+        if (Qc.eh(slug) || Vk.eh(slug) || Ok.eh(slug) || YtSite.eh(slug) || Gran.eh(slug) || Focus.eh(slug) || Direcao.eh(slug) || PcloudCurso.eh(slug) || Terabox.eh(slug)) {
             val r = when {
+                Terabox.eh(slug) -> Terabox.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, log = log)
                 Focus.eh(slug) -> Focus.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, log = log)
                 Direcao.eh(slug) -> Direcao.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, log = log)
                 PcloudCurso.eh(slug) -> PcloudCurso.secoes(ctx, slug, cap, rede = true, atualizar = atualizar, log = log)
@@ -1251,6 +1254,8 @@ object CursoApi {
 
     /** Seções já guardadas no aparelho (sem internet; para o cartão "Continuar assistindo"). */
     fun secoesSalvas(ctx: Context, slug: String, cap: CapituloCurso): List<Secao>? {
+        if (Terabox.eh(slug)) return runCatching { Terabox.secoes(ctx, slug, cap, rede = false, atualizar = false, log = StringBuilder()) }
+            .getOrNull()?.takeIf { it.isNotEmpty() }
         if (YtSite.eh(slug)) return runCatching { YtSite.secoes(ctx, slug, cap, rede = false, atualizar = false, log = StringBuilder()) }
             .getOrNull()?.takeIf { it.isNotEmpty() }
         if (Vk.eh(slug)) return runCatching { Vk.secoes(ctx, slug, cap, rede = false, atualizar = false, progresso = { _, _ -> }, log = StringBuilder()) }

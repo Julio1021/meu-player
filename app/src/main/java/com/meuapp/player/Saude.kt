@@ -228,8 +228,8 @@ object Saude {
     }
 
     private fun cursoPorDentro(ctx: Context, slug: String, site: String, etapas: MutableList<Etapa>) {
-        // 1. lista de aulas (o login é conferido aqui)
-        val ind = try { CursoApi.indice(ctx, slug, atualizar = true) } catch (e: Throwable) {
+        // 1. lista de aulas (o login é conferido aqui; no TeraBox, no passo 2: reler todas as pastas demora)
+        val ind = try { CursoApi.indice(ctx, slug, atualizar = !Terabox.eh(slug)) } catch (e: Throwable) {
             etapas += falha("Lista de aulas", e, site); return
         }
         if (ind.capitulos.isEmpty()) {
@@ -341,6 +341,7 @@ object Saude {
     internal fun sondar(ctx: Context, url: String, cab: Map<String, String>, prof: Int): Sondagem {
         if (prof > 4) return Sondagem(false, "Redirecionamentos demais entre listas de vídeo.")
         if (url.startsWith("data:")) return sondarLista(ctx, lerData(url) ?: return Sondagem(false, "Lista do vídeo inválida."), null, prof)
+        if (Terabox.ehLista(url)) return sondarLista(ctx, java.io.File(android.net.Uri.parse(url).path!!).readText(), null, prof)
         if (url.startsWith("file:") || url.startsWith("content:")) return Sondagem(true, "Arquivo no celular")
         val c = URL(url).openConnection() as HttpURLConnection
         try {

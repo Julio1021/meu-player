@@ -51,6 +51,7 @@ object Cena {
         if (v.id.startsWith("yt:")) return runCatching {
             java.net.URL("https://i.ytimg.com/vi/${v.id.removePrefix("yt:")}/hqdefault.jpg").openStream().use { BitmapFactory.decodeStream(it) }
         }.getOrNull()
+        if (v.id.startsWith("tb-")) return null   // TeraBox: só há vídeo em partes, sem arquivo para tirar a imagem
         val r = MediaMetadataRetriever()
         try {
             val local = BaixarCapitulo.estados(ctx, listOf(v))[v.id]

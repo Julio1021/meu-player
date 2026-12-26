@@ -130,4 +130,12 @@ class TeraboxTest {
         assertTrue((Terabox.TrocarParaOriginal("1") as Any) is java.io.FileNotFoundException)
         assertTrue((Terabox.Preparando("1", 0, 0, "") as Any) is java.io.FileNotFoundException)
     }
+
+    @Test fun contaPremiumSoQuandoOTeraboxDiz() {
+        assertEquals(true, Terabox.lerConta("{\"data\":{\"member_info\":{\"is_vip\":1,\"vip_left_time\":900,\"uname\":\"julio\"}}}").premium)
+        val g = Terabox.lerConta("{\"data\":{\"is_vip\":0,\"vip_type\": \"0\",\"uk\":123456}}")
+        assertEquals(false, g.premium); assertEquals("is_vip=0, vip_type=0", g.campos)
+        assertNull(Terabox.lerConta("{\"errno\":-6}").premium)
+        assertNull("pergunta, mas não é a situação da conta", Terabox.lerConta("{\"show_vip_ad\":1}").premium)
+    }
 }

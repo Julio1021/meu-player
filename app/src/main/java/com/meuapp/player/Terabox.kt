@@ -78,6 +78,11 @@ object Terabox {
     /** A página listou uma pasta: o formato do pedido (com o código dela) serve para o app listar as outras. */
     fun lembrarPedido(ctx: Context, url: String) {
         val p = prefs(ctx)
+        // situação da conta (grátis ou Premium), do jeito que a página pergunta
+        if (url.substringBefore('?').endsWith("/membership/proxy/user")) {
+            if ("method=query" in url || !p.contains("conta")) { if (p.getString("conta", null) != url) p.edit().putString("conta", url).apply() }
+            return
+        }
         // o site tocando um vídeo: o formato do pedido dele serve para pedir as qualidades maiores
         if (url.substringBefore('?').endsWith("/api/streaming")) {
             val novo = extrasDoVideo(url)
@@ -480,9 +485,44 @@ object Terabox {
         val caminho = caminhoDe(pseudo)
         val dur = parametro(pseudo, "d")?.toIntOrNull() ?: 0
         // qualidades maiores: primeiro como o site pede (visto na aba Site), depois o pedido básico
-        val doSite = if (h > 480) prefs(ctx).getString("video", null)?.takeIf { prefs(ctx).getString("video_origem", null) == origem(ctx) } else null
-        if (doSite != null) tentarCom(ctx, doSite, caminho, dur, h).let { if (it.partes != null) return it }
-        return tentarCom(ctx, "app_id=250528&web=1&channel=dubox&clienttype=0", caminho, dur, h)
+        val basico = "app_id=250528&web=1&channel=dubox&clienttype=0"
+        if (h > 480) {
+            val doSite = prefs(ctx).getString("video", null)?.takeIf { prefs(ctx).getString("video_origem", null) == origem(ctx) }
+            // conta Premium confirmada pelo TeraBox: o pedido diz isso, como o site faz
+            val vip = if (conta(ctx).premium == true) "&vip=2" else ""
+            for (x in listOfNotNull(doSite, extrasDaLista(ctx).joinToString("&") + vip, basico + vip).distinct())
+                tentarCom(ctx, x, caminho, dur, h).let { if (it.partes != null || it.preparando || it.motivo == POR_INTERNET) return it }
+        }
+        return tentarCom(ctx, basico, caminho, dur, h)
+    }
+
+    /** Parâmetros comuns que a página manda nos pedidos dela (vistos na listagem de pastas). */
+    private fun extrasDaLista(ctx: Context): List<String> =
+        prefs(ctx).getString("lista", null)?.takeIf { it.startsWith("${origem(ctx)}/") }?.substringAfter('?', "").orEmpty().split('&')
+            .filter { it.isNotBlank() && it.substringBefore('=') !in setOf("dir", "num", "page", "order", "desc", "showempty") }
+            .ifEmpty { listOf("app_id=250528", "web=1", "channel=dubox", "clienttype=0") }
+
+    /** O que o TeraBox diz da conta: Premium, grátis, ou null se não deu para saber. [campos] sem nada pessoal. */
+    class Conta(val premium: Boolean?, val campos: String)
+    @Volatile private var contaVista: Pair<Long, Conta>? = null
+
+    /** Lê os campos "vip" da resposta. Testada. */
+    internal fun lerConta(texto: String): Conta {
+        val c = Regex("\"([a-z_]*vip[a-z_]*)\"\\s*:\\s*\"?(\\d{1,2})\"?(?=\\s*[,}])").findAll(texto).map { it.groupValues[1] to it.groupValues[2].toInt() }.distinct().take(12).toList()
+        val sinais = c.filter { it.first in setOf("is_vip", "vip", "is_svip", "vip_type", "is_vip_v2") }
+        return Conta(if (sinais.isEmpty()) null else sinais.any { it.second > 0 }, c.joinToString(", ") { "${it.first}=${it.second}" })
+    }
+
+    /** Pergunta ao TeraBox se a conta é Premium (guardado por 10 min). Falhou: null, sem atrapalhar o vídeo. */
+    fun conta(ctx: Context, denovo: Boolean = false): Conta {
+        contaVista?.let { (t, c) -> if (!denovo && System.currentTimeMillis() - t < 10 * 60_000L) return c }
+        val o = origem(ctx)
+        val url = prefs(ctx).getString("conta", null)?.takeIf { it.startsWith("$o/") }
+            ?: "$o/rest/2.0/membership/proxy/user?${extrasDaLista(ctx).joinToString("&")}&method=query&membership_version=1.0"
+        val r = runCatching { pedirSimples(ctx, url) }.getOrNull()
+        val c = if (r == null) Conta(null, "sem resposta") else lerConta(r.texto).let { if (it.campos.isEmpty()) Conta(null, "não informou (${motivo(r)})") else it }
+        contaVista = System.currentTimeMillis() to c
+        return c
     }
 
     /** O app já viu o site tocar um vídeo (e sabe repetir o pedido dele)? */
@@ -510,12 +550,13 @@ object Terabox {
     /** Dados do arquivo original, como o TeraBox informa (resolução ou link, para ler só o cabeçalho). */
     internal fun dadosDoArquivo(ctx: Context, pseudo: String): JSONObject {
         val o = origem(ctx)
-        val extras = prefs(ctx).getString("lista", null)?.takeIf { it.startsWith("$o/") }?.substringAfter('?', "").orEmpty().split('&')
-            .filter { it.isNotBlank() && it.substringBefore('=') !in setOf("dir", "num", "page", "order", "desc", "showempty") }
-            .ifEmpty { listOf("app_id=250528", "web=1", "channel=dubox", "clienttype=0") }
-        val url = "$o/api/filemetas?" + (extras + "dlink=1" + "target=${enc(JSONArray().put(caminhoDe(pseudo)).toString().replace("\\/", "/"))}").joinToString("&")
+        val url = "$o/api/filemetas?" + (extrasDaLista(ctx) + "dlink=1" + "target=${enc(JSONArray().put(caminhoDe(pseudo)).toString().replace("\\/", "/"))}").joinToString("&")
         fun info(r: Resposta) = json(r.texto)?.let { j -> (j.optJSONArray("info") ?: j.optJSONArray("list"))?.optJSONObject(0) }
         val r = pedirSimples(ctx, url)
+        info(r)?.takeIf { it.optString("dlink").startsWith("https://") }?.let { return it }
+        // sem o link no pedido direto: repete como a página faria
+        if (!peloNavegador) runCatching { TeraWeb.pegar(ctx, o, url, ua(ctx)).let { Resposta(it.first, it.second) } }.getOrNull()?.let(::info)
+            ?.takeIf { it.optString("dlink").startsWith("https://") }?.let { return it }
         return info(r) ?: throw IOException("o TeraBox não informou os dados do original (${motivo(r)})")
     }
 
@@ -547,11 +588,14 @@ object Terabox {
 
     /** "Tocar o original no Wi-Fi" (botão de qualidade do player). */
     fun originalLigado(ctx: Context) = prefs(ctx).getBoolean("original_wifi", true)
-    fun definirOriginal(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("original_wifi", v).apply(); if (v) semOriginal.clear() }
+    fun definirOriginal(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("original_wifi", v).apply(); if (v) { semOriginal.clear(); motivos.clear() } }
 
     /** Aulas em que o original travou ou não abriu: ficam no vídeo em partes por 2 horas. */
     private val semOriginal = ConcurrentHashMap<String, Long>()
-    fun desistirDoOriginal(mediaId: String) { idDe(mediaId)?.let { semOriginal[it] = System.currentTimeMillis(); originais.remove(it) } }
+    private val motivos = ConcurrentHashMap<String, String>()
+    fun desistirDoOriginal(mediaId: String, motivo: String) { idDe(mediaId)?.let { semOriginal[it] = System.currentTimeMillis(); motivos[it] = motivo; originais.remove(it) } }
+    /** Por que o original não está tocando nesta aula (para o "Conferir"); null = não falhou. */
+    fun motivoSemOriginal(mediaId: String?) = idDe(mediaId)?.let { motivos[it] }
 
     /** Esta aula toca o arquivo original? Só no Wi-Fi, com a opção ligada e na qualidade máxima. */
     fun usaOriginal(ctx: Context, mediaId: String, modo: String): Boolean {

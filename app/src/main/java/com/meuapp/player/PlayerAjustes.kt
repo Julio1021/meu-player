@@ -547,14 +547,21 @@ internal fun PlaylistPlayerActivity.conferirQualidadeTerabox() {
                 val tocando = if (vs != null && vs.width > 0 && vs.height > 0) minOf(vs.width, vs.height) else 0
                 val maxima = Qualidade.efetiva(this) == Qualidade.MAX
                 val (titulo, texto) = TeraboxQualidade.texto(x, tocando, maxima)
-                val j = janela().setTitle(titulo).setMessage(texto).setNegativeButton("Fechar", null)
+                val naTela = Terabox.ehOriginal(controle?.currentMediaItem?.localConfiguration?.uri?.toString())
+                val porque = Terabox.motivoSemOriginal(id)?.let { "\n\nO original já tentou tocar nesta aula, mas $it." }.orEmpty().takeIf { !naTela }.orEmpty()
+                val j = janela().setTitle(titulo).setMessage(texto + porque).setNegativeButton("Fechar", null)
                     .setNeutralButton("Copiar") { _, _ ->
                         getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
-                            android.content.ClipData.newPlainText("Qualidade", "Meu Player ${versaoApp(this)} · TeraBox\n$titulo\n\n$texto\n\nPedido do site conhecido: ${if (Terabox.conhecePedidoDoSite(this)) "sim" else "não"} · tocando o ${if (Terabox.ehOriginal(controle?.currentMediaItem?.localConfiguration?.uri?.toString())) "original" else "vídeo em partes"}"))
+                            android.content.ClipData.newPlainText("Qualidade", "Meu Player ${versaoApp(this)} · TeraBox\n$titulo\n\n$texto$porque\n\nConta: ${x.conta?.campos.orEmpty()}\nPedido do site conhecido: ${if (Terabox.conhecePedidoDoSite(this)) "sim" else "não"} · tocando o ${if (Terabox.ehOriginal(controle?.currentMediaItem?.localConfiguration?.uri?.toString())) "original" else "vídeo em partes"}"))
                         Ui.aviso(this, "Copiado")
                     }
                 if (maxima && TeraboxQualidade.veredito(tocando, x.melhor, x.original) == TeraboxQualidade.Veredito.HA_MAIOR)
                     j.setPositiveButton("Tocar na maior") { _, _ -> PlaylistService.instancia?.renovarTerabox() }
+                else if (!naTela && maxima && x.original >= 600 && tocando in 1 until x.original * 95 / 100)
+                    j.setPositiveButton("Tocar em ${x.original}p") { _, _ ->
+                        Terabox.definirOriginal(this, true)   // também esquece a falha anterior
+                        PlaylistService.instancia?.tocarOriginalTerabox()
+                    }
                 j.show()
             }
         }

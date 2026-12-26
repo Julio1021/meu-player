@@ -323,6 +323,7 @@ class PlaylistService : MediaSessionService() {
     // sozinho para o vídeo em partes, no mesmo ponto
     private var tbPulouEm = 0L
     private val tbTravadas = ArrayList<Long>()
+    @Volatile private var tocandoOriginal = false   // lido pela linha de carregamento do player
     private val tbDemorou = Runnable {
         val p = sessao?.player ?: return@Runnable
         if (p.playbackState == Player.STATE_BUFFERING && p.playWhenReady) voltarParaPartes("demorou demais para carregar")
@@ -332,21 +333,21 @@ class PlaylistService : MediaSessionService() {
     private fun vigiarOriginal(estado: Int) {
         handler.removeCallbacks(tbDemorou)
         if (!noOriginal() || estado != Player.STATE_BUFFERING) return
-        handler.postDelayed(tbDemorou, 25_000)
+        handler.postDelayed(tbDemorou, 60_000)
         val agora = System.currentTimeMillis()
         if (agora - tbPulouEm < 5_000 || sessao?.player?.playWhenReady != true) return   // carregar depois de abrir ou pular é normal
-        tbTravadas.removeAll { agora - it > 180_000 }; tbTravadas += agora
-        if (tbTravadas.size >= 3) handler.post { voltarParaPartes("travou ${tbTravadas.size} vezes em 3 minutos") }
+        tbTravadas.removeAll { agora - it > 300_000 }; tbTravadas += agora
+        if (tbTravadas.size >= 5) handler.post { voltarParaPartes("travou 5 vezes em 5 minutos") }
     }
 
-    private fun voltarParaPartes(motivo: String): Boolean {
+    private fun voltarParaPartes(motivo: String, detalhe: String = ""): Boolean {
         val p = sessao?.player ?: return false
         val id = p.currentMediaItem?.mediaId ?: return false
         if (!noOriginal()) return false
         handler.removeCallbacks(tbDemorou); handler.removeCallbacks(retomar)
         tbTravadas.clear(); tentativas = 0; encerrarRecuperacao()
-        Terabox.desistirDoOriginal(id)
-        Registro.info(this, "TeraBox", "original: $motivo — voltou ao vídeo em partes")
+        Terabox.desistirDoOriginal(id, motivo + detalhe)
+        Registro.info(this, "TeraBox", "original: $motivo$detalhe — voltou ao vídeo em partes")
         if (telaAtiva) android.widget.Toast.makeText(this, "O original $motivo. Voltei para o vídeo em partes", android.widget.Toast.LENGTH_LONG).show()
         val u = PlaylistAtual.item(id, Qualidade.efetiva(this))?.localConfiguration?.uri?.toString() ?: return false
         trocarEndereco(p, u, MimeTypes.APPLICATION_M3U8, tocar = p.playWhenReady)
@@ -362,7 +363,9 @@ class PlaylistService : MediaSessionService() {
             .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
         if (codigo != null && tentativas == 0) { Terabox.esquecer(sessao?.player?.currentMediaItem?.mediaId); return false }
         if (faltaRede(e) && tentativas < 3) return false
-        return voltarParaPartes(if (e.errorCode in 3000..5999) "não é compatível com este celular" else "não abriu")
+        val causa = generateSequence<Throwable>(e) { it.cause }.take(8).last()
+        return voltarParaPartes(if (e.errorCode in 3000..5999) "não é compatível com este celular" else "não abriu",
+            " (" + (codigo?.let { "HTTP $it" } ?: Registro.semSegredos("${e.errorCodeName} · ${causa.message.orEmpty().substringBefore("http").take(100)}")) + ")")
     }
 
     /** Toca o arquivo original da aula atual (só no Wi-Fi; a tela já mostrou o tamanho e perguntou). */
@@ -370,6 +373,7 @@ class PlaylistService : MediaSessionService() {
         val p = sessao?.player ?: return
         val u = p.currentMediaItem?.localConfiguration?.uri?.toString()?.takeIf { Terabox.ehPseudo(it) } ?: return
         handler.removeCallbacks(tbConferir); tbEspera = null
+        tentativas = 0; tbTravadas.clear()
         Registro.info(this, "TeraBox", "tocando o arquivo original, a pedido (Wi-Fi)")
         trocarEndereco(p, Terabox.enderecoOriginal(u), null, tocar = true)
     }
@@ -585,7 +589,9 @@ class PlaylistService : MediaSessionService() {
                 d.url == u && d.cabecalhos.isEmpty() -> spec
                 d.url == u -> spec.withAdditionalHeaders(d.cabecalhos)
                 d.cabecalhos.isEmpty() -> spec.withUri(android.net.Uri.parse(d.url))
-                else -> spec.withUri(android.net.Uri.parse(d.url)).withAdditionalHeaders(d.cabecalhos)
+                else -> spec.withUri(android.net.Uri.parse(d.url)).withAdditionalHeaders(
+                    // original do TeraBox: sempre pede como trecho (o começo também), como na conferência que deu certo
+                    if (Terabox.ehOriginal(u) && spec.position == 0L && spec.length == C.LENGTH_UNSET.toLong()) d.cabecalhos + ("Range" to "bytes=0-") else d.cabecalhos)
             }
         }
 
@@ -593,7 +599,7 @@ class PlaylistService : MediaSessionService() {
         // e volta a carregar quando cai à metade; perto do fim, o começo do próximo vídeo
         // já vem junto. Começa a tocar com 1,5 s carregado.
         atualizarPrecarga()
-        val carga = CargaAjustavel { alvoPrecargaMs }
+        val carga = CargaAjustavel({ tocandoOriginal }) { alvoPrecargaMs }
         val player = ExoPlayer.Builder(this)
             .setLoadControl(carga)
             .setMediaSourceFactory(DefaultMediaSourceFactory(FocusFonte.Fabrica(this, fonte)))
@@ -665,6 +671,7 @@ class PlaylistService : MediaSessionService() {
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) anterior?.takeIf { Terabox.duracaoVerdadeira(it) == null }?.let { Progresso.marcar(this@PlaylistService, it, true) }
                 anterior = item?.mediaId
                 idAtual = item?.mediaId
+                tocandoOriginal = Terabox.ehOriginal(item?.localConfiguration?.uri?.toString())
                 tbPulouEm = System.currentTimeMillis(); tbTravadas.clear()
                 if (tbEspera != null && item?.mediaId != "tb-${tbEspera?.id}") { tbEspera = null; handler.removeCallbacks(tbConferir) }
                 tentativas = 0
@@ -690,7 +697,7 @@ class PlaylistService : MediaSessionService() {
             }
             // original num formato que o celular não toca (só imagem ou só som): volta para as partes
             override fun onTracksChanged(t: androidx.media3.common.Tracks) {
-                if (noOriginal() && listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO).any { t.containsType(it) && !t.isTypeSupported(it) })
+                if (noOriginal() && listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO).any { t.containsType(it) && !t.isTypeSupported(it, /* allowExceedsCapabilities= */ true) })
                     handler.post { voltarParaPartes("não é compatível com este celular") }
             }
             override fun onPlaybackParametersChanged(pp: androidx.media3.common.PlaybackParameters) { aplicarControles() }
@@ -1032,6 +1039,8 @@ class PlaylistService : MediaSessionService() {
      * Sempre confere os endereços das aulas (não só quando o modo muda): uma playlist montada
      * depois ainda pode estar na qualidade de antes.
      */
+    private var dadosAntes = false
+
     /** Ligou/desligou "original no Wi-Fi": aplica já, no mesmo ponto da aula. */
     fun trocarOriginalTerabox() = aplicarQualidade(forcar = true)
 
@@ -1043,8 +1052,12 @@ class PlaylistService : MediaSessionService() {
         limitarResolucao(p, modo)
         if (p.mediaItemCount == 0) return
         val dados = Qualidade.redeMedida(this)
+        val voltouWifi = dadosAntes && !dados && modo == Qualidade.MAX && !trocouModo
+        dadosAntes = dados
         val novos = (0 until p.mediaItemCount).map { i -> p.getMediaItemAt(i).let { a ->
             val n = PlaylistAtual.item(a.mediaId, modo) ?: a
+            val u = n.localConfiguration?.uri?.toString()
+            if (voltouWifi && Terabox.ehPseudo(u)) return@let n.buildUpon().setUri(Terabox.renovado(u!!)).build()
             if (Terabox.manter(a.localConfiguration?.uri?.toString(), n.localConfiguration?.uri?.toString(), dados, trocouModo || forcar)) a else n
         } }
         val mudou = novos.indices.any { novos[it].localConfiguration?.uri != p.getMediaItemAt(it).localConfiguration?.uri }

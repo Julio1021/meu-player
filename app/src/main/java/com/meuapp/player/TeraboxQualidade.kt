@@ -18,7 +18,7 @@ object TeraboxQualidade {
     /** Uma qualidade pedida: a imagem que veio ([altura]; 0 = veio, mas não deu para medir) ou por que não veio. */
     class Item(val pedida: Int, val veio: Boolean, val altura: Int, val motivo: String)
     /** [original]: altura do arquivo original; 0 = não deu para ler ([semOriginal] diz por quê). */
-    class Resultado(val itens: List<Item>, val original: Int, val semOriginal: String) {
+    class Resultado(val itens: List<Item>, val original: Int, val semOriginal: String, val conta: Terabox.Conta? = null) {
         /** A maior imagem que o TeraBox entrega em partes (0 = não deu para medir). */
         val melhor get() = itens.filter { it.veio }.maxOfOrNull { it.altura } ?: 0
         val nenhuma get() = itens.none { it.veio }
@@ -48,6 +48,7 @@ object TeraboxQualidade {
     fun conferir(ctx: Context, pseudo: String): Resultado {
         if (Qualidade.redeMedida(ctx)) throw IOException("Conecte ao Wi-Fi para conferir: assim não gasta os dados móveis.")
         Terabox.esquecerRecusas()
+        val conta = Terabox.conta(ctx, denovo = true)
         val itens = ArrayList<Item>()
         for (h in listOf(1080, 720, 480, 360)) {
             val t = Terabox.tentar(ctx, pseudo, h)
@@ -58,8 +59,9 @@ object TeraboxQualidade {
         }
         var motivo = ""
         val original = try { alturaOriginal(ctx, pseudo) } catch (e: Exception) { motivo = e.message?.take(120) ?: e.javaClass.simpleName; 0 }
-        val r = Resultado(itens, original, motivo)
+        val r = Resultado(itens, original, motivo, conta)
         Registro.info(ctx, "TeraBox", "qualidade conferida: " + itens.joinToString(" · ") { "${it.pedida}p " + if (it.veio) "→ imagem ${it.altura}p" else it.motivo } +
+            " · conta: ${conta.campos}" +
             " · original ${if (original > 0) "${original}p" else "não lido ($motivo)"}")
         return r
     }
@@ -203,14 +205,16 @@ object TeraboxQualidade {
         sb.append("Tocando: ${if (tocando > 0) "${tocando}p" else "ainda não carregou"}\n")
         sb.append("Original: ${if (r.original > 0) "${r.original}p" else "não consegui ler"}\n\n")
         r.itens.forEach { i -> sb.append("${i.pedida}p: " + (if (!i.veio) i.motivo else if (i.altura > 0) "entregou, com imagem de ${i.altura}p" else "entregou") + "\n") }
+        r.conta?.let { sb.append("Conta no TeraBox: ${when (it.premium) { true -> "Premium"; false -> "grátis"; null -> "não deu para ver" }}\n") }
         sb.append("\n").append(when (v) {
             Veredito.MELHOR -> "A imagem é igual à do arquivo original."
             Veredito.QUASE_IGUAL -> "O original é ${r.original}p. Não existe versão maior desta aula."
             Veredito.HA_MAIOR -> if (maxima) "Há uma versão maior que a que está tocando. Toque em \"Tocar na maior\"."
                 else "Há uma versão maior, mas o app está em qualidade econômica. Para usar a maior, escolha Automática ou Máxima."
             Veredito.LIMITE_SITE -> if (r.falhaPassageira) "O original é maior, mas a internet falhou ao pedir uma das qualidades. Confira de novo daqui a pouco."
-                else "O original é maior, mas para assistir em partes o TeraBox não entregou versão maior (na conta grátis, o limite costuma ser 480p). " +
-                    "Tem Premium? Toque um vídeo em 720p na aba Site e confira de novo. Sem ele, use o \"original no Wi-Fi\"."
+                else "O original é maior, mas para assistir em partes o TeraBox não entregou versão maior." +
+                    (if (r.conta?.premium == false) " Para ele, sua conta está como grátis fora do aplicativo." else "") +
+                    " Toque em \"Tocar em ${r.original}p\" para usar o original."
             Veredito.SEM_ORIGINAL -> if (r.falhaPassageira) "A internet falhou ao pedir uma das qualidades. Confira de novo daqui a pouco."
                 else "Sem ler o original (${r.semOriginal}), não dá para dizer se ele é maior."
             Veredito.INCERTO -> if (r.nenhuma) "O TeraBox não entregou nenhuma qualidade agora. Confira de novo daqui a pouco." else "Espere a aula começar a tocar e confira de novo."

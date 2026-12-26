@@ -293,7 +293,8 @@ object Saude {
         val preferida = PlaylistAtual.fontePreferida(ctx, slug)?.let { r -> v.fontes.firstOrNull { it.first == r }?.second }
         val endereco = preferida ?: v.tocar ?: v.url
         val s = try {
-            val d = AbrirVideo.destino(ctx, endereco, slug, cap.chapterId)
+            val d = try { AbrirVideo.destino(ctx, endereco, slug, cap.chapterId) }
+                catch (e: Terabox.TrocarParaOriginal) { AbrirVideo.destino(ctx, Terabox.enderecoOriginal(endereco)) }
             sondar(ctx, d.url, d.cabecalhos, 0)
         } catch (e: Throwable) { etapas += falha("Abrir o vídeo", e, site); return }
         etapas += Etapa("Abrir o vídeo", if (s.ok) Estado.OK else Estado.FALHA,

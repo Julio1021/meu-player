@@ -319,15 +319,7 @@ class PlaylistService : MediaSessionService() {
         trocarEndereco(p, Terabox.renovado(u), MimeTypes.APPLICATION_M3U8, tocar = true)
     }
 
-    /** O item na qualidade pedida; no TeraBox, o arquivo original quando ele vale (só no Wi-Fi). */
-    private fun itemPara(id: String, modo: String): MediaItem? {
-        val m = PlaylistAtual.item(id, modo) ?: return null
-        val u = m.localConfiguration?.uri?.toString()
-        if (!Terabox.ehPseudo(u) || !Terabox.usaOriginal(this, id, modo)) return m
-        return m.buildUpon().setUri(Terabox.enderecoOriginal(u!!)).setMimeType(null).build()
-    }
-
-    // ---- TeraBox tocando o original: se travar, não abrir ou o celular não souber decodificar, volta
+   // ---- TeraBox tocando o original: se travar, não abrir ou o celular não souber decodificar, volta
     // sozinho para o vídeo em partes, no mesmo ponto
     private var tbPulouEm = 0L
     private val tbTravadas = ArrayList<Long>()
@@ -562,7 +554,7 @@ class PlaylistService : MediaSessionService() {
         val id = Terabox.mediaIdDe(u)
         while (true) {
             try { return AbrirVideo.destino(this, u) } catch (e: java.io.IOException) {
-                if (id == idAtual || (e !is Terabox.Preparando && !Terabox.ehOriginal(u))) throw e
+                if (id == idAtual || (e !is Terabox.Preparando && e !is Terabox.TrocarParaOriginal && !Terabox.ehOriginal(u))) throw e
                 try { while (id != idAtual) Thread.sleep(500) } catch (x: InterruptedException) { Thread.currentThread().interrupt(); throw java.io.InterruptedIOException() }
             }
         }
@@ -722,6 +714,11 @@ class PlaylistService : MediaSessionService() {
                     ErrosPlayer.anotar(this@PlaylistService, player, error, tentativas + 1, !telaAtiva, false)
                     return
                 }
+                // TeraBox: em partes não há 720p para esta aula → o original assume, no mesmo ponto
+                if (causas.any { it is Terabox.TrocarParaOriginal }) {
+                    val u = player.currentMediaItem?.localConfiguration?.uri?.toString()
+                    if (Terabox.ehPseudo(u) && !Terabox.ehOriginal(u)) { tbEspera = null; trocarEndereco(player, Terabox.enderecoOriginal(u!!), null, tocar = player.playWhenReady); return }
+                }
                 if (erroNoOriginal(error)) return
                 causas.filterIsInstance<Terabox.Preparando>().firstOrNull()?.let { esperarTerabox(it, error, player); return }
                 erroServidorVk(error, player)?.let { codigo ->
@@ -805,7 +802,7 @@ class PlaylistService : MediaSessionService() {
                     val modo = Qualidade.efetiva(this@PlaylistService)
                     modoAplicado = modo
                     limitarResolucao(player, modo)
-                    return Futures.immediateFuture(itens.map { itemPara(it.mediaId, modo) ?: it }.toMutableList())
+                    return Futures.immediateFuture(itens.map { PlaylistAtual.item(it.mediaId, modo) ?: it }.toMutableList())
                 }
             })
             .build()
@@ -949,7 +946,11 @@ class PlaylistService : MediaSessionService() {
                         Focus.ehPseudo(u) -> Focus.listaReal(this, u)
                         Direcao.ehPseudo(u) -> Direcao.resolver(this, u)
                         Terabox.ehOriginal(u) -> Terabox.originalParaPlayer(this, u)
-                        Terabox.ehPseudo(u) -> Terabox.listaParaPlayer(this, u)
+                        Terabox.ehPseudo(u) -> try { Terabox.listaParaPlayer(this, u) } catch (e: Terabox.TrocarParaOriginal) {
+                            // a próxima aula já fica no original (a troca de aula não passa por um erro)
+                            handler.post { trocarFuturoTerabox(u) }
+                            Terabox.originalParaPlayer(this, Terabox.enderecoOriginal(u))
+                        }
                         PcloudCurso.ehPseudo(u) -> try { PcloudCurso.resolver(this, u) } catch (e: PcloudCurso.TrocarParaPartes) {
                             // o próximo vídeo do pCloud não tem versão pronta: já deixa ele "em partes"
                             // (assim a troca de vídeo não passa por um erro)
@@ -960,6 +961,14 @@ class PlaylistService : MediaSessionService() {
                 }
             }
         }
+    }
+
+    /** TeraBox: uma aula da fila (não a atual) passa a tocar pelo original. */
+    private fun trocarFuturoTerabox(u: String) {
+        val p = sessao?.player ?: return
+        val i = (0 until p.mediaItemCount).firstOrNull { p.getMediaItemAt(it).localConfiguration?.uri?.toString() == u } ?: return
+        if (i == p.currentMediaItemIndex) return
+        p.replaceMediaItem(i, p.getMediaItemAt(i).buildUpon().setUri(Terabox.enderecoOriginal(u)).setMimeType(null).build())
     }
 
     /** Troca um vídeo da fila (não o atual) do pCloud para a conversão em partes. */
@@ -1035,7 +1044,7 @@ class PlaylistService : MediaSessionService() {
         if (p.mediaItemCount == 0) return
         val dados = Qualidade.redeMedida(this)
         val novos = (0 until p.mediaItemCount).map { i -> p.getMediaItemAt(i).let { a ->
-            val n = itemPara(a.mediaId, modo) ?: a
+            val n = PlaylistAtual.item(a.mediaId, modo) ?: a
             if (Terabox.manter(a.localConfiguration?.uri?.toString(), n.localConfiguration?.uri?.toString(), dados, trocouModo || forcar)) a else n
         } }
         val mudou = novos.indices.any { novos[it].localConfiguration?.uri != p.getMediaItemAt(it).localConfiguration?.uri }

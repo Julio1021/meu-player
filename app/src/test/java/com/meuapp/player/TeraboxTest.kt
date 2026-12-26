@@ -118,4 +118,16 @@ class TeraboxTest {
         assertFalse("travou há pouco", Terabox.originalVale(Qualidade.MAX, dados = false, ligado = true, desistiuHa = 60_000))
         assertTrue(Terabox.originalVale(Qualidade.MAX, dados = false, ligado = true, desistiuHa = 3 * 3600_000L))
     }
+
+    @Test fun pedidoDoSiteSemOQueEhDoVideo() {
+        val x = Terabox.extrasDoVideo("https://www.terabox.com/api/streaming?app_id=250528&path=%2Fa.mp4&type=M3U8_AUTO_720&vip=2&jsToken=ABC")
+        assertEquals("app_id=250528&vip=2&jsToken=ABC", x)
+        assertEquals("", Terabox.extrasDoVideo("https://www.terabox.com/api/streaming"))
+    }
+
+    @Test fun trocaParaOOriginalNaoEhRepetidaPeloPlayer() {
+        // FileNotFoundException: o player não insiste e o app troca na hora
+        assertTrue((Terabox.TrocarParaOriginal("1") as Any) is java.io.FileNotFoundException)
+        assertTrue((Terabox.Preparando("1", 0, 0, "") as Any) is java.io.FileNotFoundException)
+    }
 }

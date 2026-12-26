@@ -47,6 +47,7 @@ object TeraboxQualidade {
 
     fun conferir(ctx: Context, pseudo: String): Resultado {
         if (Qualidade.redeMedida(ctx)) throw IOException("Conecte ao Wi-Fi para conferir: assim não gasta os dados móveis.")
+        Terabox.esquecerRecusas()
         val itens = ArrayList<Item>()
         for (h in listOf(1080, 720, 480, 360)) {
             val t = Terabox.tentar(ctx, pseudo, h)
@@ -209,7 +210,7 @@ object TeraboxQualidade {
                 else "Há uma versão maior, mas o app está em qualidade econômica. Para usar a maior, escolha Automática ou Máxima."
             Veredito.LIMITE_SITE -> if (r.falhaPassageira) "O original é maior, mas a internet falhou ao pedir uma das qualidades. Confira de novo daqui a pouco."
                 else "O original é maior, mas para assistir em partes o TeraBox não entregou versão maior (na conta grátis, o limite costuma ser 480p). " +
-                    "Para ver o original, ligue \"original no Wi-Fi\" no botão de qualidade."
+                    "Tem Premium? Toque um vídeo em 720p na aba Site e confira de novo. Sem ele, use o \"original no Wi-Fi\"."
             Veredito.SEM_ORIGINAL -> if (r.falhaPassageira) "A internet falhou ao pedir uma das qualidades. Confira de novo daqui a pouco."
                 else "Sem ler o original (${r.semOriginal}), não dá para dizer se ele é maior."
             Veredito.INCERTO -> if (r.nenhuma) "O TeraBox não entregou nenhuma qualidade agora. Confira de novo daqui a pouco." else "Espere a aula começar a tocar e confira de novo."

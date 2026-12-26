@@ -381,6 +381,14 @@ object Vk {
         return secoes.map { s -> s.copy(videos = s.videos.map { v -> m[v.id]?.let { v.copy(nome = it) } ?: v }) }
     }
 
+    /** Uma lista da conta mudou no VK: a playlist dela é relida na próxima vez (sem internet, a guardada ainda abre). */
+    fun relerLista(ctx: Context, album: String) {
+        File(ctx.filesDir, "cursos").listFiles()?.filter { it.name.startsWith("vk-") }?.forEach { d ->
+            File(d, "lista_$album.json").takeIf { it.exists() }?.setLastModified(1000L)
+        }
+        ordenacoes++
+    }
+
     fun esquecerListas(ctx: Context) {
         File(ctx.filesDir, "cursos").listFiles()?.filter { it.name.startsWith("vk-") }?.forEach { d ->
             d.listFiles()?.filter { it.name.startsWith("lista_") }?.forEach { it.delete() }

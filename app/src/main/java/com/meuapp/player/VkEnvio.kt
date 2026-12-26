@@ -186,16 +186,20 @@ object VkEnvio {
 
     // ---------------------------------------------------------------- vídeos que ainda não entraram na lista
 
-    /** O vídeo já está na lista? null = o VK não respondeu (não dá para saber). */
-    private fun estaNaLista(ctx: Context, dono: String, vdono: String, vid: Long, lista: String): Boolean? = runCatching {
+    /** Números das listas em que o vídeo está. null = o VK não respondeu (não dá para saber). */
+    internal fun listasDoVideo(ctx: Context, dono: String, vdono: String, vid: Long): List<String>? = runCatching {
         val r = Vk.chamar(ctx, "video.getAlbumsByVideo", mapOf("target_id" to dono, "owner_id" to vdono, "video_id" to "$vid"),
             insistir = 2, anotar = false).opt("response")
         val arr = (r as? org.json.JSONArray) ?: (r as? org.json.JSONObject)?.optJSONArray("items") ?: return@runCatching null
-        (0 until arr.length()).any { i ->
+        (0 until arr.length()).mapNotNull { i ->
             val x = arr.opt(i)
-            ((x as? org.json.JSONObject)?.optLong("id")?.toString() ?: x?.toString()) == lista
+            (x as? org.json.JSONObject)?.optLong("id")?.toString() ?: x?.toString()
         }
     }.getOrNull()
+
+    /** O vídeo já está na lista? null = o VK não respondeu (não dá para saber). */
+    internal fun estaNaLista(ctx: Context, dono: String, vdono: String, vid: Long, lista: String): Boolean? =
+        listasDoVideo(ctx, dono, vdono, vid)?.contains(lista)
 
     private fun faltam(ctx: Context) = runCatching { org.json.JSONObject(prefs(ctx).getString("faltaLista", "{}")!!) }
         .getOrElse { org.json.JSONObject() }
@@ -299,9 +303,8 @@ object VkEnvio {
     fun linkParaTocar(ctx: Context, chave: String): String =
         Vk.resolver(ctx, "https://vkvideo.ru/mp/$chave/max.mp4")
 
-    // ---------------------------------------------------------------- ordenar uma lista
+    // ---------------------------------------------------------------- ler uma lista (ordenar: VkLista)
 
-    /** Vídeos de uma lista, na ordem em que o VK devolve: (dono, id, título). */
     /**
      * Todos os vídeos de uma lista, na ordem em que o VK os mostra. Vai de 50 em 50 (ou 20) e só para
      * numa página vazia ou sem nada novo — o "count" da resposta às vezes vem menor que a lista.
@@ -340,9 +343,6 @@ object VkEnvio {
             .optJSONObject("response")?.optInt("count", -1) ?: -1
     }.getOrDefault(-1)
 
-    /** Resultado da ordenação: vídeos da lista, quantos refeitos e se a conferência final bateu. */
-    class Ordenacao(val total: Int, val refeitos: Int, val conferiu: Boolean, val jaEstava: Boolean, val foraDoLugar: Int = refeitos)
-
     /**
      * Quantos do começo da ordem desejada precisam ser refeitos. Refazer põe o vídeo no topo, então
      * os que não mexem ficam embaixo, na ordem em que já estão: o maior final da ordem desejada que
@@ -358,54 +358,6 @@ object VkEnvio {
             i--; j--
         }
         return i + 1
-    }
-
-    /**
-     * Põe os vídeos de uma lista do VK em ordem pelo nome (ordem natural: "Aula 2" antes de
-     * "Aula 10"). O app do VK mostra a lista pela data em que cada vídeo entrou nela (o mais
-     * novo em cima), então o jeito que funciona em todo lugar é refazer a inclusão: tira e
-     * põe de novo cada vídeo, do último para o primeiro — assim o primeiro fica em cima.
-     * Nada é apagado: o vídeo continua na conta, só sai e volta para a lista. No fim, confere.
-     * Só mexe nos que estão fora do lugar: os que já estão em sequência certa no fim da lista ficam parados.
-     */
-    fun ordenarLista(ctx: Context, lista: String, crescente: Boolean, progresso: (Int, Int) -> Unit, parar: () -> Boolean): Ordenacao {
-        val dono = Vk.usuario(ctx) ?: throw java.io.IOException("Entre no VK Vídeo pela aba Site.")
-        val atual = videosDaLista(ctx, dono, lista)
-        val tamanho = tamanhoDaLista(ctx, dono, lista)
-        // leitura incompleta: ordenar só uma parte embaralharia o resto — melhor não mexer
-        if (tamanho > atual.size) {
-            Registro.erro(ctx, "VK", "lista $lista: li ${atual.size} de $tamanho vídeos — ordenação cancelada")
-            throw java.io.IOException("O VK devolveu só ${atual.size} dos $tamanho vídeos desta lista, então não mexi em nada. Tente de novo em alguns minutos.")
-        }
-        val desejada = atual.sortedWith(compareBy(PcloudCurso.ordemNatural) { it.third }).let { if (crescente) it else it.reversed() }
-        if (atual.size < 2 || desejada == atual) return Ordenacao(atual.size, 0, true, true)
-        // só os do começo que estão fora do lugar; os do fim que já estão em sequência certa ficam parados
-        val mover = quantosMover(atual.map { it.second to it.first }, desejada.map { it.second to it.first })
-        val aRefazer = desejada.take(mover)
-        Registro.info(ctx, "VK", "lista $lista: ${atual.size} vídeos, $mover fora do lugar (${atual.size - mover} ficam parados)")
-        // do último para o primeiro: cada um entra no topo, empurrando os anteriores para baixo
-        var feitos = 0
-        for ((n, v) in aRefazer.reversed().withIndex()) {
-            if (parar()) break
-            progresso(n + 1, aRefazer.size)
-            val p = mapOf("target_id" to dono, "album_id" to lista, "owner_id" to "${v.first}", "video_id" to "${v.second}")
-            Vk.chamar(ctx, "video.removeFromAlbum", p)
-            Thread.sleep(340)
-            try {
-                Vk.chamar(ctx, "video.addToAlbum", p)
-            } catch (e: Exception) {
-                // não deixa o vídeo fora da lista: tenta de novo uma vez antes de desistir
-                Thread.sleep(1500)
-                Vk.chamar(ctx, "video.addToAlbum", p)
-            }
-            feitos++
-            Thread.sleep(340)   // o VK limita os pedidos por segundo
-        }
-        val depois = runCatching { videosDaLista(ctx, dono, lista) }.getOrDefault(emptyList())
-        val conferiu = depois.map { it.second } == desejada.map { it.second }
-        Registro.info(ctx, "VK", "lista $lista ordenada pelo nome: ${atual.size} vídeos, $feitos de $mover refeitos · conferência: " +
-            if (conferiu) "em ordem" else "ordem diferente (primeiros: ${depois.take(3).joinToString { it.third.take(30) }})")
-        return Ordenacao(atual.size, feitos, conferiu, false, mover)
     }
 
     /** Aulas esperando Wi-Fi (ou cujo envio foi interrompido): manda agora, se a rede permitir. */

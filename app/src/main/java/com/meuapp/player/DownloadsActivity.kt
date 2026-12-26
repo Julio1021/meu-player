@@ -563,6 +563,8 @@ class DownloadsActivity : AppCompatActivity() {
         super.onResume()
         // aulas esperando o Wi-Fi para ir ao VK: se já está no Wi-Fi, manda agora
         VkEnvio.retomarPendentes(this)
+        VkLista.retomar(this) { n -> runOnUiThread { if (!isDestroyed) Ui.aviso(this,
+            if (n == 1) "1 vídeo que tinha saído da lista do VK voltou" else "$n vídeos que tinham saído da lista do VK voltaram") } }
         OkEnvio.retomarPendentes(this)
         assinatura = ""
         barra.aoVoltar()

@@ -532,31 +532,23 @@ class ConsertoVkService : Service() {
             dormir(antiga, 20_000)
         }
         var mesmaPosicao = false
-        val tamanho = VkEnvio.tamanhoDaLista(this, donoLista, album)
-        val desejada = VkConserto.ordemDesejada(atual, nova, antiga)
-        when {
-            // leitura incompleta: mexer só numa parte embaralharia o resto — melhor não mexer
-            tamanho > atual.size -> Registro.info(this, "VK", "conserto do vídeo $antiga: li ${atual.size} de $tamanho vídeos da lista — posição não ajustada")
-            desejada == null -> Registro.info(this, "VK", "conserto do vídeo $antiga: o antigo não está mais na lista — o novo ficou onde o VK pôs")
-            desejada == atual -> mesmaPosicao = true
-            else -> {
-                // refazer a inclusão põe o vídeo no topo; do último para o primeiro, só os que precisam (como "Ordenar lista")
-                val mover = VkEnvio.quantosMover(atual, desejada)
-                val aRefazer = desejada.take(mover)
-                for ((n, k) in aRefazer.reversed().withIndex()) {
-                    verCancelar(antiga)
-                    mostrar(titulo, "4 de 4 · Pondo na mesma posição da lista… ${n + 1} de ${aRefazer.size}", (n + 1) * 100 / aRefazer.size)
-                    val p = mapOf("target_id" to eu, "album_id" to album, "owner_id" to k.substringBeforeLast('_'), "video_id" to k.substringAfterLast('_'))
-                    Vk.chamar(this, "video.removeFromAlbum", p)
-                    Thread.sleep(340)
-                    try { Vk.chamar(this, "video.addToAlbum", p) } catch (e: Exception) { Thread.sleep(1500); Vk.chamar(this, "video.addToAlbum", p) }
-                    Thread.sleep(340)   // o VK limita os pedidos por segundo
+        if (antiga !in atual) Registro.info(this, "VK", "conserto do vídeo $antiga: o antigo não está mais na lista — o novo ficou onde o VK pôs")
+        else try {
+            // mesma operação segura do "Ordenar lista": cada vídeo é anotado antes de sair e conferido no fim
+            val r = VkLista.arrumarLista(this, donoLista, album, esperar = true,
+                dizer = { txt, n, total -> mostrar(titulo, "4 de 4 · Pondo na mesma posição da lista… " + (if (total > 0) "$n de $total" else txt.lowercase()),
+                    if (total > 0) n * 100 / total else -1) },
+                parar = { cancelarPedido == antiga }) { l ->
+                    val porChave = l.associateBy { it.chave }
+                    VkConserto.ordemDesejada(l.map { it.chave }, nova, antiga)?.mapNotNull { porChave[it] } ?: l
                 }
-                val depois = runCatching { ler() }.getOrDefault(emptyList())
-                mesmaPosicao = depois.indexOf(nova) >= 0 && depois.indexOf(nova) == depois.indexOf(antiga) - 1
-                Registro.info(this, "VK", "conserto do vídeo $antiga: ${aRefazer.size} vídeo(s) refeitos na lista · posição " +
-                    if (mesmaPosicao) "conferida" else "diferente da esperada")
-            }
+            verCancelar(antiga)
+            val depois = r.lista.map { it.chave }
+            mesmaPosicao = nova in depois && depois.indexOf(nova) == depois.indexOf(antiga) - 1
+            Registro.info(this, "VK", "conserto do vídeo $antiga: ${r.refeitos} vídeo(s) refeitos na lista · posição " +
+                if (mesmaPosicao) "conferida" else "diferente da esperada")
+        } catch (e: VkLista.LeituraIncompleta) {
+            Registro.info(this, "VK", "conserto do vídeo $antiga: a lista veio incompleta — posição não ajustada")
         }
         // a aula consertada leva junto o progresso (onde parou / concluída) e já aparece na playlist guardada
         Progresso.copiar(this, "vk-$antiga", "vk-$nova")
@@ -577,6 +569,7 @@ class ConsertoVkService : Service() {
         (t?.optString("r")?.takeIf { it.isNotEmpty() } ?: t?.optString("n")?.takeIf { it.isNotEmpty() })?.let { k ->
             runCatching { Vk.chamar(this, "video.delete", mapOf("owner_id" to k.substringBeforeLast('_'), "video_id" to k.substringAfterLast('_'))) }
         }
+        t?.optString("n")?.takeIf { it.isNotEmpty() }?.let { VkLista.desanotar(this, t.optString("al"), listOf(it)) }   // o vídeo novo foi apagado
         VkConserto.remover(this, antiga)
         Registro.info(this, "VK", "conserto do vídeo $antiga: cancelado")
         if (t != null) avisar(t, "Conserto cancelado", "Nada foi apagado do vídeo antigo.", false)

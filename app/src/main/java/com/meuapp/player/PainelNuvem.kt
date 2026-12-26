@@ -252,20 +252,20 @@ object PainelNuvem {
                 }
             }
             linha(a, c, "Ordenar uma lista pelo nome", "Põe os vídeos de uma lista sua em ordem (Aula 01, Aula 02…)") {
-                f.dismiss(); ordenarLista(a)
+                f.dismiss(); escolherParaMexer(a, "Qual lista ordenar?") { id, nome -> confirmarOrdenacao(a, id, nome) }
+            }
+            linha(a, c, "Recuperar vídeos que saíram da lista", "Acha na sua conta os números que faltam numa lista (ex.: 002) e põe de volta") {
+                f.dismiss(); escolherParaMexer(a, "Em qual lista faltam vídeos?") { id, nome -> procurarQueFaltam(a, id, nome) }
             }
         }
     }
 
-    /** Escolhe uma lista do VK e põe os vídeos dela em ordem pelo nome. */
-    private fun ordenarLista(a: Activity) {
+    /** Lê as listas da conta e deixa escolher uma: (número, nome). */
+    private fun escolherParaMexer(a: Activity, titulo: String, escolhida: (String, String) -> Unit) {
         lerListas(a) { todas ->
             MaterialAlertDialogBuilder(a)
-                .setTitle("Qual lista ordenar?")
-                .setItems(todas.map { (id, t) -> qtdListas[id]?.let { "$t  ·  $it vídeos" } ?: t }.toTypedArray()) { _, i ->
-                    val (id, nome) = todas[i]
-                    confirmarOrdenacao(a, id, nome)
-                }
+                .setTitle(titulo)
+                .setItems(todas.map { (id, t) -> qtdListas[id]?.let { "$t  ·  $it vídeos" } ?: t }.toTypedArray()) { _, i -> escolhida(todas[i].first, todas[i].second) }
                 .setNegativeButton("Cancelar", null)
                 .show()
         }
@@ -276,15 +276,17 @@ object PainelNuvem {
         MaterialAlertDialogBuilder(a)
             .setTitle("Ordenar \"$nome\"")
             .setMessage("Os vídeos ficam em ordem pelo nome — os números contam pelo valor (Aula 2 antes de Aula 10). " +
-                "Nada é apagado nem reenviado: cada vídeo sai e volta para a lista na ordem certa (uns 2 por segundo).")
+                "Nada é apagado nem reenviado: cada vídeo sai e volta para a lista na ordem certa. " +
+                "No fim, o app confere se todos voltaram. Deixe o app aberto até terminar.")
             .setPositiveButton("Crescente (01 → 99)") { _, _ -> executarOrdenacao(a, id, nome, true) }
             .setNeutralButton("Decrescente") { _, _ -> executarOrdenacao(a, id, nome, false) }
             .setNegativeButton("Cancelar", null)
             .show()
     }
 
-    private fun executarOrdenacao(a: Activity, lista: String, nome: String, crescente: Boolean) {
-        var parar = false
+    /** Janela de andamento com "Parar"; [fazer] roda fora da linha principal e [pronto] volta nela. */
+    private fun <T> comAndamento(a: Activity, titulo: String, falha: String, fazer: (dizer: (String, Int, Int) -> Unit, parar: () -> Boolean) -> T, pronto: (T) -> Unit) {
+        val parar = java.util.concurrent.atomic.AtomicBoolean(false)
         val texto = Ui.texto(a, "Lendo a lista…", 14f, R.color.mp_texto2).apply { setPadding(dp(a, 24), dp(a, 8), dp(a, 24), 0) }
         val barra = com.google.android.material.progressindicator.LinearProgressIndicator(a).apply { isIndeterminate = true }
         val caixa = LinearLayout(a).apply {
@@ -292,41 +294,91 @@ object PainelNuvem {
             addView(texto)
             addView(barra, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(a, 24), dp(a, 14), dp(a, 24), 0) })
         }
-        val d = MaterialAlertDialogBuilder(a)
-            .setTitle("Ordenando \"$nome\"")
-            .setView(caixa)
-            .setCancelable(false)
-            .setNegativeButton("Parar") { _, _ -> parar = true }
-            .show()
+        val d = MaterialAlertDialogBuilder(a).setTitle(titulo).setView(caixa).setCancelable(false).setNegativeButton("Parar", null).create()
+        d.setOnShowListener {
+            // "Parar" não fecha: termina o vídeo em andamento e confere que ninguém ficou fora da lista
+            d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener { b -> parar.set(true); b.isEnabled = false; texto.text = "Parando com segurança…" }
+        }
+        d.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        d.show()
         Thread {
             val r = runCatching {
-                VkEnvio.ordenarLista(a, lista, crescente, { feito, total ->
+                fazer({ msg, feito, total ->
                     a.runOnUiThread {
-                        barra.isIndeterminate = false; barra.max = total; barra.setProgressCompat(feito, true)
-                        texto.text = "Reposicionando $feito de $total fora do lugar…"
+                        if (total > 0) { barra.isIndeterminate = false; barra.max = total; barra.setProgressCompat(feito, true) }
+                        texto.text = msg
                     }
-                }, { parar })
+                }, { parar.get() })
             }
             a.runOnUiThread {
                 if (a.isDestroyed) return@runOnUiThread
                 runCatching { d.dismiss() }
-                r.onSuccess { o ->
-                    Vk.esquecerListas(a)
-                    Vk.ordenacoes++
-                    val msg = when {
-                        o.jaEstava -> "\"$nome\" já estava em ordem pelo nome (${o.total} vídeos)."
-                        parar -> "Parado no meio: ${o.refeitos} de ${o.foraDoLugar} vídeos fora do lugar já reposicionados. Rode de novo para terminar (só falta o resto)."
-                        o.conferiu -> "Pronto: \"$nome\" está em ordem (${o.total} vídeos" +
-                            (if (o.foraDoLugar < o.total) "; só ${o.foraDoLugar} estavam fora do lugar e precisaram mudar" else "") +
-                            "). Se o app do VK ainda mostrar a ordem antiga, puxe a lista para atualizar."
-                        else -> "Os ${o.refeitos} vídeos foram reposicionados, mas na conferência o VK ainda devolveu outra ordem. " +
-                            "Pode levar alguns minutos para aparecer; se não mudar, me mande o Relatório completo."
-                    }
-                    MaterialAlertDialogBuilder(a).setTitle("Ordenar lista").setMessage(msg).setPositiveButton("Ok", null).show()
-                }.onFailure { MaterialAlertDialogBuilder(a).setTitle("Não consegui ordenar").setMessage(it.message ?: "Erro desconhecido").setPositiveButton("Ok", null).show() }
+                r.onSuccess(pronto).onFailure {
+                    MaterialAlertDialogBuilder(a).setTitle(falha).setMessage(it.message ?: "Erro desconhecido").setPositiveButton("Ok", null).show()
+                }
             }
         }.start()
     }
+
+    private fun executarOrdenacao(a: Activity, lista: String, nome: String, crescente: Boolean, incluir: List<VkLista.Video> = emptyList()): Unit =
+        comAndamento(a, "Ordenando \"$nome\"", "Não consegui ordenar", { dizer, parar ->
+            try { VkLista.ordenar(a.applicationContext, lista, crescente, incluir, dizer, parar) }
+            finally { Vk.relerLista(a, lista) }   // mesmo se falhar no meio: a playlist relê a lista
+        }) { r ->
+            // números pulados na lista: podem ser vídeos que saíram dela
+            val faltam = NumeroVideo.faltando(r.lista.map { it.titulo })
+            val digitos = NumeroVideo.digitos(r.lista.map { it.titulo })
+            val txt = VkLista.texto(nome, r) + if (faltam.isEmpty() || r.fora.isNotEmpty()) "" else
+                "\n\n" + (if (faltam.size == 1) "Falta um número na sequência: " else "Faltam números na sequência: ") +
+                    faltam.joinToString { NumeroVideo.formatar("$it", digitos) } + ". Posso procurar na sua conta."
+            MaterialAlertDialogBuilder(a).setTitle("Ordenar lista").setMessage(txt).setPositiveButton("Ok", null)
+                .apply { if (faltam.isNotEmpty() && r.fora.isEmpty()) setNeutralButton("Procurar") { _, _ -> procurarQueFaltam(a, lista, nome) } }
+                .show()
+        }
+
+    /** Procura na conta os vídeos com os números que faltam na lista, mostra e só põe se a pessoa confirmar. */
+    private fun procurarQueFaltam(a: Activity, lista: String, nome: String): Unit =
+        comAndamento(a, "Procurando os que faltam em \"$nome\"", "Não consegui procurar", { dizer, parar ->
+            VkLista.procurar(a.applicationContext, lista, dizer, parar)
+        }) { b ->
+            val nomes = b.lista.map { it.titulo }
+            val digitos = NumeroVideo.digitos(nomes)
+            fun numeros(l: List<Int>) = l.joinToString { NumeroVideo.formatar("$it", digitos) }
+            if (b.achados.isEmpty()) {
+                MaterialAlertDialogBuilder(a).setTitle("Recuperar vídeos").setMessage(
+                    if (b.faltam.isEmpty()) "Nenhum número faltando em \"$nome\" (${b.lista.size} vídeos). Esta busca funciona em listas numeradas (001 - …, 002 - …)."
+                    else "Em \"$nome\" faltam: ${numeros(b.faltam)}.\n\nNão achei na sua conta nenhum vídeo com esses números fora das outras listas " +
+                        "(${b.vistos} vídeos vistos). Se algum foi apagado, é preciso enviar de novo.")
+                    .setPositiveButton("Ok", null).show()
+                return@comAndamento
+            }
+            // marca sozinho só quando há um único candidato para o número e é certo que não está em outra lista
+            val marcas = b.achados.map { x ->
+                com.google.android.material.checkbox.MaterialCheckBox(a).apply {
+                    text = x.video.titulo + (if (x.duracao > 0) "  ·  ${Nomes.tempo(x.duracao)}" else "")
+                    isChecked = x.semLista && b.achados.count { it.numero == x.numero } == 1
+                    setTextColor(Ui.cor(a, R.color.mp_texto)); textSize = 14.5f
+                    setPadding(paddingLeft, dp(a, 6), paddingRight, dp(a, 6))
+                }
+            }
+            val caixa = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(a, 20), dp(a, 4), dp(a, 20), 0)
+                addView(Ui.texto(a, (if (b.faltam.isEmpty()) "" else "Faltam na lista: ${numeros(b.faltam)}. ") + "Achei na sua conta, fora de qualquer lista:", 14f, R.color.mp_texto2)
+                    .apply { setPadding(0, 0, 0, dp(a, 6)) })
+                marcas.forEach { addView(it) }
+                if (b.naoAchados.isNotEmpty()) addView(Ui.texto(a, "Não achei: ${numeros(b.naoAchados)}.", 13.5f, R.color.mp_alerta).apply { setPadding(0, dp(a, 6), 0, 0) })
+                addView(Ui.texto(a, "Os marcados entram em \"$nome\" e a lista é posta em ordem pelo número.", 13f, R.color.mp_texto2).apply { setPadding(0, dp(a, 8), 0, 0) })
+            }
+            MaterialAlertDialogBuilder(a).setTitle("Pôr de volta na lista?")
+                .setView(ScrollView(a).apply { addView(caixa) })
+                .setPositiveButton("Pôr e ordenar") { _, _ ->
+                    val escolhidos = b.achados.filterIndexed { i, _ -> marcas[i].isChecked }.map { it.video }
+                    if (escolhidos.isEmpty()) Ui.aviso(a, "Nenhum vídeo marcado")
+                    else executarOrdenacao(a, lista, nome, !NumeroVideo.decrescente(nomes), escolhidos)
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
 
     private fun textoDestino(a: Activity) = when (VkEnvio.destino(a)) {
         VkEnvio.POR_CURSO -> "Uma lista por curso (criada sozinha)"

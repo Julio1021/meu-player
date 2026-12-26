@@ -136,6 +136,8 @@ class PlaylistsActivity : AppCompatActivity() {
         }
         // VK: conserto de aula interrompido continua; conserto pronto pergunta sobre o vídeo antigo
         VkConserto.retomar(this)
+        VkLista.retomar(this) { n -> runOnUiThread { if (!isDestroyed) Ui.aviso(this,
+            if (n == 1) "1 vídeo que tinha saído da lista do VK voltou" else "$n vídeos que tinham saído da lista do VK voltaram") } }
         window.decorView.postDelayed({ if (!isFinishing && !isDestroyed) decidirConsertoVk(intent?.getStringExtra("conserto_vk")) }, 400)
         // YouTube: entra em "Meus cursos" quando há playlists na aba YouTube
         YtSite.garantir(this)

@@ -74,11 +74,15 @@ internal object NumeroVideo {
      */
     fun foraDoLugar(nomes: List<String>, indice: Int, numero: Int): Boolean {
         val outros = nomes.mapIndexedNotNull { i, n -> if (i == indice) null else valor(n)?.let { i to it } }
-        val sobe = outros.zipWithNext().count { (a, b) -> a.second < b.second }
-        val desce = outros.zipWithNext().count { (a, b) -> a.second > b.second }
         val antes = outros.lastOrNull { it.first < indice }?.second
         val depois = outros.firstOrNull { it.first > indice }?.second
-        return if (desce > sobe) (antes != null && antes < numero) || (depois != null && depois > numero)
+        return if (decrescente(nomes.filterIndexed { i, _ -> i != indice })) (antes != null && antes < numero) || (depois != null && depois > numero)
             else (antes != null && antes > numero) || (depois != null && depois < numero)
+    }
+
+    /** A numeração da lista vai do maior para o menor? */
+    fun decrescente(nomes: List<String>): Boolean {
+        val pares = nomes.mapNotNull { valor(it) }.zipWithNext()
+        return pares.count { (a, b) -> a > b } > pares.count { (a, b) -> a < b }
     }
 }

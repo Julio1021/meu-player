@@ -285,6 +285,8 @@ internal class RenomearVk(
         alerta.setTextColor(cor(if (erro) R.color.mp_erro else R.color.mp_alerta))
         alerta.text = txt.orEmpty()
         alerta.visibility = if (txt == null) View.GONE else View.VISIBLE
+        // letra grande ou tela baixa: rola até o erro aparecer
+        if (erro) alerta.post { alerta.requestRectangleOnScreen(android.graphics.Rect(0, 0, alerta.width, alerta.height), false) }
     }
 
     // ---------------------------------------------------------------- salvar

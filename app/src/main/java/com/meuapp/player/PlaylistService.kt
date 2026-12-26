@@ -355,7 +355,7 @@ class PlaylistService : MediaSessionService() {
         tbTravadas.clear(); tentativas = 0; encerrarRecuperacao()
         Terabox.desistirDoOriginal(id)
         Registro.info(this, "TeraBox", "original: $motivo — voltou ao vídeo em partes")
-        if (telaAtiva) Ui.aviso(this, "O original $motivo. Voltei para o vídeo em partes")
+        if (telaAtiva) android.widget.Toast.makeText(this, "O original $motivo. Voltei para o vídeo em partes", android.widget.Toast.LENGTH_LONG).show()
         val u = PlaylistAtual.item(id, Qualidade.efetiva(this))?.localConfiguration?.uri?.toString() ?: return false
         trocarEndereco(p, u, MimeTypes.APPLICATION_M3U8, tocar = p.playWhenReady)
         return true

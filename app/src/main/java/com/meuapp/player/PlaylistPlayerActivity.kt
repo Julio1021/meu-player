@@ -734,7 +734,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                     // pCloud trocando de caminho (versão pronta ⇄ em partes): o serviço já continua sozinho
                     if (generateSequence(error as Throwable) { it.cause }.take(8).any { c ->
                             c is PcloudCurso.TrocarParaPartes || c is PcloudCurso.TrocarParaArquivo ||
-                                (c.message ?: "").let { m -> m.startsWith("pCloud: sem versão pronta") || m.startsWith("pCloud: conversão em partes") || m.startsWith(Terabox.AVISO_ORIGINAL) }
+                                (c.message ?: "").let { m -> m.startsWith("pCloud: sem versão pronta") || m.startsWith("pCloud: conversão em partes") }
                         }) return
                     var causa: Throwable? = error.cause
                     val partes = mutableListOf(error.errorCodeName)

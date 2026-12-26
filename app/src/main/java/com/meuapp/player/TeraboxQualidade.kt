@@ -47,11 +47,10 @@ object TeraboxQualidade {
 
     fun conferir(ctx: Context, pseudo: String): Resultado {
         if (Qualidade.redeMedida(ctx)) throw IOException("Conecte ao Wi-Fi para conferir: assim não gasta os dados móveis.")
-        Terabox.esquecerRecusas()
         val conta = Terabox.conta(ctx, denovo = true)
         val itens = ArrayList<Item>()
         for (h in listOf(1080, 720, 480, 360)) {
-            val t = Terabox.tentar(ctx, pseudo, h)
+            val t = Terabox.tentar(ctx, pseudo, h, todos = true)
             val p = t.partes
             itens += if (p == null) Item(h, false, 0, t.motivo) else Item(h, true, runCatching { alturaReal(ctx, p.texto) }.getOrDefault(0), "")
             if (p != null) break   // as menores não interessam
@@ -116,17 +115,8 @@ object TeraboxQualidade {
         return if (n.size == 2) par(n[0], n[1]) else null
     }
 
-    /** Endereço final do arquivo original (depois dos redirecionamentos) e o tamanho. */
-    fun linkOriginal(ctx: Context, pseudo: String): Pair<String, Long> {
-        val info = Terabox.dadosDoArquivo(ctx, pseudo)
-        val l = Leitor(ctx, info.optString("dlink").takeIf { it.startsWith("https://") } ?: throw IOException("O TeraBox não liberou o arquivo original."))
-        l.ler(0, 8) ?: throw IOException("O arquivo original veio vazio.")
-        return l.url to (if (l.total > 0) l.total else info.optLong("size"))
-    }
-
     /** Lê trechos do arquivo (64 KB por pedido). Servidor que não aceita trecho: desiste, para nunca baixar o vídeo. */
     private class Leitor(val ctx: Context, var url: String) {
-        var total = 0L; private set
         private var ini = -1L; private var bloco = ByteArray(0); private var pedidos = 0
         fun ler(pos: Long, n: Int): ByteArray? {
             if (ini < 0 || pos < ini || pos + n > ini + bloco.size) { bloco = pedir(pos); ini = pos }
@@ -145,7 +135,6 @@ object TeraboxQualidade {
                     val cod = c.responseCode
                     if (cod in 300..399) { url = URL(URL(url), c.getHeaderField("Location") ?: throw IOException("redirecionamento sem destino")).toString(); continue }
                     if (cod != 206) throw IOException("o TeraBox não deixou ler o arquivo original (HTTP $cod)")
-                    total = c.getHeaderField("Content-Range")?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: total
                     return lerAte(c, 65536)
                 } finally { c.disconnect() }
             }
@@ -212,9 +201,8 @@ object TeraboxQualidade {
             Veredito.HA_MAIOR -> if (maxima) "Há uma versão maior que a que está tocando. Toque em \"Tocar na maior\"."
                 else "Há uma versão maior, mas o app está em qualidade econômica. Para usar a maior, escolha Automática ou Máxima."
             Veredito.LIMITE_SITE -> if (r.falhaPassageira) "O original é maior, mas a internet falhou ao pedir uma das qualidades. Confira de novo daqui a pouco."
-                else "O original é maior, mas para assistir em partes o TeraBox não entregou versão maior." +
-                    (if (r.conta?.premium == false) " Para ele, sua conta está como grátis fora do aplicativo." else "") +
-                    " Toque em \"Tocar em ${r.original}p\" para usar o original."
+                else "O original é maior, mas o TeraBox não entregou versão maior para assistir." +
+                    (if (r.conta?.premium == false) " Na conta grátis, o limite costuma ser 480p." else "") + " Se ele liberar, o app passa a usar sozinho."
             Veredito.SEM_ORIGINAL -> if (r.falhaPassageira) "A internet falhou ao pedir uma das qualidades. Confira de novo daqui a pouco."
                 else "Sem ler o original (${r.semOriginal}), não dá para dizer se ele é maior."
             Veredito.INCERTO -> if (r.nenhuma) "O TeraBox não entregou nenhuma qualidade agora. Confira de novo daqui a pouco." else "Espere a aula começar a tocar e confira de novo."

@@ -24,7 +24,8 @@ import java.util.concurrent.atomic.AtomicInteger
  *  - acesso: os mesmos pedidos da página, com o login da aba Site. Se o TeraBox não aceitar o pedido
  *    feito pelo app, ele é repetido por um navegador invisível ([TeraWeb]), como a página faria;
  *  - vídeo: sempre "em partes" (HLS). O arquivo original nunca é aberto. O app guarda um endereço
- *    fixo por vídeo e pede a lista de partes na hora de tocar, porque os links vencem.
+ *    fixo por vídeo e pede a lista de partes na hora de tocar, porque os links vencem;
+ *  - qualidade: 1080p, 720p e 480p são pedidas ao mesmo tempo e toca a maior que o TeraBox entregar.
  */
 object Terabox {
     private const val MP = "https://www.terabox.com/mp/"
@@ -58,10 +59,6 @@ object Terabox {
     private fun enc(t: String) = URLEncoder.encode(t, "UTF-8").replace("+", "%20")
     private fun dec(t: String) = runCatching { URLDecoder.decode(t, "UTF-8") }.getOrDefault(t)
 
-    /** Em partes só há até 480p e o original vale para esta aula: o serviço troca para ele, no mesmo ponto. */
-    class TrocarParaOriginal(val id: String) : java.io.FileNotFoundException(AVISO_ORIGINAL)
-    const val AVISO_ORIGINAL = "TeraBox: tocando o original"
-
     // ---------------------------------------------------------------- acesso (login da aba Site)
 
     fun origem(ctx: Context) = prefs(ctx).getString("origem", null) ?: PADRAO
@@ -78,22 +75,21 @@ object Terabox {
     /** A página listou uma pasta: o formato do pedido (com o código dela) serve para o app listar as outras. */
     fun lembrarPedido(ctx: Context, url: String) {
         val p = prefs(ctx)
+        val rota = url.substringBefore('?')
         // situação da conta (grátis ou Premium), do jeito que a página pergunta
-        if (url.substringBefore('?').endsWith("/membership/proxy/user")) {
+        if (rota.endsWith("/membership/proxy/user")) {
             if ("method=query" in url || !p.contains("conta")) { if (p.getString("conta", null) != url) p.edit().putString("conta", url).apply() }
             return
         }
         // o site tocando um vídeo: o formato do pedido dele serve para pedir as qualidades maiores
-        if (url.substringBefore('?').endsWith("/api/streaming")) {
+        if (rota.endsWith("/api/streaming")) {
             val novo = extrasDoVideo(url)
-            if (novo.isNotEmpty() && p.getString("video", null) != novo) { p.edit().putString("video", novo).putString("video_origem", origemDe(url)).apply(); recusas.clear() }
+            if (novo.isNotEmpty() && p.getString("video", null) != novo) p.edit().putString("video", novo).putString("video_origem", "https://" + url.substringAfter("://").substringBefore('/')).apply()
             return
         }
-        if (!url.substringBefore('?').endsWith("/api/list")) return
+        if (!rota.endsWith("/api/list")) return
         if (p.getString("lista", null) != url) p.edit().putString("lista", url).apply()
     }
-
-    private fun origemDe(url: String) = "https://" + url.substringAfter("://").substringBefore('/')
 
     /** Parâmetros do pedido de vídeo da página, sem os que são do vídeo ou da qualidade. Testada. */
     internal fun extrasDoVideo(url: String): String = url.substringAfter('?', "").split('&')
@@ -129,8 +125,9 @@ object Terabox {
             cookies(url)?.let { c.setRequestProperty("Cookie", it) }
             val cod = c.responseCode
             val txt = (if (cod in 200..299) c.inputStream else c.errorStream)?.use { String(it.readBytes()) }.orEmpty()
+            // resposta lida até o fim: a conexão fica aberta e o próximo pedido sai bem mais rápido
             return Resposta(cod, txt)
-        } finally { c.disconnect() }
+        } catch (e: IOException) { c.disconnect(); throw e }
     }
 
     /** O pedido direto foi recusado e o do navegador invisível deu certo: os próximos já vão por ele. */
@@ -411,29 +408,17 @@ object Terabox {
 
     private class Lista(val arquivo: File, val rede: String, val vale: Long)
     private val listas = ConcurrentHashMap<String, Lista>()
-    /**
-     * Qualidades maiores que o TeraBox recusou: "pasta|altura" → vídeos recusados. Só depois de recusar
-     * em 2 vídeos da mesma pasta ela deixa de ser pedida ali, e volta a ser tentada depois de 15 min
-     * (a conta pode ganhar o Premium nesse meio tempo).
-     */
-    private val recusas = ConcurrentHashMap<String, Pair<Long, Set<String>>>()
-    private fun recusada(pasta: String, h: Int) = recusas["$pasta|$h"]?.let { (t, ids) -> ids.size >= 2 && System.currentTimeMillis() - t < 15 * 60_000L } == true
-    private fun anotarRecusa(pasta: String, h: Int, id: String) = synchronized(recusas) {
-        val r = recusas["$pasta|$h"]?.takeIf { System.currentTimeMillis() - it.first < 15 * 60_000L }
-        recusas["$pasta|$h"] = (r?.first ?: System.currentTimeMillis()) to (r?.second.orEmpty() + id)
-    }
-
     private fun redeAtual(ctx: Context): String = runCatching {
         val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
         val n = cm.activeNetwork
         "$n|" + cm.getLinkProperties(n)?.linkAddresses?.joinToString(",") { it.address.hostAddress ?: "" }
     }.getOrDefault("?")
 
-    /** Alturas a tentar, na ordem, sem as [fora]. Nos dados móveis nunca passa de 480p. Testada. */
-    internal fun alturas(q: String, dados: Boolean, fora: Set<Int> = emptySet()): List<Int> = when {
+    /** Alturas a pedir, da preferida para a reserva. Nos dados móveis nunca passa de 480p. Testada. */
+    internal fun alturas(q: String, dados: Boolean): List<Int> = when {
         q == "min" -> listOf(360, 480)
         q == "eco" || dados -> listOf(480, 360)
-        else -> listOf(1080, 720, 480, 360).filter { it <= 480 || it !in fora }
+        else -> listOf(1080, 720, 480, 360)
     }
 
     /** O que uma lista de partes traz: endereços completos, duração e se terminou de ser preparada. */
@@ -480,20 +465,56 @@ object Terabox {
 
     private fun caminhoDe(pseudo: String) = parametro(pseudo, "p") ?: throw IOException("Endereço do vídeo incompleto. Atualize a playlist.")
 
-    /** Pede o vídeo em partes na altura [h]. As maiores que 480p são opcionais: recusadas, não insiste. */
-    internal fun tentar(ctx: Context, pseudo: String, h: Int): Tentativa {
+    private const val BASICO = "app_id=250528&web=1&channel=dubox&clienttype=0"
+
+    /** Jeitos de pedir uma qualidade maior: como o site pediu ("site"), como a página pede as pastas ("lista") e o básico. */
+    private fun jeito(ctx: Context, nome: String): String? {
+        val vip = if (contaVista?.second?.premium == true) "&vip=2" else ""   // só se o TeraBox disse que a conta é Premium
+        return when (nome) {
+            "site" -> prefs(ctx).getString("video", null)?.takeIf { prefs(ctx).getString("video_origem", null) == origem(ctx) }
+            "lista" -> extrasDaLista(ctx).joinToString("&") + vip
+            else -> BASICO + vip
+        }
+    }
+
+    /**
+     * Pede o vídeo em partes na altura [h]. Acima de 480p é opcional: usa o jeito que já deu certo (ou o do
+     * site) e não insiste; com [todos], tenta os três jeitos e guarda o que funcionar.
+     */
+    internal fun tentar(ctx: Context, pseudo: String, h: Int, todos: Boolean = false): Tentativa {
+        if (h <= 480) return tentarCom(ctx, pseudo, h, BASICO)
+        if (!todos) return tentarCom(ctx, pseudo, h, prefs(ctx).getString("jeito", null)?.let { jeito(ctx, it) } ?: jeito(ctx, "site") ?: jeito(ctx, "")!!)
+        var ultima: Tentativa? = null
+        for (nome in listOf("site", "lista", "basico")) {
+            val t = tentarCom(ctx, pseudo, h, jeito(ctx, nome) ?: continue)
+            if (t.partes != null) {
+                if (prefs(ctx).getString("jeito", null) != nome) prefs(ctx).edit().putString("jeito", nome).apply()
+                return t
+            }
+            if (t.preparando || t.motivo == POR_INTERNET) return t
+            ultima = t
+        }
+        return ultima!!
+    }
+
+    private fun tentarCom(ctx: Context, pseudo: String, h: Int, extras: String): Tentativa {
         val caminho = caminhoDe(pseudo)
         val dur = parametro(pseudo, "d")?.toIntOrNull() ?: 0
-        // qualidades maiores: primeiro como o site pede (visto na aba Site), depois o pedido básico
-        val basico = "app_id=250528&web=1&channel=dubox&clienttype=0"
-        if (h > 480) {
-            val doSite = prefs(ctx).getString("video", null)?.takeIf { prefs(ctx).getString("video_origem", null) == origem(ctx) }
-            // conta Premium confirmada pelo TeraBox: o pedido diz isso, como o site faz
-            val vip = if (conta(ctx).premium == true) "&vip=2" else ""
-            for (x in listOfNotNull(doSite, extrasDaLista(ctx).joinToString("&") + vip, basico + vip).distinct())
-                tentarCom(ctx, x, caminho, dur, h).let { if (it.partes != null || it.preparando || it.motivo == POR_INTERNET) return it }
+        val url = "${origem(ctx)}/api/streaming?$extras&type=M3U8_AUTO_$h&path=${enc(caminho)}"
+        val r = try {
+            if (h > 480 && !peloNavegador) direto(ctx, url)
+            else pedir(ctx, url) { x -> partes(x.texto, url) != null || (errno(x) ?: 0) in setOf(-9, 31066, 31341) }
+        } catch (e: IOException) { return Tentativa(h, null, POR_INTERNET, false, e) }
+        val p = if (r.codigo in 200..299) partes(r.texto, url) else null
+        if (p == null) {
+            val e = errno(r)
+            val passageira = r.codigo >= 500 || r.codigo == 429 || e == 31341
+            return Tentativa(h, null, if (e == 31341) "ainda está sendo preparada" else "o TeraBox não entregou (${motivo(r)})", !passageira, erro(r, "O vídeo"), preparando = e == 31341)
         }
-        return tentarCom(ctx, basico, caminho, dur, h)
+        // versão cortada ou ainda sendo preparada não serve (o vídeo pararia no meio)
+        if (!pronta(p.segundos, p.completa, dur)) return Tentativa(h, null, "ainda está sendo preparada (${p.segundos / 60} de ${dur / 60} min)", false,
+            IOException("vídeo incompleto"), preparando = true, parcial = p)
+        return Tentativa(h, p, "", false, null)
     }
 
     /** Parâmetros comuns que a página manda nos pedidos dela (vistos na listagem de pastas). */
@@ -527,24 +548,20 @@ object Terabox {
 
     /** O app já viu o site tocar um vídeo (e sabe repetir o pedido dele)? */
     fun conhecePedidoDoSite(ctx: Context) = prefs(ctx).getString("video", null) != null
-    fun esquecerRecusas() = recusas.clear()
 
-    private fun tentarCom(ctx: Context, extras: String, caminho: String, dur: Int, h: Int): Tentativa {
-        val url = "${origem(ctx)}/api/streaming?$extras&type=M3U8_AUTO_$h&path=${enc(caminho)}"
-        val r = try {
-            if (h > 480 && !peloNavegador) direto(ctx, url)
-            else pedir(ctx, url) { x -> partes(x.texto, url) != null || (errno(x) ?: 0) in setOf(-9, 31066, 31341) }
-        } catch (e: IOException) { return Tentativa(h, null, POR_INTERNET, false, e) }
-        val p = if (r.codigo in 200..299) partes(r.texto, url) else null
-        if (p == null) {
-            val e = errno(r)
-            val passageira = r.codigo >= 500 || r.codigo == 429 || e == 31341
-            return Tentativa(h, null, if (e == 31341) "ainda está sendo preparada" else "o TeraBox não entregou (${motivo(r)})", !passageira, erro(r, "O vídeo"), preparando = e == 31341)
-        }
-        // versão cortada ou ainda sendo preparada não serve (o vídeo pararia no meio)
-        if (!pronta(p.segundos, p.completa, dur)) return Tentativa(h, null, "ainda está sendo preparada (${p.segundos / 60} de ${dur / 60} min)", false,
-            IOException("vídeo incompleto"), preparando = true, parcial = p)
-        return Tentativa(h, p, "", false, null)
+    /**
+     * Com a aula já tocando no Wi-Fi, de 2 em 2 horas: vê se a conta passou a liberar 720p/1080p por outro
+     * jeito de pedir. Achou: as próximas aulas já abrem na maior. Nunca atrasa a abertura.
+     */
+    fun procurarMelhor(ctx: Context, pseudo: String) {
+        if (Qualidade.redeMedida(ctx) || System.currentTimeMillis() - prefs(ctx).getLong("procurou", 0) < 2 * 3600_000L) return
+        val id = pseudo.removePrefix(MP).substringBefore('/')
+        if ((alturaEntregue[id] ?: return) > 480) return
+        prefs(ctx).edit().putLong("procurou", System.currentTimeMillis()).apply()
+        conta(ctx, denovo = true)
+        val achou = listOf(1080, 720).firstOrNull { tentar(ctx, pseudo, it, todos = true).partes != null } ?: return
+        Registro.info(ctx, "TeraBox", "a conta passou a liberar ${achou}p; as próximas aulas já abrem nela")
+        listas.clear()
     }
 
     /** Dados do arquivo original, como o TeraBox informa (resolução ou link, para ler só o cabeçalho). */
@@ -553,10 +570,6 @@ object Terabox {
         val url = "$o/api/filemetas?" + (extrasDaLista(ctx) + "dlink=1" + "target=${enc(JSONArray().put(caminhoDe(pseudo)).toString().replace("\\/", "/"))}").joinToString("&")
         fun info(r: Resposta) = json(r.texto)?.let { j -> (j.optJSONArray("info") ?: j.optJSONArray("list"))?.optJSONObject(0) }
         val r = pedirSimples(ctx, url)
-        info(r)?.takeIf { it.optString("dlink").startsWith("https://") }?.let { return it }
-        // sem o link no pedido direto: repete como a página faria
-        if (!peloNavegador) runCatching { TeraWeb.pegar(ctx, o, url, ua(ctx)).let { Resposta(it.first, it.second) } }.getOrNull()?.let(::info)
-            ?.takeIf { it.optString("dlink").startsWith("https://") }?.let { return it }
         return info(r) ?: throw IOException("o TeraBox não informou os dados do original (${motivo(r)})")
     }
 
@@ -579,52 +592,49 @@ object Terabox {
     /** Duração verdadeira (ms) se o que está tocando é só a parte pronta; null = o vídeo está inteiro. */
     fun duracaoVerdadeira(mediaId: String?): Long? = idDe(mediaId)?.let { incompletos[it] }
 
-    // ---- arquivo original: só no Wi-Fi e só quando a pessoa escolhe
+    /** Troca geral de qualidade: a aula que já está neste endereço (só renovado) não recomeça. Testada. */
+    internal fun manter(atual: String?, novo: String?): Boolean = ehPseudo(atual) && atual!!.substringBefore("&r=") == novo
 
-    private class Original(val url: String, val rede: String, val vale: Long)
-    private val originais = ConcurrentHashMap<String, Original>()
-    fun ehOriginal(u: String?) = ehPseudo(u) && "/orig.mp4" in u!!
-    fun enderecoOriginal(pseudo: String) = pseudo.replace(Regex("/[a-z]+\\.m3u8\\?"), "/orig.mp4?").substringBefore("&r=")
+    // ---- a maior qualidade disponível, sem espera
 
-    /** "Tocar o original no Wi-Fi" (botão de qualidade do player). */
-    fun originalLigado(ctx: Context) = prefs(ctx).getBoolean("original_wifi", true)
-    fun definirOriginal(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("original_wifi", v).apply(); if (v) { semOriginal.clear(); motivos.clear() } }
+    private val pedidos = Executors.newCachedThreadPool { r -> Thread(r, "terabox-qualidade").apply { isDaemon = true } }
+    /** Um pedido por vez para a mesma aula: quem chega depois aproveita o resultado do primeiro. */
+    private val travas = ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock>()
+    /** Altura que cada aula entregou nesta abertura do app. */
+    private val alturaEntregue = ConcurrentHashMap<String, Int>()
 
-    /** Aulas em que o original travou ou não abriu: ficam no vídeo em partes por 2 horas. */
-    private val semOriginal = ConcurrentHashMap<String, Long>()
-    private val motivos = ConcurrentHashMap<String, String>()
-    fun desistirDoOriginal(mediaId: String, motivo: String) { idDe(mediaId)?.let { semOriginal[it] = System.currentTimeMillis(); motivos[it] = motivo; originais.remove(it) } }
-    /** Por que o original não está tocando nesta aula (para o "Conferir"); null = não falhou. */
-    fun motivoSemOriginal(mediaId: String?) = idDe(mediaId)?.let { motivos[it] }
-
-    /** Esta aula toca o arquivo original? Só no Wi-Fi, com a opção ligada e na qualidade máxima. */
-    fun usaOriginal(ctx: Context, mediaId: String, modo: String): Boolean {
-        val id = idDe(mediaId) ?: return false
-        return originalVale(modo, Qualidade.redeMedida(ctx), originalLigado(ctx), semOriginal[id]?.let { System.currentTimeMillis() - it })
+    /**
+     * Pede todas as alturas de [ordem] (da maior para a menor) ao mesmo tempo e devolve a maior que servir
+     * ([boa]). Uma menor pronta espera as maiores por no máximo [esperaMs]. Também devolve o que já chegou. Testada.
+     */
+    internal fun <T : Any> maiorDisponivel(ordem: List<Int>, esperaMs: Long, pool: java.util.concurrent.Executor, pedir: (Int) -> T, boa: (T) -> Boolean): Pair<T?, Map<Int, T?>> {
+        val fila = java.util.concurrent.LinkedBlockingQueue<Pair<Int, T?>>()
+        ordem.forEach { h -> pool.execute { fila.put(h to runCatching { pedir(h) }.getOrNull()) } }
+        val veio = HashMap<Int, T?>()
+        var limite = Long.MAX_VALUE
+        while (veio.size < ordem.size) {
+            val resta = limite - System.nanoTime() / 1_000_000
+            if (resta <= 0) break
+            val (h, t) = fila.poll(minOf(resta, 60_000L), java.util.concurrent.TimeUnit.MILLISECONDS) ?: if (limite == Long.MAX_VALUE) continue else break
+            veio[h] = t
+            val melhor = ordem.firstOrNull { x -> veio[x]?.let(boa) == true } ?: continue
+            if (ordem.takeWhile { it != melhor }.all { it in veio }) return veio[melhor] to veio   // nenhuma maior a esperar
+            if (limite == Long.MAX_VALUE) limite = System.nanoTime() / 1_000_000 + esperaMs
+        }
+        return ordem.firstNotNullOfOrNull { x -> veio[x]?.takeIf(boa) } to veio
     }
-    /** A regra. [desistiuHa] = há quanto tempo o original falhou nesta aula (ms). Testada. */
-    internal fun originalVale(modo: String, dados: Boolean, ligado: Boolean, desistiuHa: Long?) =
-        ligado && !dados && modo == Qualidade.MAX && (desistiuHa == null || desistiuHa > 2 * 3600_000L)
-
-    /** Link atual do arquivo original e o tamanho (0 = desconhecido). Confere que ele aceita ser lido aos poucos. */
-    fun abrirOriginal(ctx: Context, pseudo: String): Pair<String, Long> {
-        if (Qualidade.redeMedida(ctx)) throw IOException("O arquivo original só toca no Wi-Fi.")
-        val (url, bytes) = TeraboxQualidade.linkOriginal(ctx, pseudo)
-        originais[pseudo.removePrefix(MP).substringBefore('/')] = Original(url, redeAtual(ctx), System.currentTimeMillis() + 20 * 60_000L)
-        return url to bytes
-    }
-
-    fun originalParaPlayer(ctx: Context, u: String): String {
-        if (Qualidade.redeMedida(ctx)) throw IOException("O arquivo original só toca no Wi-Fi.")
-        return originais[u.removePrefix(MP).substringBefore('/')]?.takeIf { it.rede == redeAtual(ctx) && System.currentTimeMillis() < it.vale }?.url ?: abrirOriginal(ctx, u).first
-    }
-
-    /** Troca geral de qualidade: a aula que já está neste endereço (renovado, ou o original no Wi-Fi) não recomeça. Testada. */
-    internal fun manter(atual: String?, novo: String?, dados: Boolean, trocouModo: Boolean): Boolean =
-        ehPseudo(atual) && (atual!!.substringBefore("&r=") == novo || (ehOriginal(atual) && !dados && !trocouModo))
 
     /** Pede ao TeraBox a lista de partes do vídeo e devolve o arquivo (no celular) que o player abre. */
     fun listaParaPlayer(ctx: Context, pseudo: String): String {
+        val trava = travas.getOrPut(pseudo.substringBefore('?')) { java.util.concurrent.locks.ReentrantLock() }
+        try { trava.lockInterruptibly() } catch (e: InterruptedException) { Thread.currentThread().interrupt(); throw java.io.InterruptedIOException() }
+        try { return montarLista(ctx, pseudo) }
+        catch (e: InterruptedException) { Thread.currentThread().interrupt(); throw java.io.InterruptedIOException() }
+        finally { trava.unlock() }
+    }
+
+    private fun montarLista(ctx: Context, pseudo: String): String {
+        val inicio = System.currentTimeMillis()
         val id = pseudo.removePrefix(MP).substringBefore('/')
         val q = pseudo.removePrefix("$MP$id/").substringBefore('.')
         val rede = redeAtual(ctx)
@@ -632,12 +642,22 @@ object Terabox {
         val chave = "$id|$q|$dados"
         listas[chave]?.let { l -> if (l.rede == rede && System.currentTimeMillis() < l.vale && l.arquivo.exists()) return android.net.Uri.fromFile(l.arquivo).toString() }
         emPreparo[chave]?.let { (t, e) -> if (System.currentTimeMillis() - t < 20_000L) throw e }
-        val pasta = mae(caminhoDe(pseudo))
-        val ordem = alturas(q, dados, listOf(1080, 720).filter { recusada(pasta, it) }.toSet())
+        caminhoDe(pseudo)   // endereço incompleto: avisa antes de pedir
+        val ordem = alturas(q, dados)
         val antes = peloNavegador
         val feitas = ArrayList<Tentativa>()
         var boa: Tentativa? = null
-        for (h in ordem) {
+        var semResposta = false   // uma maior não respondeu a tempo
+        val juntas = if (ordem.first() > 480 && !antes) ordem.filter { it >= 480 } else emptyList()
+        if (juntas.isNotEmpty()) {
+            val (b, veio) = maiorDisponivel(juntas, 3_000, pedidos, { h -> tentar(ctx, pseudo, h) }) { it.partes != null }
+            boa = b
+            feitas += juntas.mapNotNull { veio[it] }.filter { it !== b }
+            semResposta = juntas.any { it > (b?.altura ?: 480) && veio[it] == null }
+            if (b == null) feitas.firstOrNull { it.altura <= 480 }?.let { t -> t.erro?.takeIf { it is PastaSumiu || it is SemLogin || t.motivo == POR_INTERNET }?.let { throw it } }
+        }
+        for (h in ordem.filter { it !in juntas }) {
+            if (boa != null) break
             val t = tentar(ctx, pseudo, h)
             if (t.partes != null) { boa = t; break }
             feitas += t
@@ -646,12 +666,6 @@ object Terabox {
         // só agora se viu que o TeraBox exige o navegador invisível: as maiores não tiveram chance por ele
         if (!antes && peloNavegador) feitas.filter { it.altura > 480 }.map { it.altura }.forEach { h ->
             if (boa?.altura?.let { it <= 480 } != false) tentar(ctx, pseudo, h).let { t -> feitas.removeAll { it.altura == h }; if (t.partes != null) boa = t else feitas += t }
-        }
-        feitas.filter { it.altura > 480 && it.recusa }.forEach { anotarRecusa(pasta, it.altura, id) }
-        // em partes não passou de 480p (ou nem está pronta): no Wi-Fi, o original assume
-        if ((boa?.altura ?: 0) <= 480 && q == "max" && usaOriginal(ctx, "tb-$id", Qualidade.MAX)) {
-            Registro.info(ctx, "TeraBox", "vídeo $id: em partes sem 720p (" + feitas.joinToString(" · ") { "${it.altura}p: ${it.motivo}" } + ") — usando o original")
-            throw TrocarParaOriginal(id)
         }
         // nenhuma inteira, mas alguma sendo preparada: toca a parte pronta (se a pessoa pediu) ou avisa e espera
         val emEspera = if (boa != null) emptyList() else feitas.filter { it.preparando && it.altura <= 480 }
@@ -672,9 +686,10 @@ object Terabox {
         val f = File(dir, "$id-$q-${System.currentTimeMillis()}.m3u8")
         f.writeText(comFim(p.texto))
         // uma maior falhou só por um momento: a próxima abertura desta aula já tenta de novo
-        val passageira = parte != null || feitas.any { it.altura > b.altura && !it.recusa }
+        val passageira = parte != null || semResposta || feitas.any { it.altura > b.altura && !it.recusa }
         listas[chave] = Lista(f, rede, System.currentTimeMillis() + if (passageira) 60_000L else 60 * 60_000L)
-        Registro.info(ctx, "TeraBox", "vídeo $id: em partes, pedido ${b.altura}p (${p.quantas} partes, ${p.segundos / 60} min)" + (if (parte != null) " · só a parte pronta, de ${total / 60} min" else "") + (if (dados) " · dados móveis" else "") +
+        alturaEntregue[id] = b.altura
+        Registro.info(ctx, "TeraBox", "vídeo $id: ${b.altura}p em ${System.currentTimeMillis() - inicio} ms (${p.quantas} partes, ${p.segundos / 60} min)" + (if (parte != null) " · só a parte pronta, de ${total / 60} min" else "") + (if (dados) " · dados móveis" else "") +
             feitas.filter { it.altura > b.altura }.joinToString("") { " · ${it.altura}p: ${it.motivo}" })
         return android.net.Uri.fromFile(f).toString()
     }
@@ -683,7 +698,6 @@ object Terabox {
     fun renovado(pseudo: String): String {
         val id = pseudo.removePrefix(MP).substringBefore('/')
         esquecer("tb-$id")
-        parametro(pseudo, "p")?.let { c -> listOf(1080, 720).forEach { recusas.remove("${mae(c)}|$it") } }
         return pseudo.substringBefore("&r=") + "&r=" + System.currentTimeMillis() % 1_000_000
     }
 
@@ -692,7 +706,6 @@ object Terabox {
         val id = when { u == null -> return; ehPseudo(u) -> u.removePrefix(MP).substringBefore('/'); u.startsWith("tb-") -> u.removePrefix("tb-"); else -> return }
         listas.keys.filter { it.startsWith("$id|") }.forEach { listas.remove(it) }
         emPreparo.keys.filter { it.startsWith("$id|") }.forEach { emPreparo.remove(it) }
-        originais.remove(id)
     }
 
     // ---------------------------------------------------------------- pasta aberta na aba Site

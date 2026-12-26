@@ -49,7 +49,7 @@ object Precarga {
  * do teto de memória e do início da reprodução.
  */
 @UnstableApi
-class CargaAjustavel(private val folga: () -> Boolean = { false }, private val alvoMs: () -> Long) : LoadControl {
+class CargaAjustavel(private val alvoMs: () -> Long) : LoadControl {
     private val base = DefaultLoadControl.Builder()
         .setBufferDurationsMs(600_000, 600_000, 1_500, 3_000)
         .setTargetBufferBytes(Precarga.tetoBytes())
@@ -68,9 +68,7 @@ class CargaAjustavel(private val folga: () -> Boolean = { false }, private val a
         return base.shouldContinueLoading(parameters)
     }
 
-    /** [folga]: vídeo pesado numa conexão lenta (original do TeraBox) — depois de travar, junta 15 s antes de seguir. */
-    override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean =
-        base.shouldStartPlayback(parameters) && !(parameters.rebuffering && folga() && parameters.bufferedDurationUs < 15_000_000L && base.shouldContinueLoading(parameters))
+    override fun shouldStartPlayback(parameters: LoadControl.Parameters) = base.shouldStartPlayback(parameters)
     override fun onPrepared(playerId: PlayerId) { cheio.remove(playerId); base.onPrepared(playerId) }
     override fun onTracksSelected(parameters: LoadControl.Parameters, trackGroups: TrackGroupArray, trackSelections: Array<ExoTrackSelection?>) =
         base.onTracksSelected(parameters, trackGroups, trackSelections)

@@ -77,7 +77,6 @@ class TeraboxTest {
     @Test fun nosDadosMoveisNuncaPassaDe480() {
         listOf("max", "eco", "min").forEach { q -> assertTrue(Terabox.alturas(q, dados = true).all { it <= 480 }) }
         assertEquals(1080, Terabox.alturas("max", dados = false).first())
-        assertEquals(480, Terabox.alturas("max", dados = false, fora = setOf(1080, 720)).first())
     }
 
     @Test fun enderecoDoAppEhVideoEmPartes() {
@@ -97,38 +96,48 @@ class TeraboxTest {
         assertTrue(Terabox.pronta(30, temFim = true, dur = 0)); assertFalse(Terabox.pronta(30, temFim = false, dur = 0))
     }
 
-    @Test fun originalSoNoWifi() {
+    @Test fun aulaRenovadaNaoRecomeca() {
         val u = "https://www.terabox.com/mp/123/max.m3u8?d=5030&p=%2Fa.mp4"
-        val o = Terabox.enderecoOriginal("$u&r=55")
-        assertEquals("https://www.terabox.com/mp/123/orig.mp4?d=5030&p=%2Fa.mp4", o)
-        assertTrue(Terabox.ehOriginal(o) && !CursoApi.ehHls(o)); assertFalse(Terabox.ehOriginal(u))
-        assertEquals("tb-123", Terabox.mediaIdDe(o))
-        assertTrue(Terabox.manter(o, u, dados = false, trocouModo = false))
-        assertFalse("nos dados móveis, sai do original", Terabox.manter(o, u, dados = true, trocouModo = false))
-        assertFalse(Terabox.manter(o, u, dados = false, trocouModo = true))
-        assertTrue(Terabox.manter("$u&r=9", u, dados = true, trocouModo = true))
-        assertFalse(Terabox.manter("https://vkvideo.ru/mp/1/max.m3u8", u, dados = false, trocouModo = false))
+        assertEquals("tb-123", Terabox.mediaIdDe(u))
+        assertTrue(Terabox.manter("$u&r=9", u)); assertTrue(Terabox.manter(u, u))
+        assertFalse(Terabox.manter(u, u.replace("max", "eco")))
+        assertFalse(Terabox.manter("https://vkvideo.ru/mp/1/max.m3u8", "https://vkvideo.ru/mp/1/max.m3u8"))
     }
 
-    @Test fun quandoTocaOOriginal() {
-        assertTrue(Terabox.originalVale(Qualidade.MAX, dados = false, ligado = true, desistiuHa = null))
-        listOf(Qualidade.MAX, Qualidade.ECO, Qualidade.MIN).forEach { assertFalse("nunca nos dados móveis", Terabox.originalVale(it, dados = true, ligado = true, desistiuHa = null)) }
-        assertFalse(Terabox.originalVale(Qualidade.ECO, dados = false, ligado = true, desistiuHa = null))
-        assertFalse(Terabox.originalVale(Qualidade.MAX, dados = false, ligado = false, desistiuHa = null))
-        assertFalse("travou há pouco", Terabox.originalVale(Qualidade.MAX, dados = false, ligado = true, desistiuHa = 60_000))
-        assertTrue(Terabox.originalVale(Qualidade.MAX, dados = false, ligado = true, desistiuHa = 3 * 3600_000L))
+    // ---- a maior qualidade disponível, pedindo todas ao mesmo tempo
+
+    /** respostas: altura → (demora em ms, serve?) */
+    private fun buscar(espera: Long, vararg r: Pair<Int, Pair<Long, Boolean>>): Triple<Int?, Long, Set<Int>> {
+        val m = r.toMap(); val t0 = System.nanoTime()
+        val (b, veio) = Terabox.maiorDisponivel(r.map { it.first }, espera, java.util.concurrent.Executor { Thread(it).start() },
+            { h -> Thread.sleep(m.getValue(h).first); h to m.getValue(h).second }) { it.second }
+        return Triple(b?.first, (System.nanoTime() - t0) / 1_000_000, veio.keys)
+    }
+
+    @Test fun pegaAMaiorMesmoQueAMenorChegueAntes() {
+        assertEquals(1080, buscar(3000, 1080 to (300L to true), 720 to (150L to true), 480 to (10L to true)).first)
+        assertEquals(720, buscar(3000, 1080 to (200L to false), 720 to (150L to true), 480 to (10L to true)).first)
+    }
+
+    @Test fun recusadasNaoAtrasam() {
+        val (h, ms, _) = buscar(3000, 1080 to (60L to false), 720 to (60L to false), 480 to (120L to true))
+        assertEquals(480, h); assertTrue("$ms ms", ms < 1500)
+    }
+
+    @Test fun maiorQueNaoRespondeNaoPrendeAAula() {
+        val (h, ms, veio) = buscar(200, 1080 to (5000L to true), 720 to (20L to false), 480 to (20L to true))
+        assertEquals(480, h); assertTrue("$ms ms", ms < 3000); assertFalse(1080 in veio)
+    }
+
+    @Test fun nenhumaServe() {
+        val (h, _, veio) = buscar(3000, 1080 to (5L to false), 720 to (5L to false), 480 to (30L to false))
+        assertNull(h); assertEquals(setOf(1080, 720, 480), veio)
     }
 
     @Test fun pedidoDoSiteSemOQueEhDoVideo() {
-        val x = Terabox.extrasDoVideo("https://www.terabox.com/api/streaming?app_id=250528&path=%2Fa.mp4&type=M3U8_AUTO_720&vip=2&jsToken=ABC")
-        assertEquals("app_id=250528&vip=2&jsToken=ABC", x)
+        assertEquals("app_id=250528&vip=2&jsToken=ABC",
+            Terabox.extrasDoVideo("https://www.terabox.com/api/streaming?app_id=250528&path=%2Fa.mp4&type=M3U8_AUTO_720&vip=2&jsToken=ABC"))
         assertEquals("", Terabox.extrasDoVideo("https://www.terabox.com/api/streaming"))
-    }
-
-    @Test fun trocaParaOOriginalNaoEhRepetidaPeloPlayer() {
-        // FileNotFoundException: o player não insiste e o app troca na hora
-        assertTrue((Terabox.TrocarParaOriginal("1") as Any) is java.io.FileNotFoundException)
-        assertTrue((Terabox.Preparando("1", 0, 0, "") as Any) is java.io.FileNotFoundException)
     }
 
     @Test fun contaPremiumSoQuandoOTeraboxDiz() {
@@ -136,6 +145,6 @@ class TeraboxTest {
         val g = Terabox.lerConta("{\"data\":{\"is_vip\":0,\"vip_type\": \"0\",\"uk\":123456}}")
         assertEquals(false, g.premium); assertEquals("is_vip=0, vip_type=0", g.campos)
         assertNull(Terabox.lerConta("{\"errno\":-6}").premium)
-        assertNull("pergunta, mas não é a situação da conta", Terabox.lerConta("{\"show_vip_ad\":1}").premium)
+        assertNull(Terabox.lerConta("{\"show_vip_ad\":1}").premium)
     }
 }

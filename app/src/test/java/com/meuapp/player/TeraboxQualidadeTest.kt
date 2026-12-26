@@ -58,7 +58,7 @@ class TeraboxQualidadeTest {
     @Test fun textoNaoAfirmaOQueNaoConferiu() {
         val recusou = listOf(Item(1080, false, 0, "o TeraBox não entregou (código 2)"), Item(480, true, 480, ""))
         val limite = TeraboxQualidade.texto(Resultado(recusou, 1080, ""), 480, true)
-        assertTrue(limite.toString(), limite.second.contains("Original: 1080p") && limite.second.contains("Tocar em 1080p"))
+        assertTrue(limite.toString(), limite.second.contains("Original: 1080p") && limite.second.contains("não entregou versão maior"))
         val semOrig = TeraboxQualidade.texto(Resultado(recusou, 0, "HTTP 403"), 480, true)
         assertFalse(semOrig.toString(), semOrig.second.contains("igual à do arquivo original"))
         assertTrue(semOrig.second.contains("não dá para dizer"))

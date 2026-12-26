@@ -102,6 +102,14 @@ class CapituloActivity : AppCompatActivity() {
                     }
                 }
                 runOnUiThread { if (!isDestroyed) { secoes = s; montar() } }
+                // TeraBox: já deixa pronta a aula de "Continuar" (ao tocar, abre sem esperar o site)
+                if (Terabox.eh(slug)) Thread {
+                    runCatching {
+                        val vs = s.flatMap { it.videos }
+                        val v = vs.firstOrNull { it.id == proximo(vs) } ?: return@runCatching
+                        Terabox.listaParaPlayer(applicationContext, when (Qualidade.efetiva(this)) { Qualidade.ECO -> v.economica; Qualidade.MIN -> v.minima; else -> null } ?: v.url)
+                    }
+                }.start()
                 // durações que faltam (Concursos): descobertas por trás, depois que a lista já apareceu
                 CursoApi.completarDuracoesDoCapitulo(this, slug, s)?.let { novas ->
                     CursoApi.salvarResumo(this, slug, c.chapterId, novas)

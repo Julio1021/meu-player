@@ -261,6 +261,18 @@ class PlaylistService : MediaSessionService() {
         p.replaceMediaItem(i, PlaylistAtual.comTitulo(p.getMediaItemAt(i), titulo))
     }
 
+    /** TeraBox: pede de novo a aula atual na maior qualidade, no mesmo ponto. */
+    fun renovarTerabox() {
+        val p = sessao?.player ?: return
+        val atual = p.currentMediaItem ?: return
+        val u = atual.localConfiguration?.uri?.toString()?.takeIf { Terabox.ehPseudo(it) } ?: return
+        val i = p.currentMediaItemIndex
+        val pos = p.currentPosition.coerceAtLeast(0)
+        val tocava = p.playWhenReady
+        p.replaceMediaItem(i, atual.buildUpon().setUri(Terabox.renovado(u)).build())
+        p.seekTo(i, pos); p.prepare(); p.playWhenReady = tocava
+    }
+
     /** Botão "Tentar de novo" da aula com defeito: link novo do VK. */
     fun tentarDeNovoVk() {
         val p = sessao?.player ?: return

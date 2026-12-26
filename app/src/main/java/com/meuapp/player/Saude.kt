@@ -306,6 +306,7 @@ object Saude {
 
     /** Qualidade máxima: vídeo em partes → a maior variante; arquivo → confere se não há fonte maior que a usada. */
     private fun qualidade(ctx: Context, v: VideoAula, usada: String, s: Sondagem): Etapa {
+        if (Terabox.ehPseudo(usada)) return qualidadeTerabox(ctx, usada)
         if (s.alturaMax > 0) return Etapa("Qualidade máxima", Estado.OK,
             "${s.alturaMax}p" + if (s.qualidades > 1) " (a maior de ${s.qualidades} qualidades)" else "")
         // Estratégia: várias fontes em arquivo — a usada tem que ser a maior (o caso dos 360p)
@@ -326,6 +327,20 @@ object Saude {
         val partes = listOfNotNull(rotulo, s.bytes.takeIf { it > 0 }?.let { HlsCliente.tamanhoTexto(it) },
             taxa.takeIf { it > 0 }?.let { String.format(Locale("pt", "BR"), "≈ %.1f Mbps", it) })
         return Etapa("Qualidade máxima", Estado.OK, if (partes.isEmpty()) "A maior que o site oferece" else partes.joinToString(" · "))
+    }
+
+    /** TeraBox: mede a imagem real e compara com o original; sem conseguir, diz que não conferiu. */
+    private fun qualidadeTerabox(ctx: Context, u: String): Etapa {
+        if (Qualidade.redeMedida(ctx)) return Etapa("Qualidade máxima", Estado.PULADO, "Não conferida: só no Wi-Fi. Nos dados móveis, o TeraBox toca em até 480p.")
+        val r = try { TeraboxQualidade.conferir(ctx, u) } catch (e: Throwable) { return Etapa("Qualidade máxima", Estado.AVISO, "Não deu para conferir: ${e.message}") }
+        val lista = r.itens.joinToString(" · ") { "${it.pedida}p: " + if (!it.veio) it.motivo else if (it.altura > 0) "imagem de ${it.altura}p" else "entregou" }
+        val orig = if (r.original > 0) "original ${r.original}p" else "original não lido: ${r.semOriginal}"
+        return when (TeraboxQualidade.veredito(0, r.melhor, r.original)) {
+            TeraboxQualidade.Veredito.MELHOR -> Etapa("Qualidade máxima", Estado.OK, "${r.melhor}p, igual ao original")
+            TeraboxQualidade.Veredito.LIMITE_SITE -> Etapa("Qualidade máxima", Estado.AVISO, "$lista · $orig",
+                if (r.falhaPassageira) "A internet falhou em um dos pedidos: teste de novo." else "O TeraBox não entregou versão maior para assistir. Pode ser limite da conta.")
+            else -> Etapa("Qualidade máxima", Estado.AVISO, "$lista · $orig", "Não deu para comparar com o arquivo original.")
+        }
     }
 
     // ------------------------------------------------------------ sondar um endereço de vídeo

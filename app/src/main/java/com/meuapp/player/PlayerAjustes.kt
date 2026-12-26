@@ -456,11 +456,14 @@ internal fun PlaylistPlayerActivity.atualizarQualidade() {
 /** Escolha da qualidade: automática (Wi-Fi/dados móveis), máxima, econômica ou economia máxima. */
 internal fun PlaylistPlayerActivity.escolherQualidade() {
     val modos = Qualidade.modos
-    val nomes = Qualidade.descricoes(this)
+    // TeraBox: uma linha a mais, para comparar com o arquivo original
+    val conferir = Terabox.eh(PlaylistAtual.slug)
+    val nomes = Qualidade.descricoes(this).let { if (conferir) it + "Conferir se esta aula está na melhor qualidade…" else it }
     val rede = if (Qualidade.redeMedida(this)) "dados móveis" else "Wi-Fi"
     com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
         .setTitle("Qualidade  ·  agora: ${Qualidade.nome(Qualidade.efetiva(this)).lowercase()} ($rede)")
         .setSingleChoiceItems(nomes, modos.indexOf(Qualidade.modo(this))) { d, i ->
+            if (i >= modos.size) { d.dismiss(); conferirQualidadeTerabox(); return@setSingleChoiceItems }
             Qualidade.definir(this, modos[i])
             PlaylistService.instancia?.aplicarQualidade()
             atualizarQualidade()
@@ -476,6 +479,45 @@ internal fun PlaylistPlayerActivity.escolherQualidade() {
         }
         .setNegativeButton("Fechar", null)
         .show()
+}
+
+/** TeraBox: a aula está na melhor qualidade? Compara o que toca, o que o site entrega e o arquivo original. */
+internal fun PlaylistPlayerActivity.conferirQualidadeTerabox() {
+    val id = controle?.currentMediaItem?.mediaId ?: return
+    val u = PlaylistAtual.itens[id]?.localConfiguration?.uri?.toString()?.takeIf { Terabox.ehPseudo(it) } ?: return
+    fun janela() = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    if (Qualidade.redeMedida(this)) {
+        janela().setTitle("Conecte ao Wi-Fi").setMessage("A conferência só roda no Wi-Fi, para não gastar os dados móveis.").setPositiveButton("Ok", null).show()
+        return
+    }
+    var cancelado = false
+    val d = janela().setTitle("Conferindo a qualidade…").setMessage("Pedindo as qualidades maiores e lendo o começo do arquivo original. A aula continua tocando.")
+        .setNegativeButton("Cancelar", null).setOnDismissListener { cancelado = true }.show()
+    Thread {
+        val r = runCatching { TeraboxQualidade.conferir(applicationContext, u) }
+        runOnUiThread {
+            if (isDestroyed || cancelado) return@runOnUiThread
+            d.dismiss()
+            // trocou de aula no meio: a altura na tela já é de outra
+            if (controle?.currentMediaItem?.mediaId != id) { Ui.aviso(this, "A aula mudou durante a conferência. Confira de novo"); return@runOnUiThread }
+            r.onFailure { e -> janela().setTitle("Não deu para conferir").setMessage(e.message ?: "Erro desconhecido.").setPositiveButton("Ok", null).show() }
+            r.onSuccess { x ->
+                val vs = controle?.videoSize
+                val tocando = if (vs != null && vs.width > 0 && vs.height > 0) minOf(vs.width, vs.height) else 0
+                val maxima = Qualidade.efetiva(this) == Qualidade.MAX
+                val (titulo, texto) = TeraboxQualidade.texto(x, tocando, maxima)
+                val j = janela().setTitle(titulo).setMessage(texto).setNegativeButton("Fechar", null)
+                    .setNeutralButton("Copiar") { _, _ ->
+                        getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
+                            android.content.ClipData.newPlainText("Qualidade", "Meu Player ${versaoApp(this)} · TeraBox\n$titulo\n\n$texto"))
+                        Ui.aviso(this, "Copiado")
+                    }
+                if (maxima && TeraboxQualidade.veredito(tocando, x.melhor, x.original) == TeraboxQualidade.Veredito.HA_MAIOR)
+                    j.setPositiveButton("Tocar na maior") { _, _ -> PlaylistService.instancia?.renovarTerabox() }
+                j.show()
+            }
+        }
+    }.start()
 }
 
 internal fun PlaylistPlayerActivity.alternarConcluida() {

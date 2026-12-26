@@ -75,9 +75,9 @@ class TeraboxTest {
     }
 
     @Test fun nosDadosMoveisNuncaPassaDe480() {
-        listOf("max", "eco", "min").forEach { q -> assertTrue(Terabox.alturas(q, dados = true, conhecida = null).all { it <= 480 }) }
-        assertEquals(1080, Terabox.alturas("max", dados = false, conhecida = null).first())
-        assertEquals(480, Terabox.alturas("max", dados = false, conhecida = 480).first())
+        listOf("max", "eco", "min").forEach { q -> assertTrue(Terabox.alturas(q, dados = true).all { it <= 480 }) }
+        assertEquals(1080, Terabox.alturas("max", dados = false).first())
+        assertEquals(480, Terabox.alturas("max", dados = false, fora = setOf(1080, 720)).first())
     }
 
     @Test fun enderecoDoAppEhVideoEmPartes() {

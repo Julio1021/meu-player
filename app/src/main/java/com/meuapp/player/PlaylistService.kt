@@ -201,6 +201,9 @@ class PlaylistService : MediaSessionService() {
 
         /** O usuário tocou em "Cancelar" no "A seguir": fica pausado no fim. */
         @Volatile var aSeguirCancelado = false
+
+        /** Marca o começo pedido pela tela do player. */
+        const val DA_TELA = "da_tela"
     }
 
     private var sessao: MediaSession? = null
@@ -1153,7 +1156,9 @@ class PlaylistService : MediaSessionService() {
     @Volatile internal var encerrando = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        encerrando = false
+        // só um começo de verdade (a tela do player, o botão do fone) desfaz o encerramento: o próprio Media3 também
+        // chama este serviço, e uma chamada dele pode chegar depois do pedido para encerrar
+        if (intent?.getBooleanExtra(DA_TELA, false) == true || intent?.action == Intent.ACTION_MEDIA_BUTTON) encerrando = false
         return super.onStartCommand(intent, flags, startId)
     }
 

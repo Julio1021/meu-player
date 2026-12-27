@@ -500,7 +500,7 @@ class BarraNavegacao(
         if (VidroProfundo.ligado) {
             // Vidro Profundo: a peça branca fica atrás do ícone e do nome, um pouco menor que a barra (embaixo
             // sobra mais: é a grossura dela)
-            val meia = minOf(item.width / 2f - dp(3f), dp(37f).toFloat())
+            val meia = minOf(item.width / 2f - dp(if (item.width >= dp(74f)) 5f else 3f), dp(37f).toFloat())
             val cx = x + item.width / 2f
             v.moverPilula(android.graphics.RectF(cx - meia, dp(5f).toFloat(), cx + meia, view.height - dp(8f).toFloat()), animar && pilulaPosta)
             pilulaPosta = true

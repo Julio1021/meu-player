@@ -669,7 +669,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         // serviço iniciado (não só ligado): a aula continua ao sair da tela, com controles na notificação
-        runCatching { startService(Intent(this, PlaylistService::class.java)) }
+        runCatching { startService(Intent(this, PlaylistService::class.java).putExtra(PlaylistService.DA_TELA, true)) }
         avisoNotif.visibility = if (NotificationManagerCompat.from(this).areNotificationsEnabled()) View.GONE else View.VISIBLE
         atualizarQualidade()
         vista.removeCallbacks(relogio)

@@ -281,10 +281,14 @@ internal fun PlaylistPlayerActivity.montarErro() {
     }
     erroPainel.addView(erroTxt)
     val acoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+    // celular estreito: letra e folgas um pouco menores, para os três botões caberem inteiros ("Pular" sumia)
+    val estreito = resources.configuration.smallestScreenWidthDp.let { if (it < 345) 2 else if (it < 385) 1 else 0 }
+    if (estreito > 0) erroPainel.setPadding(dp(14), dp(16), dp(14), dp(12))
+    val vao = dp(if (estreito > 0) 6 else 8)
     fun acao(txt: String, principal: Boolean = false, f: () -> Unit) = TextView(this).apply {
         // "Tentar de novo" em destaque (branco); os outros, discretos
-        text = txt; setTextColor(if (principal) Color.parseColor("#14181F") else Color.WHITE); textSize = 13.5f; setTypeface(typeface, Typeface.BOLD)
-        setPadding(dp(14), dp(9), dp(14), dp(9))
+        text = txt; setTextColor(if (principal) Color.parseColor("#14181F") else Color.WHITE); textSize = 13.5f - estreito; setTypeface(typeface, Typeface.BOLD); maxLines = 1
+        setPadding(dp(14 - 3 * estreito), dp(9), dp(14 - 3 * estreito), dp(9))
         background = Ui.fundo(if (principal) Color.WHITE else Color.parseColor("#2EFFFFFF"), dp(18).toFloat())
         isClickable = true
         setOnClickListener { f() }
@@ -299,17 +303,17 @@ internal fun PlaylistPlayerActivity.montarErro() {
         erroPainel.visibility = View.GONE
         if (PlaylistService.instancia?.tocarVkPeloArquivo() != true) Ui.aviso(this, "Não deu para trocar para o arquivo")
     }.apply { visibility = View.GONE }
-    acoes.addView(erroBtnArquivo, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+    acoes.addView(erroBtnArquivo, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = vao })
     erroBtnCopiar = acao("Copiar detalhes") {
         getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
             android.content.ClipData.newPlainText("Erro", "Meu Player ${versaoApp(this)}\n${erroTitulo.text}\n${erroTxt.text}\n${PlaylistService.instancia?.tbEspera?.let { it.detalhe + "\n" }.orEmpty()}${controle?.currentMediaItem?.localConfiguration?.uri}"))
         Ui.aviso(this, "Detalhes copiados")
     }
-    acoes.addView(erroBtnCopiar, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+    acoes.addView(erroBtnCopiar, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = vao })
     acoes.addView(acao("Pular") {
         erroPainel.visibility = View.GONE
         controle?.run { if (hasNextMediaItem()) { seekToNextMediaItem(); prepare(); play() } }
-    }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+    }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = vao })
     erroPainel.addView(acoes)
     // aula do VK com defeito: o conserto de verdade (reenviar ao VK, só no Wi-Fi)
     erroBtnConsertar = TextView(this).apply {
@@ -335,5 +339,5 @@ internal fun PlaylistPlayerActivity.montarErro() {
         addView(link("Tocar o original…") { perguntarOriginalTerabox() })
     }
     erroPainel.addView(erroLinksTb)
-    areaVideo.addView(erroPainel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { setMargins(dp(16), 0, dp(16), 0) })
+    areaVideo.addView(erroPainel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { (dp(if (estreito > 0) 8 else 16)).let { setMargins(it, 0, it, 0) } })
 }

@@ -1,0 +1,8 @@
+0
+espera 0.4: 1 quedas, 1 avisos
+espera 0.9: 2 quedas, 2 avisos
+espera 1.4: 2 quedas, 2 avisos
+espera 2: 2 quedas, 2 avisos
+espera 2.6: 2 quedas, 2 avisos
+espera 3.4: 2 quedas, 2 avisos
+espera 5: 2 quedas, 2 avisos

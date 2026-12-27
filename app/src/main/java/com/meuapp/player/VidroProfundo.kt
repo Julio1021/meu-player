@@ -154,6 +154,14 @@ internal object VidroProfundo {
      * segurar a tela, e até ficarem prontas (uma fração de segundo) vem null e a placa mostra só a face.
      */
     internal fun camada(rc: Receita, cima: Boolean, w: Int, h: Int, dens: Float): Camada? {
+        val k = chave(rc, cima, w, h, dens) ?: return null
+        prontas.get(k)?.let { return it }
+        if (rc.tipo == Tipo.PLACA && Looper.myLooper() == Looper.getMainLooper()) { pedir(k); return null }
+        return assar(k)?.also { prontas.put(k, it) }
+    }
+
+    /** Qual imagem serve para esta peça (null = nenhuma: não tem esta camada). */
+    private fun chave(rc: Receita, cima: Boolean, w: Int, h: Int, dens: Float): Chave? {
         if (w <= 0 || h <= 0 || (!cima && rc.tipo == Tipo.POCO)) return null
         val canto = if (cima) ContasVidro.cantoFace(rc, dens) else ContasVidro.cantoBaixo(rc, dens)
         val placa = rc.tipo == Tipo.PLACA
@@ -163,20 +171,40 @@ internal object VidroProfundo {
             rc.tipo == Tipo.POCO && h > ContasVidro.ALTO_POCO * dens -> ContasVidro.tamanhoBase(h, canto, ContasVidro.MEIO_POCO, 96)
             else -> h
         }
-        val k = Chave(rc, cima, bw, bh, dens)
-        prontas.get(k)?.let { return it }
-        if (placa && Looper.myLooper() == Looper.getMainLooper()) { pedir(k); return null }
-        return assar(k)?.also { prontas.put(k, it) }
+        return Chave(rc, cima, bw, bh, dens)
     }
 
     private fun pedir(k: Chave) {
         synchronized(pedidas) { if (!pedidas.add(k)) return }
         forja.execute {
-            val c = assar(k) ?: return@execute
+            val c = prontas.get(k) ?: assar(k) ?: return@execute
             prontas.put(k, c)
             synchronized(pedidas) { pedidas.remove(k) }
-            principal.removeCallbacks(chegou); principal.post(chegou)
+            // as peças pequenas não esperam por isto: a tela faz a sua se precisar antes
+            if (k.rc.tipo == Tipo.PLACA) { principal.removeCallbacks(chegou); principal.post(chegou) }
         }
+    }
+
+    // ---- adiantar: a tela mede tudo de uma vez, mas só desenha o que aparece. O que ficou mais para baixo é
+    // calculado por trás logo depois do primeiro quadro, e a primeira rolagem já encontra tudo pronto.
+    private class Adiantado(val rc: Receita, val w: Int, val h: Int, val dens: Float)
+    /** Último tamanho de cada desenho (os que mudam de tamanho a cada quadro só contam quando param). */
+    private val adiantar = LinkedHashMap<Any, Adiantado>()
+    private val adiantarJa = Runnable {
+        val lista = adiantar.values.toList(); adiantar.clear()
+        for (a in lista) for (cima in booleanArrayOf(false, true)) chave(a.rc, cima, a.w, a.h, a.dens)?.let { if (prontas.get(it) == null) pedir(it) }
+    }
+
+    /** O desenho [d] ganhou o tamanho [w]×[h] e logo vai precisar das imagens dele. */
+    internal fun vaiPrecisar(d: Any, rc: Receita, w: Int, h: Int, dens: Float) {
+        if (w <= 0 || h <= 0 || Looper.myLooper() != Looper.getMainLooper()) return
+        adiantar[d] = Adiantado(rc, w, h, dens)
+        principal.removeCallbacks(adiantarJa); principal.postDelayed(adiantarJa, 120)
+    }
+
+    /** O mesmo para um círculo de progresso. */
+    internal fun vaiPrecisarAnel(lado: Int, traco: Float, gel: Float, dens: Float, cor: Int) {
+        if (lado > 0) principal.postDelayed({ forja.execute { runCatching { anel(lado, traco, dens); anelGel(lado, traco, gel, dens, cor) } } }, 120)
     }
 
     private fun assar(k: Chave): Camada? = try {
@@ -204,10 +232,8 @@ internal object VidroProfundo {
     internal fun anelGel(lado: Int, traco: Float, gel: Float, dens: Float, cor: Int): Bitmap? {
         if (lado <= 0) return null
         val k = "$lado|$traco|$gel|$cor"
-        return synchronized(anelPronto) {
-            anelPronto.get(k) ?: imagem(lado, lado,
-                ContasVidro.Forno(Receita(Tipo.GEMA, 0f, 0f, 7f, cor), lado, lado, dens).anel(traco, gel)).also { anelPronto.put(k, it) }
-        }
+        return anelPronto.get(k) ?: imagem(lado, lado,
+            ContasVidro.Forno(Receita(Tipo.GEMA, 0f, 0f, 7f, cor), lado, lado, dens).anel(traco, gel)).also { anelPronto.put(k, it) }
     }
 
     /**
@@ -550,16 +576,26 @@ internal class PlacaVidro(private val dens: Float, raio: Float, private val esp:
     override fun setStroke(width: Int, color: Int, dashWidth: Float, dashGap: Float) = setStroke(width, color)
     override fun setStroke(width: Int, colorStateList: android.content.res.ColorStateList?, dashWidth: Float, dashGap: Float) = setStroke(width, colorStateList)
 
+    // na folha, os cantos de baixo ficam para fora da tela
+    private fun fim(b: Rect) = if (folha) b.bottom + (cornerRadius + 8f * dens).roundToInt() else b.bottom
+    private fun raioDe(w: Int, alto: Int) = min(cornerRadius, min(w, alto) / 2f)
+    private fun receitaDe(w: Int, alto: Int) = receita(raioDe(w, alto) / dens, if (folha) 0f else esp, acesa)
+
+    override fun onBoundsChange(b: Rect) {
+        super.onBoundsChange(b)
+        val alto = fim(b) - b.top
+        if (b.width() > 0 && alto > 0) VidroProfundo.vaiPrecisar(this, receitaDe(b.width(), alto), b.width(), alto, dens)
+    }
+
     override fun draw(c: Canvas) {
         val b = bounds
         val w = b.width(); val h = b.height()
         if (w <= 0 || h <= 0) return
         val v = lugar.conferir(this, luz = true)
-        // na folha, os cantos de baixo ficam para fora da tela
-        val baixo = if (folha) b.bottom + (cornerRadius + 8f * dens).roundToInt() else b.bottom
+        val baixo = fim(b)
         val alto = baixo - b.top
-        val raio = min(cornerRadius, min(w, alto) / 2f)
-        val rc = receita(raio / dens, if (folha) 0f else esp, acesa)
+        val raio = raioDe(w, alto)
+        val rc = receitaDe(w, alto)
         val d = desce.roundToInt()
         if (!folha) VidroProfundo.camada(rc, false, w, alto, dens)?.let { VidroProfundo.copiar(c, it, b.left, b.top - d, b.right, baixo - d, VidroProfundo.copia, false) }
         r.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), baixo.toFloat())
@@ -612,6 +648,15 @@ internal open class PecaVidro(private var dens: Float, private val tipo: Tipo, p
 
     protected fun definirDensidade(d: Float) { dens = d }
 
+    private fun raioDe(w: Int, h: Int) = min(raio * dens, min(w, h) / 2f)
+    private fun receitaDe(w: Int, h: Int) = Receita(tipo, (raioDe(w, h) / dens * 2f).roundToInt() / 2f, esp, bisel, cor, forca)
+
+    override fun onBoundsChange(b: Rect) {
+        super.onBoundsChange(b)
+        val h = b.height() - 2 * recuo
+        if (b.width() > 0 && h > 0) VidroProfundo.vaiPrecisar(this, receitaDe(b.width(), h), b.width(), h, dens)
+    }
+
     override fun draw(c: Canvas) {
         val b = bounds
         val t = b.top + recuo; val baixo = b.bottom - recuo
@@ -620,8 +665,8 @@ internal open class PecaVidro(private var dens: Float, private val tipo: Tipo, p
         val tp = tipo
         // o rebaixo não passa dos limites da vista: não precisa soltar o corte dos pais
         val v = if (tp == Tipo.POCO) null else lugar.conferir(this, luz = tp == Tipo.BOTAO)
-        val rp = min(raio * dens, min(w, h) / 2f)
-        val rc = Receita(tp, (rp / dens * 2f).roundToInt() / 2f, esp, bisel, cor, forca)
+        val rp = raioDe(w, h)
+        val rc = receitaDe(w, h)
         val d = desce.roundToInt()
         VidroProfundo.camada(rc, false, w, h, dens)?.let { VidroProfundo.copiar(c, it, b.left, t - d, b.right, baixo - d, tinta, false) }
         VidroProfundo.camada(rc, true, w, h, dens)?.let { VidroProfundo.copiar(c, it, b.left, t, b.right, baixo, tinta, true) }

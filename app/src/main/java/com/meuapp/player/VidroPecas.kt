@@ -71,6 +71,11 @@ internal class AnelVidro(ctx: Context, private val traco: Float = 6f, private va
 
     override fun onDetachedFromWindow() { animador?.end(); super.onDetachedFromWindow() }
 
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        VidroProfundo.vaiPrecisarAnel(min(w, h) - 2 * folga(dens), traco, gel, dens, cor)
+    }
+
     override fun onDraw(c: Canvas) {
         val f = folga(dens)
         val t = min(width, height) - 2 * f

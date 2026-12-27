@@ -192,6 +192,9 @@ internal object VidroProfundo {
             prepareToDraw()
         }
 
+    /** O Android está sem memória e o app está por trás: solta as imagens (são refeitas quando preciso). */
+    fun soltarMemoria() { prontas.evictAll(); anelPronto.evictAll() }
+
     private val anelPronto = LruCache<String, Bitmap>(12)
 
     /** O trilho de um círculo de progresso de [lado] pontos, com a faixa de [traco] dp. */

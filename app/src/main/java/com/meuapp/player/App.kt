@@ -86,6 +86,11 @@ class App : Application() {
         })
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE && brilho.profundo) VidroProfundo.soltarMemoria()
+    }
+
     companion object {
         // os temas (os números antigos continuam valendo para quem já tinha escolhido)
         const val TEMA_SISTEMA = 0          // antigo "Sistema": vira Lavanda

@@ -269,11 +269,15 @@ class PlaylistService : MediaSessionService() {
     @Volatile var fimDeParteEm = 0L
         private set
     private var tbDesde = 0L
+    /** Vai começar pela parte pronta: a tela não mostra o aviso de espera. */
+    @Volatile var tbComecando = false
+        private set
     private val tbConferir = object : Runnable {
         override fun run() {
             val p = sessao?.player ?: return
             if (tbEspera == null || p.playerError == null) return
-            if (!telaAtiva) { handler.postDelayed(this, 30_000); return }
+            // com a tela apagada, só confere no Wi-Fi (para quem está ouvindo)
+            if (!telaAtiva && Qualidade.redeMedida(this@PlaylistService)) { handler.postDelayed(this, 30_000); return }
             Terabox.esquecer(p.currentMediaItem?.mediaId)
             p.prepare()
         }
@@ -289,6 +293,16 @@ class PlaylistService : MediaSessionService() {
         }
         if (primeira || tbEspera?.prontos != e.prontos) Registro.info(this, "TeraBox", "vídeo ${e.id}: em preparo, ${e.prontos} de ${e.total} s prontos · ${e.detalhe}")
         tbEspera = e
+        // já há pelo menos 3 min à frente do ponto atual: começa por eles, e o resto entra sozinho
+        val pos = (p.currentPosition / 1000).toInt()
+        if (Terabox.comecaSozinha(e.prontos, pos)) {
+            if (primeira && telaAtiva) android.widget.Toast.makeText(this, "Tocando o que já está pronto (${e.prontos / 60} min). O resto entra sozinho.", android.widget.Toast.LENGTH_LONG).show()
+            tbComecando = true
+            Terabox.aceitarParte("tb-${e.id}", pos + 30)
+            handler.post { p.prepare() }
+            return
+        }
+        tbComecando = false
         val espera = System.currentTimeMillis() - tbDesde
         if (espera < 3 * 3600_000L) handler.postDelayed(tbConferir, if (espera < 30 * 60_000L) 30_000L else 120_000L)
     }
@@ -673,7 +687,7 @@ class PlaylistService : MediaSessionService() {
                 idAtual = item?.mediaId
                 tocandoOriginal = Terabox.ehOriginal(item?.localConfiguration?.uri?.toString())
                 tbPulouEm = System.currentTimeMillis(); tbTravadas.clear()
-                if (tbEspera != null && item?.mediaId != "tb-${tbEspera?.id}") { tbEspera = null; handler.removeCallbacks(tbConferir) }
+                if (tbEspera != null && item?.mediaId != "tb-${tbEspera?.id}") { tbEspera = null; tbComecando = false; handler.removeCallbacks(tbConferir) }
                 tentativas = 0
                 vkComDefeito = null; vk5xx = 0; vk5xxId = null
                 item?.mediaId?.let { Progresso.ultimo(this@PlaylistService, PlaylistAtual.slug, PlaylistAtual.chapterId, it) }
@@ -683,7 +697,7 @@ class PlaylistService : MediaSessionService() {
 
             override fun onPlaybackStateChanged(state: Int) {
                 vigiarOriginal(state)
-                if (state == Player.STATE_READY && tbEspera != null) { tbEspera = null; handler.removeCallbacks(tbConferir) }
+                if (state == Player.STATE_READY && tbEspera != null) { tbEspera = null; tbComecando = false; handler.removeCallbacks(tbConferir) }
                 if (state == Player.STATE_ENDED) player.currentMediaItem?.mediaId?.takeIf { Terabox.duracaoVerdadeira(it) == null }?.let { Progresso.marcar(this@PlaylistService, it, true) }
                 // voltou a carregar/tocar depois de uma falha: a recuperação deu certo
                 if (recuperando && player.playerError == null && (state == Player.STATE_READY || state == Player.STATE_ENDED)) {

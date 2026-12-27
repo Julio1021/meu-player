@@ -573,9 +573,29 @@ object Terabox {
     /** Vídeos que estão tocando só uma parte → duração verdadeira, em ms. */
     private val incompletos = ConcurrentHashMap<String, Long>()
 
+    /** Quando cada vídeo foi visto em preparo pela 1ª vez: nos primeiros 10 min só uma qualidade é pedida (não divide a conversão). */
+    private val preparoDesde = ConcurrentHashMap<String, Long>()
+    private fun soUma(id: String) = System.currentTimeMillis() - (preparoDesde.putIfAbsent(id, System.currentTimeMillis()) ?: System.currentTimeMillis()) < 10 * 60_000L
+
+    /** Pede a aula em 480p só para o TeraBox começar (ou continuar) a converter, e diz como ela está. */
+    internal fun sondarPreparo(ctx: Context, a: TeraPreparo.Aula): TeraPreparo.Resposta {
+        val id = a.id.removePrefix("tb-")
+        val t = try { tentar(ctx, a.url, 480).let { t -> if (t.partes == null && t.recusa) tentar(ctx, a.url, 360) else t } }
+            catch (e: IOException) { return TeraPreparo.Resposta.Recusada(e.message ?: "erro") }
+        return when {
+            t.partes != null -> { TeraPreparo.marcarPronta(ctx, a.id); preparoDesde.remove(id); TeraPreparo.Resposta.Pronta }
+            t.preparando -> { soUma(id); TeraPreparo.Resposta.Preparando(t.parcial?.segundos ?: 0) }
+            t.motivo == POR_INTERNET -> TeraPreparo.Resposta.SemInternet
+            t.erro is SemLogin -> TeraPreparo.Resposta.Parar("o TeraBox pediu login; entre nele pela aba Site")
+            else -> TeraPreparo.Resposta.Recusada(t.motivo)
+        }
+    }
+
     fun mediaIdDe(pseudo: String) = "tb-" + pseudo.removePrefix(MP).substringBefore('/')
     private fun idDe(mediaId: String?) = mediaId?.takeIf { it.startsWith("tb-") }?.removePrefix("tb-")
     fun aceitarParte(mediaId: String, minimo: Int) { idDe(mediaId)?.let { aceitaParte[it] = minimo; esquecer(mediaId) } }
+    /** Dá para começar sem esperar: 3 min prontos à frente de [pos] (segundos). Testada. */
+    internal fun comecaSozinha(prontos: Int, pos: Int) = prontos >= pos + 180
     /** Duração verdadeira (ms) se o que está tocando é só a parte pronta; null = o vídeo está inteiro. */
     fun duracaoVerdadeira(mediaId: String?): Long? = idDe(mediaId)?.let { incompletos[it] }
 
@@ -642,6 +662,8 @@ object Terabox {
             if (t.partes != null) { boa = t; break }
             feitas += t
             if (h <= 480) t.erro?.takeIf { it is PastaSumiu || it is SemLogin || t.motivo == POR_INTERNET }?.let { throw it }
+            // em conversão: não pede a outra qualidade junto (depois de 10 min sem ficar pronta, pede)
+            if (h <= 480 && t.preparando && soUma(id)) break
         }
         // só agora se viu que o TeraBox exige o navegador invisível: as maiores não tiveram chance por ele
         if (!antes && peloNavegador) feitas.filter { it.altura > 480 }.map { it.altura }.forEach { h ->
@@ -664,7 +686,8 @@ object Terabox {
             emPreparo[chave] = System.currentTimeMillis() to e
             throw e
         }
-        if (parte != null) incompletos[id] = total * 1000L else if (boa != null) { incompletos.remove(id); aceitaParte.remove(id) }
+        if (parte != null) incompletos[id] = total * 1000L else if (boa != null) { incompletos.remove(id); aceitaParte.remove(id); preparoDesde.remove(id); TeraPreparo.marcarPronta(ctx, "tb-$id") }
+        if (boa == null) TeraPreparo.esquecerPronta(ctx, "tb-$id")
         val b = boa ?: parte?.first ?: throw (feitas.firstOrNull { it.altura <= 480 }?.erro ?: IOException("O TeraBox não entregou este vídeo."))
         val p = b.partes ?: parte!!.second
         val dir = File(ctx.cacheDir, "terabox").apply { mkdirs() }

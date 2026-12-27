@@ -749,6 +749,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                     erroBtnCopiar.visibility = if (oferecerArquivo) View.GONE else View.VISIBLE
                     erroBtnConsertar.visibility = if (erroVkDefeito) View.VISIBLE else View.GONE
                     // TeraBox ainda preparando a aula: aviso claro no lugar do erro técnico
+                    if (svc?.tbEspera != null && svc.tbComecando) return   // TeraBox: já vai começar pela parte pronta
                     val tb = svc?.tbEspera?.takeIf { "tb-${it.id}" == controle?.currentMediaItem?.mediaId }
                     erroLinksTb.visibility = if (tb != null) View.VISIBLE else View.GONE
                     if (tb != null) {
@@ -757,7 +758,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                         erroLinkParte.visibility = if (tb.prontos >= pos + 60) View.VISIBLE else View.GONE
                         erroLinkParte.text = "Tocar os ${tb.prontos / 60} min prontos"
                         erroTxt.text = (if (tb.prontos > 0) "${tb.prontos / 60} de ${tb.total / 60} min prontos. " else "Ele ainda não disse quanto falta. ") +
-                            "O app confere sozinho a cada 30 segundos."
+                            (if (tb.prontos > 0 && pos > 0) "Continua sozinha quando sair mais." else "Começa sozinha com 3 min prontos.")
                     } else if (erroVkDefeito) {
                         val codigo = generateSequence(error as Throwable) { it.cause }.take(8)
                             .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode

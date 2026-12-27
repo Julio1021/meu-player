@@ -102,6 +102,12 @@ class CapituloActivity : AppCompatActivity() {
                     }
                 }
                 runOnUiThread { if (!isDestroyed) { secoes = s; montar() } }
+                // TeraBox: já pede as próximas aulas, para estarem convertidas quando chegar a vez delas
+                if (Terabox.eh(slug)) {
+                    val vs = s.flatMap { it.videos }
+                    val i = vs.indexOfFirst { it.id == proximo(vs) }.coerceAtLeast(0)
+                    TeraPreparo.adiantar(this, vs.drop(i).filter { !Progresso.de(this, it.id).concluido })
+                }
                 // durações que faltam (Concursos): descobertas por trás, depois que a lista já apareceu
                 CursoApi.completarDuracoesDoCapitulo(this, slug, s)?.let { novas ->
                     CursoApi.salvarResumo(this, slug, c.chapterId, novas)

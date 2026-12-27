@@ -447,7 +447,7 @@ class PlaylistsActivity : AppCompatActivity() {
                         (if (nVideos > 0) "  ·  $feitos de $nVideos vídeos" else ""), 12.5f, R.color.mp_texto2))
                     addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
                     // ⋮ da matéria: baixar todos os capítulos dela, numerados em sequência
-                    if (!Terabox.eh(ind.slug)) addView(ImageView(this@PlaylistsActivity).apply {
+                    addView(ImageView(this@PlaylistsActivity).apply {
                         setImageResource(R.drawable.ms_mais_opcoes); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
                         setPadding(dp(8), dp(8), dp(8), dp(8))
                         background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
@@ -455,7 +455,7 @@ class PlaylistsActivity : AppCompatActivity() {
                         setOnClickListener { opcoesMateria(ind, g, doGrupo) }
                     }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(2) })
                     addView(seta, LinearLayout.LayoutParams(dp(24), dp(24)))
-                    if (!Terabox.eh(ind.slug)) setOnLongClickListener { opcoesMateria(ind, g, doGrupo); true }
+                    setOnLongClickListener { opcoesMateria(ind, g, doGrupo); true }
                     setOnClickListener {
                         val abrir = conteudo.visibility != View.VISIBLE
                         gruposAbertos[g] = abrir
@@ -564,6 +564,7 @@ class PlaylistsActivity : AppCompatActivity() {
             acoes += "Mover para o fim" to { mover(ind, caps, id, Int.MAX_VALUE) }
             acoes += "Mover para a posição…" to { moverPosicao(ind, caps, id) }
         }
+        if (Terabox.eh(ind.slug)) { acoes += "Preparar as aulas" to { prepararTerabox(ind.slug, cap.nome, listOf(cap)) }; icones["Preparar as aulas"] = R.drawable.ms_nuvem }
         acoes += "Organizar a ordem…" to { organizar(ind, caps) }
         acoes += (if (oculta) "Voltar a mostrar" else "Ocultar desta lista") to {
             if (oculta) cfg.ocultas.remove(id) else { cfg.ocultas.add(id); cfg.fixadas.remove(id) }
@@ -961,7 +962,50 @@ class PlaylistsActivity : AppCompatActivity() {
     /** Capítulo: anel de progresso, nome, quanto falta e se já está baixado; concluídos ficam discretos. */
     // ---- baixar a matéria inteira (vários capítulos), numerada do primeiro ao último vídeo
 
+    /** TeraBox: pede a conversão das aulas de [caps] antes de assistir (só no Wi-Fi; não baixa os vídeos). */
+    private fun prepararTerabox(slug: String, nome: String, caps: List<CapituloCurso>) {
+        fun janela() = MaterialAlertDialogBuilder(this)
+        TeraPreparo.andamento?.takeIf { TeraPreparoService.rodando }?.let { a ->
+            janela().setTitle("Preparo em andamento").setMessage("${a.prontas} de ${a.total} aulas prontas." + (if (a.recado.isNotBlank()) "\n${a.recado}." else "") +
+                "\n\n\"Juntar\" põe as aulas de \"${nome.take(60)}\" no fim da fila.")
+                .setPositiveButton("Juntar") { _, _ -> pedirPreparo(slug, caps) }
+                .setNegativeButton("Fechar", null).setNeutralButton("Parar tudo") { _, _ -> TeraPreparo.parar = true; Ui.aviso(this, "Preparo parado") }.show()
+            return
+        }
+        Thread {
+            val vs = caps.flatMap { c -> CursoApi.secoesSalvas(this, slug, c).orEmpty().flatMap { it.videos } }.distinctBy { it.id }
+            val prontas = vs.count { TeraPreparo.pronta(this, it.id) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val faltam = vs.size - prontas
+                if (faltam == 0) { Ui.aviso(this, if (vs.isEmpty()) "Não achei aulas aqui. Atualize a playlist" else "Todas as ${vs.size} aulas já estão prontas"); return@runOnUiThread }
+                janela().setTitle("Preparar \"${nome.take(60)}\"?")
+                    .setMessage("$faltam ${if (faltam == 1) "aula" else "aulas"} para conferir" + (if (prontas > 0) " ($prontas já prontas)" else "") +
+                        ".\n\nO app pede ao TeraBox para converter as aulas, duas por vez, e mostra o andamento na notificação. Não baixa os vídeos e só roda no Wi-Fi. Pode levar horas em matérias grandes; dá para sair do app.")
+                    .setPositiveButton("Preparar") { _, _ -> pedirPreparo(slug, caps) }
+                    .setNegativeButton("Cancelar", null).show()
+            }
+        }.start()
+    }
+
+    private fun pedirPreparo(slug: String, caps: List<CapituloCurso>) {
+        Thread {
+            val vs = caps.flatMap { c -> CursoApi.secoesSalvas(this, slug, c).orEmpty().flatMap { it.videos } }.distinctBy { it.id }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val n = runCatching { TeraPreparo.preparar(applicationContext, TeraPreparo.aulas(vs)) }.getOrElse { Registro.erro(this, "TeraBox", "não começou o preparo", it); -1 }
+                Ui.aviso(this, when { n < 0 -> "Não consegui começar o preparo"; n == 0 -> "Essas aulas já estão prontas ou na fila"
+                    Qualidade.redeMedida(this) -> "Na fila: começa quando houver Wi-Fi"; else -> "Preparando $n ${if (n == 1) "aula" else "aulas"}. Veja o andamento na notificação" })
+            }
+        }.start()
+    }
+
     private fun opcoesMateria(ind: IndiceCurso, nome: String, caps: List<CapituloCurso>) {
+        if (Terabox.eh(ind.slug)) {
+            MaterialAlertDialogBuilder(this).setTitle(nome)
+                .setItems(arrayOf("Preparar a matéria inteira (${caps.size} ${if (caps.size == 1) "capítulo" else "capítulos"})")) { _, _ -> prepararTerabox(ind.slug, nome, caps) }.show()
+            return
+        }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle(nome)
             .setItems(arrayOf("Baixar a matéria inteira (${caps.size} capítulos)")) { _, _ -> prepararMateria(ind, nome, caps) }
@@ -1550,7 +1594,15 @@ class PlaylistsActivity : AppCompatActivity() {
                     .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             },
             "Copiar lista de títulos" to { fecharLista(); copiarTitulos(slug, nome) },
-        ) + (if (Qc.ehMaterial(slug)) listOf<Pair<String, () -> Unit>>(
+        ) + (if (Terabox.eh(slug)) listOf<Pair<String, () -> Unit>>(
+            "Preparar todas as aulas" to {
+                fecharLista()
+                Thread {
+                    val caps = runCatching { CursoApi.indice(this, slug, atualizar = false).capitulos }.getOrDefault(emptyList())
+                    runOnUiThread { if (!isDestroyed) prepararTerabox(slug, nome, caps) }
+                }.start()
+            }
+        ) else emptyList()) + (if (Qc.ehMaterial(slug)) listOf<Pair<String, () -> Unit>>(
             "Organizar por matéria…" to { fecharLista(); pedirOrganizacao(slug) }
         ) + (if (Qc.organizada(this, slug)) listOf<Pair<String, () -> Unit>>(
             "Voltar à ordem do site" to { fecharLista(); voltarOrdemDoSite(slug, nome) }

@@ -107,7 +107,7 @@ class CapituloActivity : AppCompatActivity() {
                     CursoApi.salvarResumo(this, slug, c.chapterId, novas)
                     runOnUiThread { if (!isDestroyed) { secoes = novas; montar() } }
                 }
-                CursoApi.baixarLegendas(this, s.flatMap { it.videos })
+                CursoApi.comCurso(slug) { CursoApi.baixarLegendas(this, s.flatMap { it.videos }) }
             } catch (e: Exception) {
                 if (e !is SemLogin) Registro.erro(applicationContext, "Capítulo", "não carregou o capítulo", e)
                 runOnUiThread {
@@ -222,7 +222,7 @@ class CapituloActivity : AppCompatActivity() {
                 background = Ui.fundo(cor(R.color.mp_alerta_suave), dp(18).toFloat())
                 setPadding(dp(16), dp(14), dp(16), dp(14))
             }
-            c2.addView(Ui.texto(this, "Não encontrei os vídeos deste capítulo", 16f, R.color.mp_texto, true))
+            c2.addView(Ui.texto(this, if (c?.itensComVideo?.isEmpty() == true && !Terabox.eh(slug)) "Este capítulo não tem vídeos" else "Não encontrei os vídeos deste capítulo", 16f, R.color.mp_texto, true))
             c2.addView(Ui.texto(this, "Copie o diagnóstico e me envie para eu ajustar. Você também pode tentar de novo.",
                 13.5f, R.color.mp_texto2).apply { setPadding(0, dp(4), 0, dp(10)) })
             val bs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

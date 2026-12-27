@@ -55,6 +55,14 @@ internal fun MainActivity.guardarAcesso(url: String?) {
     if (TeraboxInvestigacao.eh(url ?: "")) Terabox.lembrarSite(this, url ?: "", webView.settings.userAgentString)
     SiteEstrategia.cursoDaUrl(url)?.let { (site, slug) ->
         CursoApi.marcarSite(this, slug, site)
+        // Militares: já lê a lista de capítulos por trás (o curso abre pronto e com o nome certo nas Playlists)
+        if (site == SiteEstrategia.MIL && lendoIndice.add(slug)) {
+            val app = applicationContext
+            principal.postDelayed({ Thread {
+                val ok = runCatching { if (CursoApi.idadeIndice(app, slug) == null) CursoApi.indice(app, slug, atualizar = false) }.isSuccess
+                if (!ok) lendoIndice.remove(slug)   // sem login ou sem internet: tenta na próxima página
+            }.start() }, 5_000)
+        }
         CursoApi.registrarCurso(this, slug)
         CursoApi.selecionar(this, slug)
     }
@@ -198,7 +206,7 @@ internal fun MainActivity.registrarRequisicao(request: WebResourceRequest) {
         // o login de cada site do Estratégia (Carreiras Jurídicas / Vestibulares / Militares) fica separado
         fun cab(n: String) = request.requestHeaders.entries.firstOrNull { it.key.equals(n, true) }?.value
         val chave = SiteEstrategia.doLogin(cab("x-vertical"), cab("Origin") ?: cab("Referer"), origemPagina).chave
-        if (agora - ultimoCab > 15_000 || chave != ultimaChaveCab) {
+        if (SiteEstrategia.levaLogin(request.method, request.requestHeaders.keys) && (agora - ultimoCab > 15_000 || chave != ultimaChaveCab)) {
             ultimoCab = agora; ultimaChaveCab = chave
             runCatching { CursoApi.salvarCabecalhos(this, HashMap(request.requestHeaders), null, chave) }
         }

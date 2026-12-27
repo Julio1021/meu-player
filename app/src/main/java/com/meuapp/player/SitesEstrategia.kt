@@ -28,6 +28,39 @@ enum class SiteEstrategia(val chave: String, val url: String) {
             return when { "militares.estrategia.com" in o -> MIL; "vestibulares.estrategia.com" in o -> VEST; else -> CJ }
         }
 
+        /** Só do navegador, sem o login: guardados, atrapalhariam os pedidos do app. */
+        private val DO_NAVEGADOR = setOf("access-control-request-method", "access-control-request-headers", "alt-used")
+        fun ehDoNavegador(nome: String) = nome.lowercase() in DO_NAVEGADOR
+
+        /**
+         * Pedido que leva o login? O navegador manda antes um pedido de consulta (OPTIONS), sem login:
+         * guardar esse fazia o app perder o verdadeiro, que vem logo depois. Testada.
+         */
+        fun levaLogin(metodo: String?, cabecalhos: Collection<String>) =
+            !metodo.equals("OPTIONS", true) && cabecalhos.none { it.equals("access-control-request-method", true) }
+
+        /**
+         * Nome curto dos cursos do Militares, com a matéria na frente:
+         * "5 - Curso Interativo EsPCEx - História - Prof.ª Ale Lopes" → "História - EsPCEx - Prof.ª Ale Lopes".
+         * Aceita também o nome tirado do endereço (antes de o curso carregar). Fora do padrão, fica como está. Testada.
+         */
+        fun nomeCurto(nome: String): String {
+            Regex("^\\d*-?curso-interativo-([a-z0-9]+)-(.+?)(?:-prof(?:-?a)?-(.+))?$").find(nome)?.let { m ->
+                fun bonito(t: String) = t.split('-').filter { it.isNotBlank() }.joinToString(" ") { p -> p.replaceFirstChar { it.uppercase() } }
+                val (concurso, materia, prof) = m.destructured
+                return listOf(bonito(materia), concurso.uppercase(), bonito(prof)).filter { it.isNotBlank() }.joinToString(" - ")
+            }
+            val partes = nome.trim().split(Regex("\\s+[-–—]\\s+")).map { it.trim() }.filter { it.isNotBlank() }
+                .let { if (it.size > 1 && it.first().all(Char::isDigit)) it.drop(1) else it }
+            val i = partes.indexOfFirst { it.startsWith("Curso Interativo", true) }
+            if (i < 0) return nome
+            val concurso = partes[i].substring("Curso Interativo".length).trim()
+            val prof = partes.filter { it.startsWith("Prof", true) }
+            val materia = partes.filterIndexed { k, p -> k != i && p !in prof }
+            if (materia.isEmpty()) return nome
+            return (materia + listOf(concurso).filter { it.isNotBlank() } + prof).joinToString(" - ")
+        }
+
         private val ID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOption.IGNORE_CASE)
 
         /**

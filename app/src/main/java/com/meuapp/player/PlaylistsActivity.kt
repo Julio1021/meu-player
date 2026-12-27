@@ -1169,6 +1169,7 @@ class PlaylistsActivity : AppCompatActivity() {
     /** Nome para mostrar (cursos ainda sem nome usam o código de forma legível). */
     private fun nomeExibido(slug: String, nome: String?): String {
         val n = nome?.trim().orEmpty()
+        if (Plataforma.de(slug) == Plataforma.EM) SiteEstrategia.nomeCurto(n.ifBlank { slug }).let { if (it != slug) return it }
         if (n.isNotBlank() && n != slug && !n.startsWith("ec-") && !n.startsWith("qc-") && !n.startsWith("gr-") && !n.startsWith("fc-") && !n.startsWith("dc-") && !n.startsWith("pc-")) return n
         return when (Plataforma.de(slug)) {
             Plataforma.EC -> "Curso ${slug.removePrefix("ec-")}"

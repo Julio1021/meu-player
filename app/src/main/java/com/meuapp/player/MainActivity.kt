@@ -352,6 +352,8 @@ class MainActivity : AppCompatActivity() {
 
     @Volatile internal var ultimoCab = 0L
     @Volatile internal var ultimaChaveCab = "cab"
+    /** Cursos cuja lista de capítulos já foi lida (ou está sendo) por trás. */
+    internal val lendoIndice: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet<String>())
     internal val ultimoCabGr = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
 

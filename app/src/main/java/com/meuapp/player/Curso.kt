@@ -259,7 +259,9 @@ object CursoApi {
         val o = runCatching { JSONObject(prefs(ctx).getString(chave, "{}")) }.getOrElse { JSONObject() }
         var mudou = false
         novos.forEach { (k, v) ->
-            if (k.lowercase() in ignorar || v.isBlank()) return@forEach
+            if (k.lowercase() in ignorar || v.isBlank() || SiteEstrategia.ehDoNavegador(k)) return@forEach
+            // "authorization" e "Authorization" são o mesmo: o valor antigo não pode ficar junto do novo
+            o.keys().asSequence().filter { it != k && it.equals(k, true) }.toList().forEach { o.remove(it); mudou = true }
             if (o.optString(k) != v) { o.put(k, v); mudou = true }
         }
         val e = prefs(ctx).edit()
@@ -506,7 +508,7 @@ object CursoApi {
                 else -> "cab"
             }
             runCatching { JSONObject(p.getString(chave, "{}")) }.getOrNull()?.let { o ->
-                o.keys().forEach { k -> m[k] = o.optString(k) }
+                o.keys().forEach { k -> if (!SiteEstrategia.ehDoNavegador(k)) m[k] = o.optString(k) }
             }
             if (site == SiteEstrategia.MIL && chave != site.chave) m.keys.firstOrNull { it.equals("x-vertical", true) }?.let { m[it] = "militares" }
             m["Origin"] = site.url
@@ -1102,9 +1104,20 @@ object CursoApi {
         return r.toString()
     }
 
+    /**
+     * Dados de uma seção. O site passou a pedir por um endereço novo (/bff/…); o de sempre (/v3/…) continua
+     * sendo o primeiro, e o novo só entra se ele deixar de responder.
+     */
+    private fun lerItem(ctx: Context, url: String): String = try { get(ctx, url) } catch (e: SemLogin) { throw e } catch (e: IOException) {
+        if (!Regex("^HTTP (400|404|405|410|5\\d\\d)").containsMatchIn(e.message.orEmpty())) throw e
+        val novo = runCatching { get(ctx, url.replace("$API/v3/mci/items/", "$API/bff/mci/items/")) }.getOrNull()
+            ?.takeIf { t -> runCatching { JSONObject(t).optJSONObject("data")?.has("sub_blocks") == true }.getOrDefault(false) } ?: throw e
+        novo
+    }
+
     /** Junta todas as páginas de uma seção (para quando a página se repete ou acaba). */
     private fun baixarPaginas(ctx: Context, itemId: String, soVideos: Boolean): JSONObject {
-        val primeira = JSONObject(get(ctx, urlItem(ctx, itemId, 1, soVideos)))
+        val primeira = JSONObject(lerItem(ctx, urlItem(ctx, itemId, 1, soVideos)))
         val meta = primeira.optJSONObject("meta")
         val total = meta?.optInt("total") ?: 0
         val porPagina = meta?.optInt("per_page")?.takeIf { it > 0 } ?: 30
@@ -1117,7 +1130,7 @@ object CursoApi {
         val vistos = HashSet<String>().apply { for (i in 0 until subs.length()) add(chave(subs.opt(i))) }
         val paginas = ((total + porPagina - 1) / porPagina).coerceIn(1, 60)
         for (pagina in 2..paginas) {
-            val prox = JSONObject(get(ctx, urlItem(ctx, itemId, pagina, soVideos)))
+            val prox = JSONObject(lerItem(ctx, urlItem(ctx, itemId, pagina, soVideos)))
             val mais = prox.optJSONObject("data")?.optJSONArray("sub_blocks") ?: break
             if (mais.length() == 0) break
             var novos = 0
@@ -1234,7 +1247,11 @@ object CursoApi {
         }
         ler(File(pasta(ctx, slug), "indice.json"))?.let { respostas += "$API/v3/mci/courses/slug/$slug/cached-toc" to it }
         l("✅ Lista de capítulos: \"${ind.nome}\" · ${ind.capitulos.size} capítulos · ${ind.capitulos.sumOf { it.itensComVideo.size }} seções com vídeo")
-        val cap = ind.capitulos.firstOrNull { c -> itemId != null && c.itens.any { it.first == itemId } }
+        val aberto = ind.capitulos.firstOrNull { c -> itemId != null && c.itens.any { it.first == itemId } }
+        val soTexto = ind.capitulos.filter { it.itensComVideo.isEmpty() }
+        if (soTexto.isNotEmpty()) l("   só texto, não aparecem nas Playlists: ${soTexto.joinToString { "\"${it.nome}\"" }.take(300)}")
+        if (aberto != null && aberto.itensComVideo.isEmpty()) l("ℹ️ O capítulo aberto (\"${aberto.nome}\") não tem vídeo no site; testei outro.")
+        val cap = aberto?.takeIf { it.itensComVideo.isNotEmpty() }
             ?: ind.capitulos.firstOrNull { it.itensComVideo.isNotEmpty() } ?: ind.capitulos.firstOrNull()
         if (cap == null) { l("❌ O curso não tem capítulos"); return sb.toString() to respostas }
         try {
@@ -1242,6 +1259,12 @@ object CursoApi {
             l((if (vs.isEmpty()) "❌ " else "✅ ") + "Vídeos de \"${cap.nome}\": ${vs.size}")
             vs.take(5).forEach { v -> l("   ${v.nome.take(80)} · ${v.duracao / 60} min · ${v.fontes.size.coerceAtLeast(1)} fontes · ${if (ehHls(v.url)) "em partes" else "arquivo"}") }
             if (vs.isEmpty()) l(Registro.semSegredos(diagnostico.take(6000)))
+            // o último passo: o arquivo do primeiro vídeo responde com o login deste site?
+            vs.firstOrNull()?.let { v ->
+                val r = runCatching { comCurso(slug) { if (ehHls(v.url)) -1L.also { enderecoFinal(ctx, v.url.removeSuffix(MARCA_HLS)) } else tamanhoRemoto(ctx, v.url) } }
+                l(r.fold({ t -> if (t > 0) "✅ Abrir o vídeo: arquivo de ${HlsCliente.tamanhoTexto(t)}" else if (t < 0) "✅ Abrir o vídeo: liberado (em partes)" else "⚠️ Abrir o vídeo: respondeu sem dizer o tamanho" },
+                    { e -> "❌ Abrir o vídeo: ${Registro.semSegredos(e.message ?: e.javaClass.simpleName)}" }))
+            }
         } catch (e: Throwable) { l("❌ Vídeos de \"${cap.nome}\": ${e.message ?: e.javaClass.simpleName}") }
         (itemId?.takeIf { id -> cap.itens.any { it.first == id } } ?: cap.itensComVideo.firstOrNull())?.let { id ->
             ler(File(File(pasta(ctx, slug), "itens2"), "$id.json"))?.let { respostas += "$API/v3/mci/items/$id" to it }

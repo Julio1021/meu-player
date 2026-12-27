@@ -54,4 +54,19 @@ class SitesEstrategiaTest {
         assertEquals(VEST, site("$api/courses/slug/bio/cached-toc", null))
         assertEquals(VEST, site("https://api.estrategia.com/x/vestibulares/v.mp4", CJ))
     }
+
+    @Test fun nomeComAMateriaNaFrente() {
+        assertEquals("História - EsPCEx - Prof.ª Ale Lopes", SiteEstrategia.nomeCurto("5 - Curso Interativo EsPCEx - História - Prof.ª Ale Lopes"))
+        assertEquals("Portugues - AFA - Fabiola Soares", SiteEstrategia.nomeCurto("5-curso-interativo-afa-portugues-prof-a-fabiola-soares"))
+        assertEquals("Historia - ESPCEX - Ale Lopes", SiteEstrategia.nomeCurto("5-curso-interativo-espcex-historia-prof-a-ale-lopes"))
+        assertEquals("Matemática - Álgebra - EEAR", SiteEstrategia.nomeCurto("Curso Interativo EEAR - Matemática - Álgebra"))
+        listOf("Redação para a AFA", "5 - Curso Interativo EsPCEx", "simulado-afa-2026").forEach { assertEquals(it, SiteEstrategia.nomeCurto(it)) }
+    }
+
+    @Test fun consultaDoNavegadorNaoEhLogin() {
+        assertEquals(false, SiteEstrategia.levaLogin("OPTIONS", listOf("Origin")))
+        assertEquals(false, SiteEstrategia.levaLogin("GET", listOf("Origin", "Access-Control-Request-Method")))
+        assertEquals(true, SiteEstrategia.levaLogin("GET", listOf("authorization", "x-vertical")))
+        assertEquals(true, SiteEstrategia.ehDoNavegador("Alt-Used")); assertEquals(false, SiteEstrategia.ehDoNavegador("x-requester-id"))
+    }
 }

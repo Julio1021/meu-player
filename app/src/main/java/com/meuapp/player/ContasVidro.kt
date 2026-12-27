@@ -159,6 +159,12 @@ internal object ContasVidro {
             } else if (qx > qy) { nx = sx; ny = 0f } else { nx = 0f; ny = sy }
         }
 
+        /**
+         * Luz que entra pela beirada e se perde dentro do vidro, a [d] dp dela. Acaba de vez antes dos 33 dp: o miolo
+         * das placas não é guardado (ver [cantoFace]), e um resto de luz ali apareceria como uma emenda.
+         */
+        private fun some(d: Float, alcance: Float) = if (d >= 33f) 0f else exp(-d / alcance) * suave(33f, 12f, d)
+
         /** Guarda a cor da vez, com o grão. O alfa nunca fica menor que a cor (senão a cor não é válida). */
         private fun guardar(ix: Int, iy: Int): Int {
             val k = grao(ix, iy)
@@ -212,7 +218,7 @@ internal object ContasVidro {
                 else suave(30f, -14f, distancia(x, y - rc.esp - 15f, bx - 5f, by - 4f, raio))
             val perto = suave(6f, -2f, distancia(x, y - rc.esp - 2.5f, bx - 0.5f, by - 0.5f, raio))
             normal(x, y - rc.esp)
-            val queda = exp(-max(dT, 0f) / 7f) * suave(-0.2f, 1f, ny) * s * rc.forca * 0.16f
+            val queda = exp(-max(dT, 0f) / 7f) * suave(-0.2f, 1f, ny) * s * rc.forca * 0.16f * (if (pequeno) suave(23f, 10f, dT) else 1f)
             r = mix(0.30f, tr / max(cMax, 1e-3f), viva) * queda
             g = mix(0.86f, tg / max(cMax, 1e-3f), viva) * queda
             b = mix(0.46f, tb / max(cMax, 1e-3f), viva) * queda
@@ -222,12 +228,12 @@ internal object ContasVidro {
             // a parede de vidro: verde, mais clara onde a luz sai e junto da face
             val tw = lim(dist / max(dist - dT, 1e-3f), 0f, 1f)
             val t7 = exp(0.7f * ln(max(tw, 1e-4f)))
-            val luz = (0.40f + 0.95f * s) * rc.forca
+            val luz = (0.52f + 1.08f * s) * rc.forca
             val quina = 0.35f * s * exp(-quad(dist / (0.9f * px)))
             val k = mix(0.86f, 0.38f, t7) * (0.55f + 0.65f * s) / max(cMax, 1e-3f)
-            r = mix(r, mix(mix(0.30f, 0.05f, t7) * luz + 0.75f * quina, tr * k, viva), tras)
-            g = mix(g, mix(mix(0.62f, 0.22f, t7) * luz + 1.00f * quina, tg * k, viva), tras)
-            b = mix(b, mix(mix(0.36f, 0.15f, t7) * luz + 0.55f * quina, tb * k, viva), tras)
+            r = mix(r, mix(mix(0.30f, 0.09f, t7) * luz + 0.75f * quina, tr * k, viva), tras)
+            g = mix(g, mix(mix(0.62f, 0.31f, t7) * luz + 1.00f * quina, tg * k, viva), tras)
+            b = mix(b, mix(mix(0.36f, 0.19f, t7) * luz + 0.55f * quina, tb * k, viva), tras)
             a = mix(a, 1f, tras)
         }
 
@@ -266,10 +272,10 @@ internal object ContasVidro {
             val topo = max(-ny, 0f) * (0.55f + 0.45f * exp(-quad((u - 0.30f) / 0.36f)))
             // a luz espalhada dos dois lados se encontra sem marca (nos cantos vale a direção de verdade)
             val canto = abs(px0) > bx - raio && abs(py0) > by - raio
-            val espalha = 0.085f * (if (canto) exp(-e / 13f) * claro
-                else max(-PARA_Y * exp(-(py0 + by) / 13f), -PARA_X * exp(-(px0 + bx) / 13f)))
-            val verde = 0.060f * s * (if (canto) exp(-e / 10f) * oposto
-                else max(-PARA_Y * exp(-(by - py0) / 10f), -PARA_X * exp(-(bx - px0) / 10f)))
+            val espalha = LUZ_ESPALHADA * (if (canto) some(e, 13f) * claro
+                else max(-PARA_Y * some(py0 + by, 13f), -PARA_X * some(px0 + bx, 13f)))
+            val verde = 0.060f * s * (if (canto) some(e, 10f) * oposto
+                else max(-PARA_Y * some(by - py0, 10f), -PARA_X * some(bx - px0, 10f)))
             val quina = quad(x * x) * (0.05f + 0.20f * claro)
             val linha = fio * (0.10f + 0.34f * topo)
             r += 0.80f * espalha + 0.35f * verde + b1 + 0.62f * b2 + 0.85f * quina + linha
@@ -324,8 +330,11 @@ internal object ContasVidro {
                 if (dist <= -1.5f * px) 0 else {
                     val dT = distancia(x, y - rc.esp, bx, by, raio)
                     val folga = min(3f, by * 0.4f); val folgaH = min(6f, by * 0.6f)
-                    val so = suave(13f, -6f, distancia(x, y - rc.esp - 5f, bx - folga, by - folga, max(raio - folga, 0f)))
-                    val ha = suave(18f, -8f, distancia(x, y - rc.esp - 7f, bx - folgaH, by - folgaH, max(raio - folgaH, 0f)))
+                    // o gel dentro do trilho espalha pouco: a luz dele não sai da canaleta
+                    val so = if (solta) suave(13f, -6f, distancia(x, y - rc.esp - 5f, bx - folga, by - folga, max(raio - folga, 0f)))
+                        else suave(5f, -3f, distancia(x, y - 1.5f, bx, by, raio))
+                    val ha = if (solta) suave(18f, -8f, distancia(x, y - rc.esp - 7f, bx - folgaH, by - folgaH, max(raio - folgaH, 0f)))
+                        else suave(8f, -4f, distancia(x, y - 2f, bx, by, raio))
                     val h = fHalo * ha * sqrt(ha)
                     r = tr * h; g = tg * h; b = tb * h
                     a = fSombra * exp(1.3f * ln(max(so, 1e-5f)))
@@ -434,6 +443,9 @@ internal object ContasVidro {
 
         private fun gelo(f0: Float, refl: Float, fio: Float): Float { val f = f0 + (1f - f0) * refl; return f + (1f - f) * fio }
     }
+
+    /** Claridade espalhada por dentro, junto das beiradas que olham para a luz. */
+    private const val LUZ_ESPALHADA = 0.062f
 
     // ------------------------------------------------------------------ o tamanho dos cantos e do miolo
 

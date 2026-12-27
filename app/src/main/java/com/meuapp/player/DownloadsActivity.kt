@@ -522,7 +522,7 @@ class DownloadsActivity : AppCompatActivity() {
         conteudo.addView(rolagemFiltros, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
 
         // ---- lista
-        lista = RecyclerView(this).apply {
+        lista = ListaVidro(this).apply {
             layoutManager = LinearLayoutManager(this@DownloadsActivity)
             adapter = adaptador
             clipToPadding = false
@@ -907,7 +907,7 @@ class DownloadsActivity : AppCompatActivity() {
             card.isClickable = true
             card.foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
             VidroProfundo.tocavel(card)
-            card.layoutParams = RecyclerView.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(5), dp(16), dp(5)) }
+            card.layoutParams = RecyclerView.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(5), dp(16), Ui.vao(this@DownloadsActivity, 5f)) }
 
             val mini = FrameLayout(this@DownloadsActivity).apply {
                 background = Ui.fundo(cor(R.color.mp_miniatura), dp(12).toFloat())

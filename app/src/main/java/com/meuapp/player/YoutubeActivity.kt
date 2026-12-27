@@ -77,7 +77,7 @@ class YoutubeActivity : AppCompatActivity() {
 
         // ---- lista
         val area = FrameLayout(this)
-        lista = RecyclerView(this).apply {
+        lista = ListaVidro(this).apply {
             layoutManager = LinearLayoutManager(this@YoutubeActivity)
             adapter = adaptador
             clipToPadding = false

@@ -185,7 +185,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         val ligado = flutuarAoSair()
         pFlutuar.icone.setImageResource(if (ligado) R.drawable.ms_flutuar else R.drawable.ms_segundo_plano)
         pFlutuar.rotulo.text = if (ligado) "Flutuante" else "2º plano"
-        pFlutuar.icone.imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone))
+        pFlutuar.icone.imageTintList = ColorStateList.valueOf(Ui.corLamina(this, R.color.mp_icone))
         pFlutuar.caixa.contentDescription = (if (ligado) "Ao sair: janela flutuante. Toque para só tocar em segundo plano"
             else "Ao sair: continua tocando em segundo plano. Toque para usar a janela flutuante") + ". Segure para travar a tela"
         botaoFoneSegurar?.contentDescription = pFlutuar.caixa.contentDescription

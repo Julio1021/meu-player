@@ -183,6 +183,22 @@ internal class ChipVidro(ctx: Context) : com.google.android.material.chip.Chip(c
     }
 }
 
+/** Tela que rola: no Vidro Profundo os cartões somem numa névoa curta ao chegar no alto, em vez de um corte reto. */
+internal class RolagemVidro(ctx: Context) : android.widget.ScrollView(ctx) {
+    private val nevoa = VidroProfundo.ligado
+    init { if (nevoa) { isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(Ui.dp(ctx, NEVOA)) } }
+    override fun getBottomFadingEdgeStrength() = if (nevoa) 0f else super.getBottomFadingEdgeStrength()
+}
+
+/** O mesmo, para as listas longas. */
+internal class ListaVidro(ctx: Context) : androidx.recyclerview.widget.RecyclerView(ctx) {
+    private val nevoa = VidroProfundo.ligado
+    init { if (nevoa) { isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(Ui.dp(ctx, NEVOA)) } }
+    override fun getBottomFadingEdgeStrength() = if (nevoa) 0f else super.getBottomFadingEdgeStrength()
+}
+
+private const val NEVOA = 20f
+
 /**
  * Barra de baixo e menu lateral: a mesma placa, um pouco translúcida, com o que está atrás desfocado (Android 12+;
  * nos outros, quase opaca) e a aba aberta numa peça branca que sobe da barra.
@@ -389,12 +405,12 @@ private class CursorVidro(private val d: Float) : PecaVidro(d, Tipo.GEMA, 40f, V
     }
 }
 
-/** Puxador das folhas que sobem de baixo: um rebaixo curto no alto, no meio. */
-internal class PuxadorVidro(private val dens: Float) : Drawable() {
+/** Puxador das folhas que sobem de baixo: um rebaixo curto no alto, no meio ([folga] = barra de status, na folha inteira). */
+internal class PuxadorVidro(private val dens: Float, private val folga: () -> Int) : Drawable() {
     private val p = PecaVidro(dens, Tipo.POCO, 3f, 0, 0f, 7f, 1f)
     override fun draw(c: Canvas) {
         val w = (40f * dens).roundToInt(); val h = (6f * dens).roundToInt()
-        val x = bounds.centerX() - w / 2; val y = bounds.top + (10f * dens).roundToInt()
+        val x = bounds.centerX() - w / 2; val y = bounds.top + folga() + (10f * dens).roundToInt()
         p.setBounds(x, y, x + w, y + h); p.draw(c)
     }
     override fun setAlpha(alpha: Int) {}

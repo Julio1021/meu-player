@@ -44,7 +44,7 @@ class AjustesActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(18), dp(16), dp(130))
         }
-        rolagem = ScrollView(this).apply {
+        rolagem = RolagemVidro(this).apply {
             addView(corpo)
             setOnScrollChangeListener { _, _, y, _, oy -> barra.rolou(y - oy) }
         }
@@ -373,7 +373,7 @@ class AjustesActivity : AppCompatActivity() {
             Temas.amostra(this, temaAtual, 26)) { escolherTema() }
         divisor(aparencia)
         if (VidroProfundo.ligado) {
-            linha(aparencia, R.drawable.ms_segundo_plano, "A luz acompanha o celular",
+            linha(aparencia, R.drawable.ms_luz, "A luz acompanha o celular",
                 "As luzes do fundo andam um pouco quando você inclina o aparelho. Gasta um pouco mais de bateria",
                 interruptor(LuzViva.ligada(this), true) { v -> LuzViva.definir(this, v) })
             divisor(aparencia)

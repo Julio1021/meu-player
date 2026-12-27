@@ -65,7 +65,7 @@ class PlaylistsActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(130))
         }
-        rolagem = ScrollView(this).apply {
+        rolagem = RolagemVidro(this).apply {
             addView(corpo)
             setOnScrollChangeListener { _, _, y, _, oy -> barra.rolou(y - oy) }
         }
@@ -242,7 +242,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 setImageResource(R.drawable.ms_expandir); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
             }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { leftMargin = dp(4) })
             Ui.afundar(chip)
-            corpo.addView(chip, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(14) })
+            corpo.addView(chip, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (VidroProfundo.ligado) 12 else 4); bottomMargin = Ui.vao(this@PlaylistsActivity, 14f) })
         } else corpo.addView(View(this), LinearLayout.LayoutParams(1, dp(10)))
 
         if (slug == null) { vazio(); return }
@@ -415,7 +415,7 @@ class PlaylistsActivity : AppCompatActivity() {
             fixadas.forEach { cap ->
                 val cartao = cartaoCapitulo(ind, cap, numero[cap.chapterId] ?: 0, dados[cap.chapterId], fixada = true)
                 cartoes += cartao to semAcento(cap.nome + " " + cap.descricao)
-                corpo.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                corpo.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.vao(this@PlaylistsActivity, 10f) })
             }
             if (caps.isNotEmpty()) corpo.addView(Ui.divisorLista(this), LinearLayout.LayoutParams(-1, dp(2)).apply { topMargin = dp(4); bottomMargin = dp(14) })
         }
@@ -424,7 +424,7 @@ class PlaylistsActivity : AppCompatActivity() {
             val g = if (cfg.modo == OrdemCaps.ORIGINAL) grupoDe(cap) else ""   // fora da ordem do site, sem agrupar
             val cartao = cartaoCapitulo(ind, cap, numero[cap.chapterId] ?: 0, dados[cap.chapterId])
             cartoes += cartao to semAcento(cap.nome + " " + cap.descricao)
-            val lp = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+            val lp = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.vao(this@PlaylistsActivity, 10f) }
             if (g.isEmpty()) { corpo.addView(cartao, lp); return@forEachIndexed }
             val grupo = grupos.getOrPut(g) {
                 val doGrupo = caps.filter { grupoDe(it) == g }
@@ -470,7 +470,7 @@ class PlaylistsActivity : AppCompatActivity() {
                     }
                 }
                 Ui.afundar(cab)
-                corpo.addView(cab, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                corpo.addView(cab, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.vao(this@PlaylistsActivity, 10f) })
                 corpo.addView(conteudo)
                 Triple(cab, conteudo, seta)
             }
@@ -500,7 +500,7 @@ class PlaylistsActivity : AppCompatActivity() {
             ocultas.forEach { cap ->
                 val cartao = cartaoCapitulo(ind, cap, numero[cap.chapterId] ?: 0, dados[cap.chapterId]).apply { Ui.esmaecer(this, 0.6f) }
                 cartoes += cartao to semAcento(cap.nome + " " + cap.descricao)
-                conteudo.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                conteudo.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.vao(this@PlaylistsActivity, 10f) })
             }
             corpo.addView(conteudo)
             ocultasConteudo = conteudo; ocultasSeta = seta
@@ -601,10 +601,11 @@ class PlaylistsActivity : AppCompatActivity() {
                 isClickable = true; background = ripple()
                 setOnClickListener { folha.dismiss(); f() }
             }
-            linha.addView(ImageView(this).apply {
+            val ic = ImageView(this).apply {
                 icones[nome]?.let { setImageResource(it) }
                 imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
-            }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(16) })
+            }
+            linha.addView(ic, Ui.casaIcone(linha, ic, LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(16) }))
             linha.addView(Ui.texto(this, nome, 15.5f, R.color.mp_texto))
             v.addView(linha)
         }
@@ -820,7 +821,7 @@ class PlaylistsActivity : AppCompatActivity() {
         quadros.addView(quadro(R.drawable.ms_check, "Seguidos", if (dias == 1) "1 dia" else "$dias dias", hc.iconeFundo2),
             LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) })
         h.addView(quadros, LinearLayout.LayoutParams(-1, -2))
-        corpo.addView(h, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+        corpo.addView(h, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.vao(this@PlaylistsActivity, 14f) })
     }
 
     /** Ids dos vídeos que estão no celular (para "baixado" nos capítulos). */
@@ -903,6 +904,7 @@ class PlaylistsActivity : AppCompatActivity() {
         val imagem = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
         quadro.addView(imagem, FrameLayout.LayoutParams(-1, -1))
         quadro.addView(View(this).apply { setBackgroundColor(0x2E000000) }, FrameLayout.LayoutParams(-1, -1))
+        Ui.encaixar(quadro, dp(16).toFloat())
         quadro.addView(ImageView(this).apply {
             setImageResource(R.drawable.ms_play)
             imageTintList = ColorStateList.valueOf(0xFF1C1C1E.toInt())
@@ -926,8 +928,6 @@ class PlaylistsActivity : AppCompatActivity() {
         if (profundo) {
             barraProg.trackColor = 0x59FFFFFF
             quadro.addView(barraProg, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-            // a sombra da beirada do vidro sobre a imagem
-            Ui.encaixar(quadro, dp(16).toFloat())
         } else c.addView(barraProg, LinearLayout.LayoutParams(-1, -2))
         val t = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1421,7 +1421,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 }
                 grupos += Grupo(cartao, conteudo, seta, linhas, semAcento(plat.nome + " " + plat.sigla))
             }
-            corpoF.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+            corpoF.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.vao(this@PlaylistsActivity, 10f) })
         }
 
         // buscando: os sites se abrem e mostram só o que combina

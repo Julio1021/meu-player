@@ -466,16 +466,15 @@ internal class FacePlaca(private val dens: Float) {
 
     /**
      * Pinta a face em [r]. ([tx], [ty]) = onde está, na tela, o ponto (0, 0) do desenho. [alfa] = quanto o corpo
-     * cobre o que está atrás; [cor] = um véu de cor por cima (0 = nenhum); [forca] = força da luz da cena.
+     * cobre o que está atrás; [cor] = um véu de cor por cima (0 = nenhum).
      */
-    fun pintar(c: Canvas, r: RectF, raio: Float, tx: Float, ty: Float, v: View?, alfa: Int = 255, cor: Int = 0, forca: Float = 1f, faixas: Boolean = true) {
+    fun pintar(c: Canvas, r: RectF, raio: Float, tx: Float, ty: Float, v: View?, alfa: Int = 255, cor: Int = 0) {
         m.setScale(1f, max(r.height(), 1f)); m.postTranslate(0f, r.top)
         corpo.shader.setLocalMatrix(m)
         corpo.alpha = alfa
         c.drawRoundRect(r, raio, raio, corpo)
         if (cor != 0) { veu.color = cor; c.drawRoundRect(r, raio, raio, veu) }
-        luzDaCena(c, r, raio, tx, ty, v, forca)
-        if (!faixas) return
+        luzDaCena(c, r, raio, tx, ty, v, LUZ)
         // uma faixa fina e, logo depois, uma larga que começa seca e some devagar; de um cartão para o do lado ela continua
         val w = VidroProfundo.larguraTela / dens
         val s0 = 0.87f * tx / dens - 0.50f * r.top / dens -
@@ -504,6 +503,8 @@ internal class FacePlaca(private val dens: Float) {
             fun k(n: Int) = ((ContasVidro.CORPO_ALTO[n] + (ContasVidro.CORPO_BAIXO[n] - ContasVidro.CORPO_ALTO[n]) * t) * 255f).roundToInt()
             Color.rgb(k(0), k(1), k(2))
         }
+        /** Força da luz da cena nas placas: aparece ao rolar, sem tirar o grafite do vidro. */
+        private const val LUZ = 0.70f
         // o reflexo de janela, atravessado: posição em dp e quanto brilha
         private const val FAIXA_DE = -26f
         private const val FAIXA_ATE = 130f
@@ -627,7 +628,7 @@ internal open class PecaVidro(private var dens: Float, private val tipo: Tipo, p
         if (tp == Tipo.BOTAO) {
             val p = VidroProfundo.lugar(v)
             r.set(b.left.toFloat(), t.toFloat(), b.right.toFloat(), baixo.toFloat())
-            (luz ?: FacePlaca(dens).also { luz = it }).luzDaCena(c, r, rp, p[0].toFloat(), p[1].toFloat(), v, 0.8f * tinta.alpha / 255f)
+            (luz ?: FacePlaca(dens).also { luz = it }).luzDaCena(c, r, rp, p[0].toFloat(), p[1].toFloat(), v, 0.7f * tinta.alpha / 255f)
         }
     }
 

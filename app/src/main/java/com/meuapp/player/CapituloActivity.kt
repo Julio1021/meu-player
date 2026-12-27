@@ -57,7 +57,7 @@ class CapituloActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(40))
         }
-        rolagem = ScrollView(this).apply { addView(corpo) }
+        rolagem = RolagemVidro(this).apply { addView(corpo) }
         Ui.margensDoSistema(rolagem, topo = true, baixo = true)
         raiz.addView(rolagem, FrameLayout.LayoutParams(-1, -1))
         setContentView(raiz)

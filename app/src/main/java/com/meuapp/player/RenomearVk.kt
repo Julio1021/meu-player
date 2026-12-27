@@ -375,8 +375,8 @@ internal object MenuVideoVk {
                 background = TypedValue().let { tv -> act.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); act.getDrawable(tv.resourceId) }
                 setOnClickListener { folha.dismiss(); f() }
             }
-            l.addView(ImageView(act).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(Ui.cor(act, R.color.mp_icone)) },
-                LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(16) })
+            val ic = ImageView(act).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(Ui.cor(act, R.color.mp_icone)) }
+            l.addView(ic, Ui.casaIcone(l, ic, LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(16) }))
             l.addView(LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(Ui.texto(act, titulo, 15.5f, R.color.mp_texto))

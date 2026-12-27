@@ -70,7 +70,7 @@ class SaudeActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(10), dp(16), dp(40))
         }
-        val rolagem = ScrollView(this).apply { addView(corpo); isFillViewport = true }
+        val rolagem = RolagemVidro(this).apply { addView(corpo); isFillViewport = true }
         Ui.margensDoSistema(rolagem, topo = true, baixo = true)
         raiz.addView(rolagem, FrameLayout.LayoutParams(-1, -1))
         setContentView(raiz)

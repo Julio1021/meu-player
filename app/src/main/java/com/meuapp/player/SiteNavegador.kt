@@ -535,9 +535,10 @@ internal fun MainActivity.menuLink(url: String) {
             background = android.util.TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
             setOnClickListener { folha.dismiss(); f() }
         }
-        l.addView(android.widget.ImageView(this).apply {
+        val ic = android.widget.ImageView(this).apply {
             setImageResource(icone); imageTintList = android.content.res.ColorStateList.valueOf(Ui.cor(this@menuLink, R.color.mp_icone))
-        }, LinearLayout.LayoutParams(d(22), d(22)))
+        }
+        l.addView(ic, Ui.casaIcone(l, ic, LinearLayout.LayoutParams(d(22), d(22))))
         l.addView(Ui.texto(this, nome, 15f, R.color.mp_texto).apply { setPadding(d(18), 0, 0, 0) })
         corpo.addView(l)
     }

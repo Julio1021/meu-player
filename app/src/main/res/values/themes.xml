@@ -443,6 +443,7 @@
         <item name="materialSwitchStyle">@style/Profundo.Interruptor</item>
         <item name="sliderStyle">@style/Profundo.Barra</item>
         <item name="textInputStyle">@style/Profundo.Campo</item>
+        <item name="linearProgressIndicatorStyle">@style/Profundo.Progresso</item>
         <item name="android:popupMenuStyle">@style/Profundo.Menu</item>
         <item name="popupMenuStyle">@style/Profundo.Menu</item>
     </style>
@@ -520,6 +521,13 @@
         <item name="thumbWidth">24dp</item>
         <item name="thumbHeight">24dp</item>
         <item name="thumbTrackGapSize">0dp</item>
+        <item name="trackStopIndicatorSize">0dp</item>
+    </style>
+
+    <!-- barras finas de progresso: canaleta contínua, sem o ponto no fim -->
+    <style name="Profundo.Progresso" parent="Widget.Material3.LinearProgressIndicator">
+        <item name="trackColor">#80000000</item>
+        <item name="indicatorTrackGapSize">0dp</item>
         <item name="trackStopIndicatorSize">0dp</item>
     </style>
 

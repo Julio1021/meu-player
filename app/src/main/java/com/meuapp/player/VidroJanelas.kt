@@ -27,12 +27,23 @@ import kotlin.math.max
 internal class Janela(ctx: Context) : MaterialAlertDialogBuilder(ctx) {
     init { if (VidroProfundo.ligado) setBackground(VidroProfundo.placa(ctx, Ui.dp(ctx, 24f).toFloat())) }
 
-    override fun create(): androidx.appcompat.app.AlertDialog =
-        super.create().also { if (VidroProfundo.ligado) Recuo.ligarA(it.window, context) }
+    override fun create(): androidx.appcompat.app.AlertDialog = super.create().also {
+        if (!VidroProfundo.ligado) return@also
+        // o Android corta a janela no contorno do fundo: a grossura e a sombra da placa ficam fora dele
+        it.window?.setClipToOutline(false)
+        Recuo.ligarA(it.window, context)
+    }
 }
 
 /** Folha que sobe de baixo. */
 internal class Folha(ctx: Context) : BottomSheetDialog(ctx) {
+
+    /** O conteúdo começa abaixo do puxador (o espaço vai nele: a folha refaz o próprio, por causa da barra de status). */
+    override fun setContentView(view: View) {
+        if (VidroProfundo.ligado) view.setPadding(view.paddingLeft, view.paddingTop + Ui.dp(context, 18f), view.paddingRight, view.paddingBottom)
+        super.setContentView(view)
+    }
+
     override fun onStart() {
         super.onStart()
         if (!VidroProfundo.ligado) return
@@ -40,8 +51,7 @@ internal class Folha(ctx: Context) : BottomSheetDialog(ctx) {
         if (f.background is PlacaVidro) return
         val d = context.resources.displayMetrics.density
         f.background = PlacaVidro(d, 26f * d, 0f, folha = true)
-        f.foreground = PuxadorVidro(d)
-        f.setPadding(f.paddingLeft, f.paddingTop + Ui.dp(context, 18f), f.paddingRight, f.paddingBottom)
+        f.foreground = PuxadorVidro(d) { f.paddingTop }
         Recuo.ligarA(window, context)
     }
 }

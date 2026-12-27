@@ -170,8 +170,8 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
             if (f != null) { background = toque(); isClickable = true; setOnClickListener { f() } }
             contentDescription = nome
         }
-        l.addView(ImageView(act).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) },
-            LinearLayout.LayoutParams(dp(22), dp(22)))
+        val ic = ImageView(act).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) }
+        l.addView(ic, Ui.casaIcone(l, ic, LinearLayout.LayoutParams(dp(22), dp(22))))
         val tx = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), 0, dp(10), 0) }
         tx.addView(Ui.texto(act, nome, 15f, R.color.mp_texto))
         if (!sub.isNullOrBlank()) tx.addView(Ui.texto(act, sub, 12f, R.color.mp_texto2).apply { setPadding(0, dp(1), 0, 0) })

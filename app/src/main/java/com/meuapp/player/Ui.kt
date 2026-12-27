@@ -196,6 +196,20 @@ object Ui {
     /** Trilho de uma barra de progresso fina: canaleta escura no Vidro Profundo; senão, [corId]. */
     internal fun trilho(ctx: Context, corId: Int = R.color.mp_superficie2): Int = if (VidroProfundo.ligado) 0x80000000.toInt() else cor(ctx, corId)
 
+    /** Espaço entre cartões: no Vidro Profundo eles têm grossura e sombra, e pedem um respiro maior. */
+    internal fun vao(ctx: Context, dpNormal: Float) = dp(ctx, if (VidroProfundo.ligado) dpNormal + 3f else dpNormal)
+
+    /** Ícone de uma linha de menu: no Vidro Profundo ele ganha uma casa cavada (e a linha, menos folga em cima e embaixo). */
+    internal fun casaIcone(linha: View, icone: View, lp: android.widget.LinearLayout.LayoutParams): android.widget.LinearLayout.LayoutParams {
+        if (!VidroProfundo.ligado) return lp
+        val ctx = icone.context; val m = dp(ctx, 9f)
+        icone.background = VidroProfundo.poco(ctx, dp(ctx, 12f).toFloat()); icone.setPadding(m, m, m, m)
+        lp.width = dp(ctx, 38f); lp.height = lp.width
+        if (lp.rightMargin > 0) lp.rightMargin = dp(ctx, 14f)
+        linha.setPadding(linha.paddingLeft, dp(ctx, 8f), linha.paddingRight, dp(ctx, 8f))
+        return lp
+    }
+
     /** Miniatura encaixada na placa: a sombra da beirada do vidro por cima da imagem de [quadro] (só no Vidro Profundo). */
     internal fun encaixar(quadro: FrameLayout, raio: Float) {
         if (VidroProfundo.ligado) quadro.addView(View(quadro.context).apply { background = VidroProfundo.poco(context, raio, forca = 150) }, FrameLayout.LayoutParams(-1, -1))
@@ -308,7 +322,7 @@ object Ui {
     }
 
     /** Rótulo de seção: na letra dos títulos, na cor do tema (sem maiúsculas forçadas). */
-    fun rotulo(ctx: Context, t: String) = titulo(texto(ctx, t, 15f, R.color.mp_destaque))
+    fun rotulo(ctx: Context, t: String) = titulo(texto(ctx, t, 15f, if (VidroProfundo.ligado) R.color.mp_texto else R.color.mp_destaque))
 
     /** Selo arredondado colorido (ex.: "No pCloud", "360p"). */
     fun selo(ctx: Context, t: String, corId: Int, fundoId: Int) = texto(ctx, t, 11.5f, corId, true).apply {
@@ -581,6 +595,7 @@ class BarraNavegacao(
         view.post {
             view.translationY = view.height * 1.6f
             view.alpha = 0f
+            visivel = false
             aplicarModo()
         }
     }

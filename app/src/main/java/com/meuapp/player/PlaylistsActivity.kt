@@ -17,7 +17,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.google.android.material.progressindicator.LinearProgressIndicator
 
@@ -100,7 +99,7 @@ class PlaylistsActivity : AppCompatActivity() {
         intent?.removeExtra("conserto_vk")
         val antiga = t.optString("a")
         decidindoConserto = true
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Aula consertada no VK ✓")
             .setMessage("\"${t.optString("t")}\" foi enviada de novo e o vídeo novo toca normalmente" +
                 (if (t.optBoolean("pos")) ", na mesma posição da lista" else "") + ". O progresso da aula veio junto.\n\n" +
@@ -200,10 +199,12 @@ class PlaylistsActivity : AppCompatActivity() {
             isIndeterminate = true; indicatorSize = dp(22); trackThickness = dp(3)
         } else ImageButton(this).apply {
             setImageResource(R.drawable.ms_atualizar)
-            imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
-            background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
+            imageTintList = ColorStateList.valueOf(Ui.corLamina(this@PlaylistsActivity, R.color.mp_texto2))
+            background = if (VidroProfundo.ligado) VidroProfundo.botao(this@PlaylistsActivity, dp(22).toFloat())
+                else TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
             contentDescription = "Atualizar"
             setOnClickListener { carregar(atualizar = true) }
+            VidroProfundo.tocavel(this)
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
         corpo.addView(cab)
 
@@ -235,7 +236,7 @@ class PlaylistsActivity : AppCompatActivity() {
             tx.addView(Ui.texto(this, subCurso, 12f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
             chip.addView(tx, LinearLayout.LayoutParams(0, -2, 1f))
             if (cursos.size > 1) chip.addView(Ui.texto(this, "${cursos.size}", 12f, R.color.mp_destaque, true).apply {
-                background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(10).toFloat()); setPadding(dp(7), dp(2), dp(7), dp(2))
+                background = Ui.rebaixo(this@PlaylistsActivity, cor(R.color.mp_destaque_suave), dp(10).toFloat()); setPadding(dp(7), dp(2), dp(7), dp(2))
             })
             chip.addView(ImageView(this).apply {
                 setImageResource(R.drawable.ms_expandir); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
@@ -291,15 +292,19 @@ class PlaylistsActivity : AppCompatActivity() {
         linhaCap.addView(Ui.rotulo(this, "Capítulos").apply { setPadding(dp(4), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
         if (caps.size > 1) linhaCap.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = Ui.fundo(if (cfg.modo == OrdemCaps.ORIGINAL) cor(R.color.mp_superficie2) else Ui.corAtivo(this@PlaylistsActivity), dp(16).toFloat())
+            val doSite = cfg.modo == OrdemCaps.ORIGINAL
+            background = if (doSite) Ui.lamina(this@PlaylistsActivity, cor(R.color.mp_superficie2), dp(16).toFloat())
+                else Ui.cheio(this@PlaylistsActivity, Ui.corAtivo(this@PlaylistsActivity), dp(16).toFloat(), ligado = true)
+            val corOrdem = if (!VidroProfundo.ligado) cor(R.color.mp_destaque) else if (doSite) cor(R.color.mp_texto) else VidroProfundo.TINTA
             setPadding(dp(10), dp(6), dp(12), dp(6))
             isClickable = true; foreground = ripple()
             contentDescription = "Ordem dos capítulos: ${OrdemCaps.nome(cfg.modo)}. Toque para mudar"
             addView(ImageView(this@PlaylistsActivity).apply {
-                setImageResource(R.drawable.ms_ordem); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
+                setImageResource(R.drawable.ms_ordem); imageTintList = ColorStateList.valueOf(corOrdem)
             }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(6) })
-            addView(Ui.texto(this@PlaylistsActivity, OrdemCaps.curto(cfg.modo), 13f, R.color.mp_destaque, true))
+            addView(Ui.texto(this@PlaylistsActivity, OrdemCaps.curto(cfg.modo), 13f, R.color.mp_destaque, true).apply { setTextColor(corOrdem) })
             setOnClickListener { escolherOrdem(ind, caps) }
+            VidroProfundo.tocavel(this)
         })
         corpo.addView(linhaCap)
         val recencia = if (cfg.modo == OrdemCaps.RECENTES) caps.associate { c ->
@@ -363,7 +368,8 @@ class PlaylistsActivity : AppCompatActivity() {
             }
             val caixa = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                background = Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(16).toFloat() }
+                background = if (VidroProfundo.ligado) VidroProfundo.poco(this@PlaylistsActivity, dp(18).toFloat())
+                    else Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(16).toFloat() }
                 setPadding(dp(12), 0, dp(6), 0)
                 addView(ImageView(this@PlaylistsActivity).apply {
                     setImageResource(R.drawable.ms_buscar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
@@ -492,7 +498,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 }
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
             ocultas.forEach { cap ->
-                val cartao = cartaoCapitulo(ind, cap, numero[cap.chapterId] ?: 0, dados[cap.chapterId]).apply { alpha = 0.6f }
+                val cartao = cartaoCapitulo(ind, cap, numero[cap.chapterId] ?: 0, dados[cap.chapterId]).apply { Ui.esmaecer(this, 0.6f) }
                 cartoes += cartao to semAcento(cap.nome + " " + cap.descricao)
                 conteudo.addView(cartao, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
             }
@@ -524,7 +530,7 @@ class PlaylistsActivity : AppCompatActivity() {
             "Assistidas recentemente — a última que você viu primeiro",
             "A–Z — pelo nome"
         )
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Ordem dos capítulos")
             .setSingleChoiceItems(nomes, OrdemCaps.modos.indexOf(cfg.modo)) { d, i ->
                 cfg.modo = OrdemCaps.modos[i]
@@ -579,7 +585,7 @@ class PlaylistsActivity : AppCompatActivity() {
         icones["Mover para a posição…"] = R.drawable.ms_posicao; icones["Organizar a ordem…"] = R.drawable.ms_arrastar
         icones["Voltar a mostrar"] = R.drawable.ms_ocultar; icones["Ocultar desta lista"] = R.drawable.ms_ocultar
 
-        val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val folha = Folha(this)
         val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(6), dp(8), dp(22)) }
         v.addView(Ui.texto(this, cap.nome, 17f, R.color.mp_texto, true).apply {
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(16), dp(6), dp(16), 0)
@@ -642,7 +648,7 @@ class PlaylistsActivity : AppCompatActivity() {
             setTextColor(cor(R.color.mp_texto)); setHintTextColor(cor(R.color.mp_texto2))
         }
         val caixa = FrameLayout(this).apply { setPadding(dp(22), dp(8), dp(22), 0); addView(campo) }
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Mover para a posição")
             .setMessage("A lista tem $total capítulos. 1 = topo.")
             .setView(caixa)
@@ -675,8 +681,9 @@ class PlaylistsActivity : AppCompatActivity() {
                 val linha = LinearLayout(this@PlaylistsActivity).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(14), dp(12), dp(8), dp(12))
-                    background = Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(14).toFloat() }
-                    layoutParams = androidx.recyclerview.widget.RecyclerView.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
+                    background = if (VidroProfundo.ligado) VidroProfundo.placa(this@PlaylistsActivity, dp(12).toFloat(), 3f)
+                        else Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(14).toFloat() }
+                    layoutParams = androidx.recyclerview.widget.RecyclerView.LayoutParams(-1, -2).apply { bottomMargin = dp(if (VidroProfundo.ligado) 9 else 6) }
                 }
                 linha.addView(Ui.texto(this@PlaylistsActivity, "", 13f, R.color.mp_destaque, true).apply { minWidth = dp(30); tag = "n" })
                 linha.addView(Ui.texto(this@PlaylistsActivity, "", 14.5f, R.color.mp_texto, true).apply {
@@ -729,7 +736,7 @@ class PlaylistsActivity : AppCompatActivity() {
             })
             addView(lista, LinearLayout.LayoutParams(-1, altura))
         }
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Organizar capítulos")
             .setView(caixa)
             .setPositiveButton("Salvar") { _, _ ->
@@ -766,7 +773,7 @@ class PlaylistsActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             background = Ui.cartaoDestaque(this@PlaylistsActivity, 26f)
             setPadding(dp(20), dp(18), dp(20), dp(18))
-            clipToOutline = true
+            clipToOutline = !VidroProfundo.ligado
         }
         // número grande à esquerda (na letra dos títulos), o resumo ao lado
         val topoH = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
@@ -781,7 +788,8 @@ class PlaylistsActivity : AppCompatActivity() {
             13f, suave).apply { setPadding(0, dp(2), 0, 0) })
         topoH.addView(ladoH, LinearLayout.LayoutParams(0, -2, 1f))
         h.addView(topoH, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
-        h.addView(LinearProgressIndicator(this).apply {
+        if (VidroProfundo.ligado) h.addView(TuboVidro(this).apply { definir(pct / 100f, animar, 150) }, LinearLayout.LayoutParams(-1, -2))
+        else h.addView(LinearProgressIndicator(this).apply {
             max = 100
             trackThickness = dp(6); trackCornerRadius = dp(3)
             setIndicatorColor(hc.barra); trackColor = hc.trilho
@@ -792,11 +800,14 @@ class PlaylistsActivity : AppCompatActivity() {
         fun quadro(icone: Int, rotulo: String, valor: String, corIcone: Int) = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.fundo(hc.quadro, dp(18).toFloat(), dp(1), hc.quadroBorda)
+            background = if (VidroProfundo.ligado) VidroProfundo.poco(this@PlaylistsActivity, dp(18).toFloat())
+                else Ui.fundo(hc.quadro, dp(18).toFloat(), dp(1), hc.quadroBorda)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             addView(ImageView(this@PlaylistsActivity).apply {
                 setImageResource(icone); imageTintList = ColorStateList.valueOf(hc.icone)
-                background = Ui.fundo(corIcone, dp(16).toFloat()); setPadding(dp(7), dp(7), dp(7), dp(7))
+                background = if (VidroProfundo.ligado) VidroProfundo.gema(this@PlaylistsActivity, corIcone, dp(11).toFloat())
+                    else Ui.fundo(corIcone, dp(16).toFloat())
+                setPadding(dp(7), dp(7), dp(7), dp(7))
             }, LinearLayout.LayoutParams(dp(32), dp(32)))
             addView(LinearLayout(this@PlaylistsActivity).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0)
@@ -837,6 +848,7 @@ class PlaylistsActivity : AppCompatActivity() {
     private fun cartao(fundoId: Int = R.color.mp_superficie) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = if (fundoId == R.color.mp_superficie) Ui.cartao(this@PlaylistsActivity, 20f)
+            else if (VidroProfundo.ligado) VidroProfundo.placa(this@PlaylistsActivity, dp(20).toFloat()).apply { veu = cor(fundoId) }
             else Ui.fundo(cor(fundoId), dp(20).toFloat(), dp(1), cor(R.color.mp_linha))
         setPadding(dp(16), dp(14), dp(16), dp(14))
     }
@@ -869,10 +881,12 @@ class PlaylistsActivity : AppCompatActivity() {
         val (capId, videoId) = Progresso.ultimo(this, ind.slug) ?: return
         val cap = ind.capitulos.firstOrNull { it.chapterId == capId } ?: return
         val numCap = caps.indexOfFirst { it.chapterId == capId } + 1
+        val profundo = VidroProfundo.ligado
         val c = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cartao(this@PlaylistsActivity, 20f)
-            clipToOutline = true
+            // Vidro Profundo: a imagem fica encaixada na placa, como uma tela, e a barra vermelha vai dentro dela
+            if (profundo) setPadding(dp(10), dp(10), dp(10), dp(10)) else clipToOutline = true
             isClickable = true
             foreground = ripple()
             contentDescription = "Continuar assistindo"
@@ -881,7 +895,10 @@ class PlaylistsActivity : AppCompatActivity() {
         Ui.afundar(c)
         // imagem 16:9 (degradê até a cena do vídeo chegar)
         val quadro = FrameLayout(this).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(cor(R.color.mp_card_inicio), cor(R.color.mp_card_fim)))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(cor(R.color.mp_card_inicio), cor(R.color.mp_card_fim))).apply {
+                if (profundo) cornerRadius = dp(16).toFloat()
+            }
+            if (profundo) clipToOutline = true
         }
         val imagem = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
         quadro.addView(imagem, FrameLayout.LayoutParams(-1, -1))
@@ -889,7 +906,7 @@ class PlaylistsActivity : AppCompatActivity() {
         quadro.addView(ImageView(this).apply {
             setImageResource(R.drawable.ms_play)
             imageTintList = ColorStateList.valueOf(0xFF1C1C1E.toInt())
-            background = Ui.fundo(0xF2FFFFFF.toInt(), dp(28).toFloat())
+            background = Ui.cheio(this@PlaylistsActivity, 0xF2FFFFFF.toInt(), dp(28).toFloat())
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
         val restante = TextView(this).apply {
@@ -899,15 +916,23 @@ class PlaylistsActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         quadro.addView(restante, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(10), dp(10)) })
-        val larg = resources.displayMetrics.widthPixels - dp(32)
+        val larg = resources.displayMetrics.widthPixels - dp(if (profundo) 52 else 32)
         c.addView(quadro, LinearLayout.LayoutParams(-1, larg * 9 / 16))
         // barra vermelha do quanto já foi
         val barraProg = LinearProgressIndicator(this).apply {
             max = 1000; trackThickness = dp(3); trackCornerRadius = 0
             setIndicatorColor(0xFFFF1E2D.toInt()); trackColor = cor(R.color.mp_superficie2)
         }
-        c.addView(barraProg, LinearLayout.LayoutParams(-1, -2))
-        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(14)) }
+        if (profundo) {
+            barraProg.trackColor = 0x59FFFFFF
+            quadro.addView(barraProg, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+            // a sombra da beirada do vidro sobre a imagem
+            Ui.encaixar(quadro, dp(16).toFloat())
+        } else c.addView(barraProg, LinearLayout.LayoutParams(-1, -2))
+        val t = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            if (profundo) setPadding(dp(8), dp(12), dp(8), dp(6)) else setPadding(dp(16), dp(12), dp(16), dp(14))
+        }
         t.addView(Ui.texto(this, "Continuar assistindo", 12.5f, R.color.mp_destaque, true))
         val nomeVideo = Ui.texto(this, cap.nome, 17f, R.color.mp_texto, true).apply {
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, dp(2))
@@ -964,7 +989,7 @@ class PlaylistsActivity : AppCompatActivity() {
 
     /** TeraBox: pede a conversão das aulas de [caps] antes de assistir (só no Wi-Fi; não baixa os vídeos). */
     private fun prepararTerabox(slug: String, nome: String, caps: List<CapituloCurso>) {
-        fun janela() = MaterialAlertDialogBuilder(this)
+        fun janela() = Janela(this)
         TeraPreparo.andamento?.takeIf { TeraPreparoService.rodando }?.let { a ->
             janela().setTitle("Preparo em andamento").setMessage("${a.prontas} de ${a.total} aulas prontas." + (if (a.recado.isNotBlank()) "\n${a.recado}." else "") +
                 "\n\n\"Juntar\" põe as aulas de \"${nome.take(60)}\" no fim da fila.")
@@ -1002,11 +1027,11 @@ class PlaylistsActivity : AppCompatActivity() {
 
     private fun opcoesMateria(ind: IndiceCurso, nome: String, caps: List<CapituloCurso>) {
         if (Terabox.eh(ind.slug)) {
-            MaterialAlertDialogBuilder(this).setTitle(nome)
+            Janela(this).setTitle(nome)
                 .setItems(arrayOf("Preparar a matéria inteira (${caps.size} ${if (caps.size == 1) "capítulo" else "capítulos"})")) { _, _ -> prepararTerabox(ind.slug, nome, caps) }.show()
             return
         }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle(nome)
             .setItems(arrayOf("Baixar a matéria inteira (${caps.size} capítulos)")) { _, _ -> prepararMateria(ind, nome, caps) }
             .show()
@@ -1019,7 +1044,7 @@ class PlaylistsActivity : AppCompatActivity() {
         if (preparandoMateria) return
         preparandoMateria = true
         var cancelado = false
-        val janela = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        val janela = Janela(this)
             .setTitle("Preparando \"${nome.take(60)}\"")
             .setMessage("Lendo os vídeos dos capítulos…")
             .setCancelable(false)
@@ -1040,7 +1065,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 if (janela.isShowing) janela.dismiss()
                 if (cancelado || isDestroyed) return@runOnUiThread
                 if (lidos.isEmpty()) {
-                    com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                    Janela(this)
                         .setTitle("Não deu para baixar a matéria")
                         .setMessage("Não consegui ler os vídeos de nenhum capítulo. Confira a internet (ou o login do site, pela aba Site) e tente de novo.")
                         .setPositiveButton("Ok", null).show()
@@ -1059,7 +1084,7 @@ class PlaylistsActivity : AppCompatActivity() {
         }
         val prontos = pedidos.size - faltam.size
         if (faltam.isEmpty()) {
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            Janela(this)
                 .setTitle(nome)
                 .setMessage("Os ${pedidos.size} vídeos da matéria já estão no celular ou na fila de downloads.")
                 .setPositiveButton("Ver Downloads") { _, _ -> BarraNavegacao.ir(this, R.id.nav_downloads) }
@@ -1083,7 +1108,7 @@ class PlaylistsActivity : AppCompatActivity() {
             (if (faltam.size > 3) listOf(faltam.last().titulo) else emptyList()))
         v.addView(Ui.texto(this, exemplos.joinToString("\n"), 13f, R.color.mp_texto).apply {
             typeface = android.graphics.Typeface.MONOSPACE; textSize = 12f
-            background = Ui.fundo(cor(R.color.mp_superficie2), dp(10).toFloat()); setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = Ui.rebaixo(this@PlaylistsActivity, cor(R.color.mp_superficie2), dp(10).toFloat()); setPadding(dp(10), dp(8), dp(10), dp(8))
         })
         val vkNota = when {
             VkEnvio.conectado(this) && VkEnvio.auto(this) && !Vk.eh(ind.slug) ->
@@ -1100,7 +1125,7 @@ class PlaylistsActivity : AppCompatActivity() {
             Ui.aviso(this, "$n ${if (n == 1) "vídeo entrou" else "vídeos entraram"} na fila" +
                 if (dados != null && !pelosDados) " — baixa no Wi-Fi" else " de downloads")
         }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Baixar \"${nome.take(60)}\"")
             .setView(androidx.core.widget.NestedScrollView(this).apply { addView(v) })
             .setPositiveButton(if (dados != null) "No Wi-Fi" else "Baixar ${faltam.size}") { _, _ -> baixar(false) }
@@ -1138,9 +1163,12 @@ class PlaylistsActivity : AppCompatActivity() {
         Ui.afundar(c)
         // anel: número (não começado), porcentagem ou ✓
         val anel = FrameLayout(this)
-        anel.addView(CircularProgressIndicator(this).apply {
+        val alvoAnel = if (completo) 100 else if (feitos > 0) pct.coerceAtLeast(3) else 0
+        if (VidroProfundo.ligado) anel.addView(AnelVidro(this, cor = cor(if (completo) R.color.mp_ok else R.color.mp_destaque)).apply {
+            definir(alvoAnel / 100f, !animouEntrada, 260)
+        }, FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER))
+        else anel.addView(CircularProgressIndicator(this).apply {
             isIndeterminate = false; max = 100
-            val alvoAnel = if (completo) 100 else if (feitos > 0) pct.coerceAtLeast(3) else 0
             // na primeira vez, os anéis enchem junto com a entrada da tela
             if (!animouEntrada && alvoAnel > 0) { progress = 0; postDelayed({ setProgressCompat(alvoAnel, true) }, 260) } else progress = alvoAnel
             indicatorSize = dp(46); trackThickness = dp(4); trackCornerRadius = dp(2)
@@ -1151,7 +1179,7 @@ class PlaylistsActivity : AppCompatActivity() {
             setImageResource(R.drawable.ms_check); imageTintList = ColorStateList.valueOf(cor(R.color.mp_ok))
         }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
         else anel.addView(Ui.texto(this, if (feitos > 0) "$pct%" else "$n", if (feitos > 0) 11.5f else 15f,
-            if (feitos > 0) R.color.mp_texto else R.color.mp_destaque, true).apply { gravity = Gravity.CENTER },
+            if (feitos > 0) R.color.mp_texto else if (VidroProfundo.ligado) R.color.mp_texto2 else R.color.mp_destaque, true).apply { gravity = Gravity.CENTER },
             FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         c.addView(anel, LinearLayout.LayoutParams(dp(46), dp(46)))
 
@@ -1201,7 +1229,7 @@ class PlaylistsActivity : AppCompatActivity() {
             contentDescription = "Opções de ${cap.nome}: fixar, mover, organizar"
             setOnClickListener { opcoesCapitulo(ind, cap) }
         }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(2); rightMargin = -dp(8) })
-        if (completo) c.alpha = 0.72f
+        if (completo) Ui.esmaecer(c, 0.72f)
         return c
     }
 
@@ -1247,7 +1275,7 @@ class PlaylistsActivity : AppCompatActivity() {
 
     /** Folha "Meus cursos": agrupados por site, com selo, progresso e último uso. */
     private fun escolherCurso() {
-        val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val folha = Folha(this)
         val atual = CursoApi.cursoAtual(this)
         val todos = CursoApi.cursos(this).map { (sl, nome) ->
             val (f, t) = CursoApi.progressoCurso(this, sl)
@@ -1260,9 +1288,11 @@ class PlaylistsActivity : AppCompatActivity() {
         val topo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, 0, dp(10)) }
         topo.addView(Ui.texto(this, "Meus cursos", 20f, R.color.mp_texto, true), LinearLayout.LayoutParams(0, -2, 1f))
         val lupa = ImageButton(this).apply {
-            setImageResource(R.drawable.ms_buscar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
-            background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
+            setImageResource(R.drawable.ms_buscar); imageTintList = ColorStateList.valueOf(Ui.corLamina(this@PlaylistsActivity, R.color.mp_texto2))
+            background = if (VidroProfundo.ligado) VidroProfundo.botao(this@PlaylistsActivity, dp(20).toFloat())
+                else TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
             contentDescription = "Buscar curso"
+            VidroProfundo.tocavel(this)
         }
         topo.addView(lupa, LinearLayout.LayoutParams(dp(40), dp(40)))
         corpoF.addView(topo)
@@ -1273,7 +1303,8 @@ class PlaylistsActivity : AppCompatActivity() {
         }
         val caixaBusca = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(14).toFloat() }
+            background = if (VidroProfundo.ligado) VidroProfundo.poco(this@PlaylistsActivity, dp(18).toFloat())
+                else Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(14).toFloat() }
             setPadding(dp(12), 0, dp(6), 0); visibility = View.GONE
             addView(ImageView(this@PlaylistsActivity).apply {
                 setImageResource(R.drawable.ms_buscar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
@@ -1308,10 +1339,10 @@ class PlaylistsActivity : AppCompatActivity() {
             val ordenados = lista.sortedByDescending { it.usado }
             val temAtual = ordenados.any { it.slug == atual }
             val unico = ordenados.size == 1
-            val cartao = LinearLayout(this).apply {
+            val cartao = CaixaCartao(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = Ui.cartaoLista(this@PlaylistsActivity, temAtual).apply { cornerRadius = dp(18).toFloat() }
-                clipToOutline = true
+                background = Ui.cartaoLista(this@PlaylistsActivity, temAtual && (unico || !VidroProfundo.ligado)).apply { cornerRadius = dp(18).toFloat() }
+                clipToOutline = !VidroProfundo.ligado
             }
             // linha do site: logotipo + nome (+ quantidade e seta quando tem vários cursos)
             val cab = LinearLayout(this).apply {
@@ -1341,7 +1372,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 grupos += Grupo(cartao, null, null, listOf(cartao to semAcento(c.nome)), semAcento(plat.nome + " " + plat.sigla))
             } else {
                 cab.addView(Ui.texto(this, "${ordenados.size}", 12.5f, R.color.mp_destaque, true).apply {
-                    background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(10).toFloat()); setPadding(dp(8), dp(2), dp(8), dp(2))
+                    background = Ui.rebaixo(this@PlaylistsActivity, cor(R.color.mp_destaque_suave), dp(10).toFloat()); setPadding(dp(8), dp(2), dp(8), dp(2))
                 }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
                 val seta = ImageView(this).apply {
                     setImageResource(R.drawable.ms_expandir); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
@@ -1354,7 +1385,7 @@ class PlaylistsActivity : AppCompatActivity() {
                     val sel = c.slug == atual
                     val linha = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
-                        if (sel) { setBackgroundColor(Ui.corAtivo(this@PlaylistsActivity)); foreground = ripple() } else background = ripple()
+                        if (sel) { background = Ui.linhaAtual(this@PlaylistsActivity); foreground = ripple() } else background = ripple()
                         isClickable = true; isLongClickable = true
                         contentDescription = c.nome + if (sel) ", aberto agora" else ""
                     }
@@ -1373,7 +1404,7 @@ class PlaylistsActivity : AppCompatActivity() {
                     })
                     if (c.pct > 0) tx.addView(LinearProgressIndicator(this).apply {
                         max = 100; progress = c.pct; trackThickness = dp(4); trackCornerRadius = dp(2)
-                        setIndicatorColor(cor(R.color.mp_destaque)); trackColor = cor(R.color.mp_superficie2)
+                        setIndicatorColor(cor(R.color.mp_destaque)); trackColor = Ui.trilho(this@PlaylistsActivity)
                     }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
                     linha.addView(tx)
                     linha.setOnClickListener { selecionarCurso(c.slug) }
@@ -1445,7 +1476,7 @@ class PlaylistsActivity : AppCompatActivity() {
      */
     private fun escolherPastaPcloud() {
         if (!Pcloud.conectado(this)) {
-            MaterialAlertDialogBuilder(this)
+            Janela(this)
                 .setTitle("Conectar o pCloud")
                 .setMessage("Entre na sua conta do pCloud para escolher a pasta com as aulas. É o mesmo login usado para enviar os downloads.")
                 .setPositiveButton("Conectar") { _, _ -> loginPcloud.launch(Intent(this, PcloudLoginActivity::class.java)) }
@@ -1453,13 +1484,14 @@ class PlaylistsActivity : AppCompatActivity() {
                 .show()
             return
         }
-        val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val folha = Folha(this)
         val caixa = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(4), dp(14), dp(18)) }
         val topo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val voltar = ImageButton(this).apply {
             setImageResource(R.drawable.ms_voltar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto))
             background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
             contentDescription = "Pasta de cima"
+            if (VidroProfundo.ligado) { background = VidroProfundo.botao(this@PlaylistsActivity, dp(20).toFloat()); VidroProfundo.tocavel(this) }
         }
         topo.addView(voltar, LinearLayout.LayoutParams(dp(40), dp(40)))
         val titulos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), 0, 0, 0) }
@@ -1470,10 +1502,10 @@ class PlaylistsActivity : AppCompatActivity() {
         caixa.addView(topo)
         val carregandoBarra = LinearProgressIndicator(this).apply { isIndeterminate = true; trackThickness = dp(3); trackCornerRadius = dp(2) }
         caixa.addView(carregandoBarra, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        val lista = LinearLayout(this).apply {
+        val lista = CaixaCartao(this).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(16).toFloat() }
-            clipToOutline = true
+            clipToOutline = !VidroProfundo.ligado
         }
         val rolar = ScrollView(this).apply { addView(lista) }
         caixa.addView(rolar, LinearLayout.LayoutParams(-1, dp(340)).apply { topMargin = dp(10) })
@@ -1608,7 +1640,7 @@ class PlaylistsActivity : AppCompatActivity() {
             "Voltar à ordem do site" to { fecharLista(); voltarOrdemDoSite(slug, nome) }
         ) else emptyList()) else emptyList()) + listOf<Pair<String, () -> Unit>>(
             "Remover da lista" to {
-                MaterialAlertDialogBuilder(this)
+                Janela(this)
                     .setTitle("Remover \"$nome\"?")
                     .setMessage(if (PcloudCurso.eh(slug)) "A pasta sai da lista (nada é apagado no pCloud). O progresso e os downloads continuam guardados; escolher a pasta de novo a traz de volta."
                         else if (Terabox.eh(slug)) "A playlist sai da lista (nada é apagado no TeraBox). O progresso continua guardado; criar a playlist da mesma pasta de novo a traz de volta."
@@ -1624,7 +1656,7 @@ class PlaylistsActivity : AppCompatActivity() {
                     .show()
             }
         )
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle(nome)
             .setItems(acoes.map { it.first }.toTypedArray()) { _, i -> acoes[i].second() }
             .show()
@@ -1636,7 +1668,7 @@ class PlaylistsActivity : AppCompatActivity() {
      * Lê o que já está guardado no aparelho; capítulo ainda não aberto pode ser buscado no site.
      */
     private fun copiarTitulos(slug: String, nome: String) {
-        val aviso = MaterialAlertDialogBuilder(this).setTitle("Lendo a playlist…").setMessage("Começando…").setCancelable(false).show()
+        val aviso = Janela(this).setTitle("Lendo a playlist…").setMessage("Começando…").setCancelable(false).show()
         Thread {
             val sb = StringBuilder()
             var total = 0
@@ -1671,7 +1703,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 if (isDestroyed) return@runOnUiThread
                 aviso.dismiss()
                 if (total == 0) {
-                    MaterialAlertDialogBuilder(this).setTitle("Nada para copiar")
+                    Janela(this).setTitle("Nada para copiar")
                         .setMessage(erroGeral?.message?.let { "Não deu para ler a playlist: $it" } ?: "Esta playlist ainda não tem vídeos guardados. Abra um capítulo e tente de novo.")
                         .setPositiveButton("OK", null).show()
                     return@runOnUiThread
@@ -1685,7 +1717,7 @@ class PlaylistsActivity : AppCompatActivity() {
 
     /** De onde vem o texto da organização: área de transferência ou arquivo .txt. */
     private fun pedirOrganizacao(slug: String) {
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Organizar por matéria")
             .setMessage("Use o texto de organização (matéria › tema › vídeos) que recebeu. " +
                 "Antes de aplicar, o app mostra quantos vídeos encontrou. Dá para voltar à ordem do site quando quiser.")
@@ -1713,7 +1745,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 if (isDestroyed) return@runOnUiThread
                 val r = c.getOrNull()
                 if (r == null || r.colocados == 0) {
-                    MaterialAlertDialogBuilder(this).setTitle("Não deu para organizar")
+                    Janela(this).setTitle("Não deu para organizar")
                         .setMessage(c.exceptionOrNull()?.message ?: ("Nenhum vídeo do texto foi encontrado nesta playlist. " +
                             "Confira se é o texto desta playlist (matérias com \"=== Nome ===\", temas numerados e os vídeos embaixo)."))
                         .setPositiveButton("OK", null).show()
@@ -1729,7 +1761,7 @@ class PlaylistsActivity : AppCompatActivity() {
                     "ficam no fim, em \"${QcOrganizacao.SEM_MATERIA}\".")
                 if (r.naoAchados.isNotEmpty()) sb.append("\n\n${r.naoAchados.size} ${if (r.naoAchados.size == 1) "título do texto não foi encontrado" else "títulos do texto não foram encontrados"}:\n" +
                     r.naoAchados.take(5).joinToString("\n") { "– " + it.take(70) } + if (r.naoAchados.size > 5) "\n…" else "")
-                MaterialAlertDialogBuilder(this).setTitle("Organizar a playlist?")
+                Janela(this).setTitle("Organizar a playlist?")
                     .setMessage(sb.toString())
                     .setPositiveButton("Organizar") { _, _ ->
                         runCatching { Qc.aplicarOrganizacao(this, slug, r) }
@@ -1746,7 +1778,7 @@ class PlaylistsActivity : AppCompatActivity() {
     }
 
     private fun voltarOrdemDoSite(slug: String, nome: String) {
-        MaterialAlertDialogBuilder(this).setTitle("Voltar à ordem do site?")
+        Janela(this).setTitle("Voltar à ordem do site?")
             .setMessage("\"$nome\" volta a ser uma lista única, na ordem do site. O progresso e os downloads continuam. " +
                 "Dá para organizar de novo depois.")
             .setPositiveButton("Voltar") { _, _ ->
@@ -1763,7 +1795,7 @@ class PlaylistsActivity : AppCompatActivity() {
     /** Lista pronta: copiar (listas comuns) ou salvar como .txt em Downloads (listas enormes). */
     private fun resultadoTitulos(slug: String, texto: String, total: Int) {
         val grande = texto.length > 400_000   // acima disso a área de transferência do Android pode recusar
-        val d = MaterialAlertDialogBuilder(this).setTitle("Lista de títulos ($total ${if (total == 1) "vídeo" else "vídeos"})")
+        val d = Janela(this).setTitle("Lista de títulos ($total ${if (total == 1) "vídeo" else "vídeos"})")
             .setMessage(texto.lineSequence().take(8).joinToString("\n") + if (total > 6) "\n…" else "")
             .setNeutralButton("Fechar", null)
             .setNegativeButton("Salvar .txt") { _, _ -> salvarTitulos(slug, texto) }
@@ -1805,7 +1837,7 @@ class PlaylistsActivity : AppCompatActivity() {
         val txt = runCatching { f.readText() }.getOrDefault("")
         f.delete()
         if (txt.isBlank()) return
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("O app fechou sozinho da última vez")
             .setMessage("Copie os detalhes e me envie para eu corrigir.\n\n" + txt.lineSequence().take(4).joinToString("\n"))
             .setPositiveButton("Copiar relatório") { _, _ ->

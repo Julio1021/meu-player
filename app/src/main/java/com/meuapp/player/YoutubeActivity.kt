@@ -21,7 +21,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import java.util.concurrent.Executors
 
@@ -165,7 +164,7 @@ class YoutubeActivity : AppCompatActivity() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(12), dp(9), dp(16), dp(9))
-        background = Ui.fundo(cor(R.color.mp_destaque), dp(22).toFloat())
+        background = Ui.cheio(this@YoutubeActivity, cor(R.color.mp_destaque), dp(22).toFloat())
         foreground = Ui.toqueSobre(cor(R.color.mp_destaque), dp(22).toFloat())
         isClickable = true
         contentDescription = "Adicionar playlist"
@@ -182,7 +181,7 @@ class YoutubeActivity : AppCompatActivity() {
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(dp(32), dp(56), dp(32), dp(24))
         addView(FrameLayout(this@YoutubeActivity).apply {
-            background = Ui.fundo(cor(R.color.mp_icone_fundo), dp(40).toFloat())
+            background = Ui.rebaixo(this@YoutubeActivity, cor(R.color.mp_icone_fundo), dp(40).toFloat())
             addView(ImageView(this@YoutubeActivity).apply {
                 setImageResource(R.drawable.ms_youtube); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone))
             }, FrameLayout.LayoutParams(dp(38), dp(38), Gravity.CENTER))
@@ -209,7 +208,7 @@ class YoutubeActivity : AppCompatActivity() {
             }
         }
         val caixa = FrameLayout(this).apply { setPadding(dp(22), dp(8), dp(22), 0); addView(campo) }
-        val d = MaterialAlertDialogBuilder(this)
+        val d = Janela(this)
             .setTitle("Adicionar playlist")
             .setMessage("Cole o link da playlist do YouTube (pública ou não listada).")
             .setView(caixa)
@@ -253,7 +252,7 @@ class YoutubeActivity : AppCompatActivity() {
                         if (antiga == null) lista.post { lista.smoothScrollToPosition((itens.size - 1).coerceAtLeast(0)) }
                     }
                 }.onFailure { e ->
-                    if (!silencioso) MaterialAlertDialogBuilder(this)
+                    if (!silencioso) Janela(this)
                         .setTitle("Não consegui ler a playlist")
                         .setMessage((e as? YouTube.Falha)?.message ?: "Confira a internet e tente de novo.")
                         .setPositiveButton("Tentar de novo") { _, _ -> buscar(id, false) }
@@ -286,7 +285,7 @@ class YoutubeActivity : AppCompatActivity() {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/playlist?list=${p.id}"))) }
         }
         acoes += "Remover" to { remover(p) }
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle(p.nome)
             .setItems(acoes.map { it.first }.toTypedArray()) { _, i -> acoes[i].second() }
             .show()
@@ -301,7 +300,7 @@ class YoutubeActivity : AppCompatActivity() {
 
     private fun renomear(p: YtPlaylist) {
         val campo = EditText(this).apply { setText(p.nome); setSelection(text.length); isSingleLine = true }
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Renomear")
             .setView(FrameLayout(this).apply { setPadding(dp(22), dp(8), dp(22), 0); addView(campo) })
             .setPositiveButton("Salvar") { _, _ ->
@@ -313,7 +312,7 @@ class YoutubeActivity : AppCompatActivity() {
     }
 
     private fun remover(p: YtPlaylist) {
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Remover \"${p.nome}\"?")
             .setMessage("A playlist sai do app. Os vídeos continuam no YouTube.")
             .setPositiveButton("Remover") { _, _ ->
@@ -364,6 +363,7 @@ class YoutubeActivity : AppCompatActivity() {
                 clipToOutline = true
             }
             quadro.addView(ImageView(ctx).apply { tag = "mini"; scaleType = ImageView.ScaleType.CENTER_CROP }, FrameLayout.LayoutParams(-1, -1))
+            Ui.encaixar(quadro, dp(10).toFloat())
             quadro.addView(TextView(ctx).apply {
                 tag = "qtd"; textSize = 11f; setTextColor(0xFFFFFFFF.toInt()); setTypeface(typeface, android.graphics.Typeface.BOLD)
                 background = Ui.fundo(0xCC000000.toInt(), dp(6).toFloat())
@@ -376,7 +376,7 @@ class YoutubeActivity : AppCompatActivity() {
             textos.addView(Ui.texto(ctx, "", 12.5f, R.color.mp_destaque).apply { tag = "seguir"; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
             textos.addView(LinearProgressIndicator(ctx).apply {
                 tag = "prog"; max = 1000; trackThickness = dp(4); trackCornerRadius = dp(2)
-                setIndicatorColor(cor(R.color.mp_destaque)); trackColor = cor(R.color.mp_superficie2)
+                setIndicatorColor(cor(R.color.mp_destaque)); trackColor = Ui.trilho(ctx)
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
             cartao.addView(textos, LinearLayout.LayoutParams(0, -2, 1f))
             cartao.addView(ImageButton(ctx).apply {

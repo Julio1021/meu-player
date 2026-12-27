@@ -116,7 +116,7 @@ class MainActivity : AppCompatActivity() {
         itens += (if (onde.isEmpty()) "Adicionar à playlist…" else "Adicionar a outra playlist…") to {
             escolherPlaylistQc(id, titulo, nomePagina, caminho, onde.map { it.first }.toSet())
         }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle(titulo.take(120))
             .setItems(itens.map { it.first }.toTypedArray()) { _, i -> itens[i].second() }
             .setNegativeButton("Fechar", null)
@@ -127,7 +127,7 @@ class MainActivity : AppCompatActivity() {
         // a última playlist usada vem primeiro (a lista de cursos já está nessa ordem)
         val existentes = CursoApi.cursos(this).filter { Qc.ehMaterial(it.first) && it.first !in jaEm }
         val opcoes = existentes.map { it.second.ifBlank { it.first } } + "+ Nova playlist: $nomePagina"
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Adicionar a qual playlist?")
             .setItems(opcoes.toTypedArray()) { _, i ->
                 val (chave, nome, nomeMostrado) = if (i < existentes.size)

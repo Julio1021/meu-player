@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- texto e ícone sobre o botão branco do Vidro Profundo -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false" android:color="#80131416" />
+    <item android:color="#131416" />
+</selector>

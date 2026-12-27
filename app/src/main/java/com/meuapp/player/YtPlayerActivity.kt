@@ -27,7 +27,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * Tela do player das playlists do YouTube: usa o player oficial (incorporado) e
@@ -173,21 +172,28 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         conteudo.addView(TextView(this).apply {
             text = "Abrir no app do YouTube"
             textSize = 13f; setTypeface(typeface, Typeface.BOLD)
-            setTextColor(cor(R.color.mp_destaque))
+            setTextColor(Ui.corLamina(this@YtPlayerActivity, R.color.mp_destaque))
             setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ms_youtube, 0, 0, 0)
             compoundDrawablePadding = dp(6)
-            compoundDrawableTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
+            compoundDrawableTintList = ColorStateList.valueOf(Ui.corLamina(this@YtPlayerActivity, R.color.mp_destaque))
             gravity = Gravity.CENTER_VERTICAL
-            background = android.graphics.drawable.GradientDrawable().apply {
+            background = if (VidroProfundo.ligado) VidroProfundo.botao(this@YtPlayerActivity, dp(18).toFloat())
+            else android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = dp(18).toFloat()
                 setStroke(dp(1), (cor(R.color.mp_destaque) and 0x00FFFFFF) or 0x66000000)
             }
             foreground = toque()
+            VidroProfundo.tocavel(this)
             setPadding(dp(12), dp(7), dp(14), dp(7))
             setOnClickListener { abrirNoYoutube() }
         }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(18), dp(10), 0, 0) })
 
-        val acoes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(6), dp(14), dp(6), dp(2)) }
+        val profundo = VidroProfundo.ligado
+        val acoes = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setPadding(dp(6), dp(14), dp(6), dp(2))
+            // como no player da playlist: as funções ficam numa placa
+            if (profundo) { background = Ui.cartao(this@YtPlayerActivity, 26f); setPadding(dp(6), dp(10), dp(6), dp(8)) }
+        }
         fun acao(icone: Int, nome: String, f: () -> Unit): Acao {
             val i = ImageView(this).apply { setImageResource(icone) }
             val r = TextView(this).apply {
@@ -198,10 +204,12 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
             val cx = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(dp(2), dp(6), dp(2), dp(6))
-                background = toque(); isClickable = true
+                if (!profundo) background = toque()
+                isClickable = true
                 setOnClickListener { f() }
             }
             val circulo = FrameLayout(this)
+            if (profundo) VidroProfundo.toque(circulo)
             circulo.addView(i, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
             cx.addView(circulo, LinearLayout.LayoutParams(dp(46), dp(46)))
             cx.addView(r, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
@@ -214,7 +222,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         aRepetir = acao(R.drawable.ms_repetir, "Repetir") { alternarRepetir() }
         aTimer = acao(R.drawable.ms_timer, "Timer") { escolherTimer() }
         aFundo = acao(R.drawable.ms_segundo_plano, "2º plano") { alternarFundo() }
-        conteudo.addView(acoes)
+        if (profundo) conteudo.addView(acoes, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(14), dp(12), dp(6)) }) else conteudo.addView(acoes)
         // o que está ligado agora, por extenso
         resumoAtivos = Ui.texto(this, "", 12.5f, R.color.mp_destaque, true).apply {
             gravity = Gravity.CENTER; setPadding(dp(18), dp(6), dp(18), 0)
@@ -331,7 +339,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
     private fun nomeVelocidade(v: Float) = (if (v % 1f == 0f) v.toInt().toString() else v.toString().replace(".", ",")) + "x"
 
     private fun escolherVelocidade() {
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Velocidade")
             .setSingleChoiceItems(velocidades.map { nomeVelocidade(it) + if (it == 1f) "  (normal)" else "" }.toTypedArray(),
                 velocidades.indexOf(m.velocidade)) { d, i ->
@@ -346,7 +354,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
     /** A mesma escolha de qualidade das outras playlists (fica salva para todas). */
     private fun escolherQualidade() {
         val rede = if (Qualidade.redeMedida(this)) "dados móveis" else "Wi-Fi"
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Qualidade  ·  agora: ${Qualidade.nome(Qualidade.efetiva(this)).lowercase()} ($rede)")
             .setSingleChoiceItems(Qualidade.descricoes(this), Qualidade.modos.indexOf(Qualidade.modo(this))) { d, i ->
                 Qualidade.definir(this, Qualidade.modos[i])
@@ -379,7 +387,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         val opcoes = (if (ativo) listOf("Desligar o timer" to -2) else emptyList()) + listOf(
             "15 minutos" to 15, "30 minutos" to 30, "45 minutos" to 45, "1 hora" to 60, "1 hora e meia" to 90, "Fim deste vídeo" to -1
         )
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Timer de suspensão")
             .setItems(opcoes.map { it.first }.toTypedArray()) { _, i ->
                 val (nome, v) = opcoes[i]
@@ -410,6 +418,16 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
      * Desligado: só o contorno, ícone e texto apagados. Não tem como confundir.
      */
     private fun pinte(a: Acao, texto: String, ativa: Boolean, corAtiva: Int = R.color.mp_destaque) {
+        // Vidro Profundo: ligado é uma peça limão com o ícone escuro; desligado, uma lâmina de vidro
+        if (VidroProfundo.ligado) {
+            a.rotulo.text = texto
+            a.rotulo.setTextColor(cor(if (ativa) R.color.mp_destaque else R.color.mp_texto2))
+            a.rotulo.setTypeface(Ui.fonteTexto(this), if (ativa) Typeface.BOLD else Typeface.NORMAL)
+            a.icone.imageTintList = ColorStateList.valueOf(if (ativa) VidroProfundo.TINTA else cor(R.color.mp_texto))
+            a.circulo.background = if (ativa) VidroProfundo.gema(this, VidroProfundo.LIMAO, dp(23).toFloat()) else VidroProfundo.botao(this, dp(23).toFloat())
+            (a.circulo.parent as? View)?.contentDescription = "${a.nome}: $texto, ${if (ativa) "ligado" else "desligado"}"
+            return
+        }
         // tema com cor própria para "ligado" (Constância): círculo no limão forte, ícone preto
         val forte = App.brilho.ativo
         if (forte != null && ativa && corAtiva != R.color.mp_erro) {
@@ -483,10 +501,10 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
             setPadding(dp(18), dp(4), dp(18), dp(2))
         })
         listaView.addView(Ui.rotulo(this, "Vídeos").apply { setPadding(dp(18), dp(10), dp(18), dp(7)) })
-        val cartao = LinearLayout(this).apply {
+        val cartao = CaixaCartao(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cartaoLista(this@YtPlayerActivity, destacado = true)
-            clipToOutline = true
+            background = Ui.cartaoLista(this@YtPlayerActivity, destacado = !VidroProfundo.ligado)
+            clipToOutline = !VidroProfundo.ligado
         }
         linhaAtual = null
         playlist.videos.forEachIndexed { i, v ->
@@ -515,7 +533,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(7), dp(14), dp(7))
-            if (eAtual) { setBackgroundColor(Ui.corAtivo(this@YtPlayerActivity)); foreground = toque() } else background = toque()
+            if (eAtual) { background = Ui.linhaAtual(this@YtPlayerActivity); foreground = toque() } else background = toque()
             isClickable = true
             setOnClickListener { m.irPara(i) }
         }

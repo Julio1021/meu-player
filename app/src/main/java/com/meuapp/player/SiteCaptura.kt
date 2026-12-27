@@ -379,7 +379,7 @@ internal fun MainActivity.iniciarInvestigacao() {
     principal.postDelayed(concluirInvestigacao, 90_000) // limite
     webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null)
     webView.reload()
-    com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    Janela(this)
         .setTitle("Investigando o vídeo")
         .setMessage("A página foi recarregada.\n\nDê play na aula e deixe tocar. Em uns 15 segundos o relatório abre sozinho.")
         .setPositiveButton("Ok", null)
@@ -433,7 +433,7 @@ internal fun MainActivity.concluirInvestigacao() {
 internal fun MainActivity.iniciarInvestigacaoConcluir() {
     webView.evaluateJavascript("(window.__mpEscritas||[]).length=0;" +
         "try{sessionStorage.removeItem('mpEsc');sessionStorage.setItem('mpInvIni',String(Date.now()))}catch(e){}", null)
-    com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    Janela(this)
         .setTitle("Investigar \"aula concluída\"")
         .setMessage("1. Abra no site a página de uma aula.\n\n" +
             "2. Marque UMA aula como concluída — no Carreiras Jurídicas é a caixinha \"Concluído\" ao lado do item no menu de aulas. Espere 2 segundos.\n\n" +
@@ -447,7 +447,7 @@ internal fun MainActivity.iniciarInvestigacaoConcluir() {
         "Investigando: marque e desmarque uma aula", com.google.android.material.snackbar.Snackbar.LENGTH_INDEFINITE)
         .setAction("Gerar relatório") { concluirInvestigacaoConcluir() }
         .apply {
-            setBackgroundTint(App.brilho.superficieSolida)
+            Ui.vestirAviso(this)
             setTextColor(Ui.cor(this@iniciarInvestigacaoConcluir, R.color.mp_texto))
             setActionTextColor(Ui.corAcaoAviso(this@iniciarInvestigacaoConcluir))
             show()
@@ -568,7 +568,7 @@ internal fun MainActivity.investigarOk() {
 internal fun MainActivity.criarPlaylistTerabox(url: String?) {
     if (isDestroyed || isFinishing) return
     val pasta = Terabox.pastaDaUrl(url)
-    fun janela() = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    fun janela() = Janela(this)
     if (pasta == null) {
         janela().setTitle("Entre numa pasta").setMessage("Abra no TeraBox a pasta com as aulas (a de um curso ou matéria) e toque de novo.").setPositiveButton("Ok", null).show()
         return

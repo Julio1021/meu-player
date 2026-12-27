@@ -102,7 +102,7 @@ internal fun MainActivity.mostrarQualidades(
     val ordenadas = opcoes.sortedWith(
         compareByDescending<MainActivity.Opcao> { it.altura }.thenByDescending { it.original }.thenByDescending { it.taxa }
     )
-    com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    Janela(this)
         .setTitle("Qualidade do download")
         .setItems(ordenadas.mapIndexed { i, o -> (if (i == 0) "★ " else "") + o.rotulo }.toTypedArray()) { _, i ->
             ordenadas[i].aplicar(pedido)
@@ -123,7 +123,7 @@ internal fun MainActivity.janelaCarregando(titulo: String, sub: String): android
         isIndeterminate = true
         trackCornerRadius = Ui.dp(context, 4f)
     }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(this@janelaCarregando, 18f) })
-    return com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    return Janela(this)
         .setTitle(titulo)
         .setView(corpo)
         .setCancelable(true)
@@ -149,7 +149,7 @@ internal fun MainActivity.iniciarDownload(pedido: JSONObject, info: String? = nu
         setPadding(margem, margem / 2, margem, 0)
         addView(campo)
     }
-    val construtor = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    val construtor = Janela(this)
         .setTitle("Nome do download")
         .setView(caixa)
         .setPositiveButton("Baixar") { _, _ ->
@@ -230,7 +230,7 @@ internal fun MainActivity.aoBaixarDoSite(url: String, ua: String, disposicao: St
 
 /** Aba "Baixar": painel com as formas de baixar os vídeos desta página. */
 fun MainActivity.acaoBaixar() {
-    val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+    val folha = Folha(this)
     val corpo = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.VERTICAL
         setPadding(Ui.dp(context, 8f), Ui.dp(context, 4f), Ui.dp(context, 8f), Ui.dp(context, 24f))
@@ -252,7 +252,7 @@ fun MainActivity.acaoBaixar() {
         val ic = android.widget.ImageView(this).apply {
             setImageResource(icone)
             imageTintList = android.content.res.ColorStateList.valueOf(Ui.cor(context, R.color.mp_destaque))
-            background = Ui.fundo(Ui.cor(context, R.color.mp_destaque_suave), Ui.dp(context, 14f).toFloat())
+            background = Ui.rebaixo(context, Ui.cor(context, R.color.mp_destaque_suave), Ui.dp(context, 14f).toFloat())
             setPadding(Ui.dp(context, 10f), Ui.dp(context, 10f), Ui.dp(context, 10f), Ui.dp(context, 10f))
         }
         linha.addView(ic, android.widget.LinearLayout.LayoutParams(Ui.dp(this, 44f), Ui.dp(this, 44f)))

@@ -101,11 +101,14 @@ class SaudeActivity : AppCompatActivity() {
         topo.addView(ImageButton(this).apply {
             setImageResource(R.drawable.ms_voltar)
             imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_texto))
-            background = android.util.TypedValue().let { tv ->
+            background = if (VidroProfundo.ligado) VidroProfundo.botao(this@SaudeActivity, dp(21).toFloat())
+            else android.util.TypedValue().let { tv ->
                 theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
             contentDescription = "Voltar"
             setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(4) })
+            VidroProfundo.tocavel(this)
+        }, if (VidroProfundo.ligado) LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(12) }
+            else LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(4) })
         topo.addView(Ui.texto(this, "Saúde dos sites", 26f, R.color.mp_texto, true), LinearLayout.LayoutParams(0, -2, 1f))
         corpo.addView(topo)
         corpo.addView(Ui.texto(this, "Testa de verdade, com o seu login, cada site que você usa: a lista de aulas, os vídeos, " +
@@ -247,7 +250,7 @@ class SaudeActivity : AppCompatActivity() {
         val vetor = resources.getResourceEntryName(id).startsWith("ms_")
         if (vetor) {
             imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_icone))
-            background = Ui.fundo(cor(R.color.mp_icone_fundo), dp(12).toFloat())
+            background = Ui.rebaixo(this@SaudeActivity, cor(R.color.mp_icone_fundo), dp(12).toFloat())
             setPadding(dp(9), dp(9), dp(9), dp(9))
         } else {
             scaleType = ImageView.ScaleType.CENTER_CROP

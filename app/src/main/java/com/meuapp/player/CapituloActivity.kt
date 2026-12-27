@@ -137,24 +137,30 @@ class CapituloActivity : AppCompatActivity() {
         progressoTxt = null; progressoBarra = null
 
         // barra de cima
+        val profundo = VidroProfundo.ligado
         val topo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         fun icone(id: Int, desc: String, acao: () -> Unit) = ImageButton(this).apply {
             setImageResource(id)
             imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto))
-            background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
+            background = if (profundo) VidroProfundo.botao(this@CapituloActivity, dp(22).toFloat())
+                else TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
             contentDescription = desc
             setOnClickListener { acao() }
+            VidroProfundo.tocavel(this)
         }
-        topo.addView(icone(R.drawable.ms_voltar, "Voltar") { finish() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        // os botões de vidro têm corpo: ganham um respiro entre eles
+        fun lugar(primeiro: Boolean = false) = if (profundo) LinearLayout.LayoutParams(dp(42), dp(42)).apply { if (!primeiro) leftMargin = dp(8) }
+            else LinearLayout.LayoutParams(dp(44), dp(44))
+        topo.addView(icone(R.drawable.ms_voltar, "Voltar") { finish() }, lugar(primeiro = true))
         // de qual curso/site é o capítulo: logotipo + nome do curso
         val nomeCursoTopo = CursoApi.cursos(this).firstOrNull { it.first == slug }?.second?.takeIf { it.isNotBlank() && it != slug && !it.startsWith("ec-") && !it.startsWith("qc-") && !it.startsWith("gr-") && !it.startsWith("pc-") }
-        val origem = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), 0, dp(8), 0) }
+        val origem = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(if (profundo) 12 else 2), 0, dp(8), 0) }
         origem.addView(Plataforma.selo(this, slug, 22), LinearLayout.LayoutParams(dp(22), dp(22)))
         origem.addView(Ui.texto(this, nomeCursoTopo ?: Plataforma.de(slug).nome, 13f, R.color.mp_texto2).apply {
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(8), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         topo.addView(origem, LinearLayout.LayoutParams(0, -2, 1f))
-        if (secoes != null) topo.addView(icone(R.drawable.ms_atualizar, "Atualizar") { carregar(atualizar = true) }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        if (secoes != null) topo.addView(icone(R.drawable.ms_atualizar, "Atualizar") { carregar(atualizar = true) }, lugar())
         if (secoes?.any { it.videos.isNotEmpty() } == true) {
             lateinit var mais: ImageButton
             mais = icone(R.drawable.ms_mais_opcoes, "Mais opções") {
@@ -177,9 +183,9 @@ class CapituloActivity : AppCompatActivity() {
                     }
                 }.show()
             }
-            topo.addView(mais, LinearLayout.LayoutParams(dp(44), dp(44)))
+            topo.addView(mais, lugar())
         }
-        corpo.addView(topo, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = -dp(8) })
+        corpo.addView(topo, LinearLayout.LayoutParams(-1, -2).apply { if (profundo) bottomMargin = dp(8) else leftMargin = -dp(8) })
 
         val c = cap
         val s = secoes
@@ -225,7 +231,7 @@ class CapituloActivity : AppCompatActivity() {
         if (videos.isEmpty()) {
             val c2 = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = Ui.fundo(cor(R.color.mp_alerta_suave), dp(18).toFloat())
+                background = Ui.cartaoAviso(this@CapituloActivity, R.color.mp_alerta_suave, 18f)
                 setPadding(dp(16), dp(14), dp(16), dp(14))
             }
             c2.addView(Ui.texto(this, if (c?.itensComVideo?.isEmpty() == true && !Terabox.eh(slug)) "Este capítulo não tem vídeos" else "Não encontrei os vídeos deste capítulo", 16f, R.color.mp_texto, true))
@@ -281,10 +287,10 @@ class CapituloActivity : AppCompatActivity() {
         corpo.addView(Ui.texto(this, "Materiais  ·  ${lista.size}", 16f, R.color.mp_texto, true).apply {
             setPadding(dp(2), dp(22), 0, dp(8))
         })
-        val cartao = LinearLayout(this).apply {
+        val cartao = CaixaCartao(this).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cartaoLista(this@CapituloActivity).apply { cornerRadius = dp(16).toFloat() }
-            clipToOutline = true
+            clipToOutline = !VidroProfundo.ligado
         }
         lista.forEachIndexed { i, (nome, bytes, link) ->
             if (i > 0) cartao.addView(Ui.divisorLista(this))
@@ -345,9 +351,12 @@ class CapituloActivity : AppCompatActivity() {
         val heroi = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(4), 0, dp(14)) }
         val anel = FrameLayout(this)
         val animarAnel = !animouEntrada
-        anel.addView(com.google.android.material.progressindicator.CircularProgressIndicator(this).apply {
+        val alvoAnel = if (terminou) 100 else pct.coerceAtLeast(if (feitos > 0) 2 else 0)
+        if (VidroProfundo.ligado) anel.addView(AnelVidro(this, 8f, 5.5f, cor(if (terminou) R.color.mp_ok else R.color.mp_destaque)).apply {
+            definir(alvoAnel / 100f, animarAnel, 180)
+        }, FrameLayout.LayoutParams(dp(66), dp(66), Gravity.CENTER))
+        else anel.addView(com.google.android.material.progressindicator.CircularProgressIndicator(this).apply {
             isIndeterminate = false; max = 100
-            val alvoAnel = if (terminou) 100 else pct.coerceAtLeast(if (feitos > 0) 2 else 0)
             // na primeira vez, o anel enche até o progresso
             if (animarAnel && alvoAnel > 0) { progress = 0; postDelayed({ setProgressCompat(alvoAnel, true) }, 180) } else progress = alvoAnel
             indicatorSize = dp(66); trackThickness = dp(6); trackCornerRadius = dp(3)
@@ -398,7 +407,7 @@ class CapituloActivity : AppCompatActivity() {
         val botao = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.fundo(cor(R.color.mp_destaque), dp(26).toFloat())
+            background = Ui.cheio(this@CapituloActivity, cor(R.color.mp_destaque), dp(26).toFloat())
             foreground = Ui.toqueSobre(cor(R.color.mp_destaque), dp(26).toFloat())
             setPadding(dp(18), dp(10), dp(18), dp(10))
             minimumHeight = dp(58)
@@ -448,10 +457,11 @@ class CapituloActivity : AppCompatActivity() {
             val todas = s.all { abertaPadrao(it) }
             barra.addView(TextView(this).apply {
                 text = if (todas) "Recolher tudo" else "Expandir tudo"
-                textSize = 13f; setTextColor(cor(R.color.mp_destaque)); setTypeface(typeface, android.graphics.Typeface.BOLD)
-                background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(14).toFloat())
+                textSize = 13f; setTextColor(Ui.corLamina(this@CapituloActivity, R.color.mp_destaque)); setTypeface(typeface, android.graphics.Typeface.BOLD)
+                background = Ui.lamina(this@CapituloActivity, cor(R.color.mp_destaque_suave), dp(14).toFloat())
                 setPadding(dp(12), dp(6), dp(12), dp(6))
                 contentDescription = text
+                VidroProfundo.tocavel(this)
                 setOnClickListener {
                     val abrir = text == "Expandir tudo"
                     controles.forEach { (id, conteudo, seta) ->
@@ -494,10 +504,11 @@ class CapituloActivity : AppCompatActivity() {
             }
             // mesmo visual da lista do player: contorno grosso, linhas inteiras e o último assistido em destaque
             val temUltimo = sec.videos.any { it.id == ultimo }
-            val cartao = LinearLayout(this).apply {
+            val cartao = CaixaCartao(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = Ui.cartaoLista(this@CapituloActivity, temUltimo)
-                clipToOutline = true
+                // no Vidro Profundo quem acende é a linha, não o cartão inteiro
+                background = Ui.cartaoLista(this@CapituloActivity, temUltimo && !VidroProfundo.ligado)
+                clipToOutline = !VidroProfundo.ligado
                 visibility = if (aberta) View.VISIBLE else View.GONE
             }
             // seção muito longa: mostra o começo (e até o último assistido) e um "mostrar todos"
@@ -598,7 +609,7 @@ class CapituloActivity : AppCompatActivity() {
             caixa.addView(LinearProgressIndicator(this).apply {
                 max = total * 100; progress = baixados * 100 + atual
                 trackThickness = dp(4); trackCornerRadius = dp(2)
-                setIndicatorColor(cor(R.color.mp_destaque)); trackColor = cor(R.color.mp_superficie2)
+                setIndicatorColor(cor(R.color.mp_destaque)); trackColor = Ui.trilho(this@CapituloActivity)
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         }
         Ui.afundar(caixa)
@@ -620,7 +631,7 @@ class CapituloActivity : AppCompatActivity() {
     }
 
     private fun opcoesFila(videos: List<VideoAula>) {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Baixando o capítulo")
             .setItems(arrayOf("Ver em Downloads", "Cancelar os que faltam")) { _, i ->
                 if (i == 0) BarraNavegacao.ir(this, R.id.nav_downloads)
@@ -724,7 +735,7 @@ class CapituloActivity : AppCompatActivity() {
                 if (dados != null && !pelosDados) " — baixa no Wi-Fi" else " de downloads")
             montar()
         }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Baixar o capítulo")
             .setView(v)
             .setPositiveButton(if (dados != null) "No Wi-Fi" else "Baixar ${faltam.size}") { _, _ -> baixar(false) }
@@ -736,7 +747,7 @@ class CapituloActivity : AppCompatActivity() {
     /** Lê o conteúdo completo de algumas seções e monta o relatório dos nomes. */
     private fun investigarNomes() {
         val c = cap ?: return
-        val janela = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        val janela = Janela(this)
             .setTitle("Investigando os nomes")
             .setMessage("Lendo o conteúdo das seções…")
             .setCancelable(false)
@@ -751,7 +762,7 @@ class CapituloActivity : AppCompatActivity() {
                 if (isFinishing) return@runOnUiThread
                 getSystemService(android.content.ClipboardManager::class.java)
                     .setPrimaryClip(android.content.ClipData.newPlainText("Investigação", texto))
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                Janela(this)
                     .setTitle("Relatório copiado")
                     .setMessage("Cole aqui na conversa para eu ajustar os nomes.")
                     .setPositiveButton("Ok", null)
@@ -771,7 +782,7 @@ class CapituloActivity : AppCompatActivity() {
             setPadding(dp(6), dp(9), dp(14), dp(9))
             isClickable = true
             val toque = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
-            if (ultimo) { setBackgroundColor(Ui.corAtivo(this@CapituloActivity)); foreground = toque } else background = toque
+            if (ultimo) { background = Ui.linhaAtual(this@CapituloActivity); foreground = toque } else background = toque
             setOnClickListener { tocar(v.id) }
             if (Vk.eh(slug)) setOnLongClickListener { menuVideo(sec, v); true }
         }
@@ -825,7 +836,7 @@ class CapituloActivity : AppCompatActivity() {
         if (!e.concluido && e.posicao > 5000 && v.duracao > 0) t.addView(LinearProgressIndicator(this).apply {
             max = v.duracao; progress = (e.posicao / 1000).toInt().coerceAtMost(v.duracao)
             trackThickness = dp(3); trackCornerRadius = dp(2)
-            setIndicatorColor(cor(R.color.mp_destaque)); trackColor = cor(R.color.mp_superficie2)
+            setIndicatorColor(cor(R.color.mp_destaque)); trackColor = Ui.trilho(this@CapituloActivity)
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         l.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
         // duração: sempre que conhecida (a do site, a descoberta ou a medida ao tocar)

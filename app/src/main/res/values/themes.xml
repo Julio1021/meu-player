@@ -405,6 +405,137 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
     </style>
+    <!-- ===== Vidro Profundo: o vidro com profundidade do app Carteira =====
+         As peças (placas, rebaixos, botões em relevo) são desenhadas em VidroProfundo.kt e VidroPecas.kt; aqui
+         ficam as cores do Material e os estilos que usam essas peças. Botão principal branco com texto escuro,
+         botão de contorno em lâmina de vidro, interruptor em canaleta com gel limão -->
+    <style name="Theme.MeuPlayer.T.Profundo" parent="Theme.MeuPlayer">
+        <item name="colorPrimary">#C2F23C</item>
+        <item name="colorOnPrimary">#131416</item>
+        <item name="colorPrimaryContainer">#2E3036</item>
+        <item name="colorOnPrimaryContainer">#F4F4F5</item>
+        <item name="colorSecondary">#C2F23C</item>
+        <item name="colorOnSecondary">#131416</item>
+        <item name="colorSecondaryContainer">#38C2F23C</item>
+        <item name="colorOnSecondaryContainer">#E9FFC4</item>
+        <item name="colorTertiary">#C2F23C</item>
+        <item name="colorSurface">#1E2024</item>
+        <item name="colorOnSurface">#F4F4F5</item>
+        <item name="colorOnSurfaceVariant">#AEB0B8</item>
+        <item name="colorSurfaceContainer">#1E2024</item>
+        <item name="colorSurfaceContainerLow">#191A1D</item>
+        <item name="colorSurfaceContainerLowest">#141518</item>
+        <item name="colorSurfaceContainerHigh">#1E2024</item>
+        <item name="colorSurfaceContainerHighest">#2A2C31</item>
+        <item name="colorSurfaceVariant">#2A2C31</item>
+        <item name="colorOutline">#40FFFFFF</item>
+        <item name="colorOutlineVariant">#1FFFFFFF</item>
+        <item name="colorError">#FF7A7A</item>
+        <item name="android:colorBackground">#101113</item>
+        <item name="android:windowBackground">#101113</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="android:windowAnimationStyle">@style/Animacao.Profundo</item>
+        <item name="materialAlertDialogTheme">@style/Profundo.Dialogo</item>
+        <item name="bottomSheetDialogTheme">@style/Profundo.Folha</item>
+        <item name="materialButtonStyle">@style/Profundo.Botao</item>
+        <item name="materialButtonOutlinedStyle">@style/Profundo.Contorno</item>
+        <item name="materialSwitchStyle">@style/Profundo.Interruptor</item>
+        <item name="sliderStyle">@style/Profundo.Barra</item>
+        <item name="textInputStyle">@style/Profundo.Campo</item>
+        <item name="android:popupMenuStyle">@style/Profundo.Menu</item>
+        <item name="popupMenuStyle">@style/Profundo.Menu</item>
+    </style>
+    <style name="Theme.MeuPlayer.T.Profundo.Video" parent="Theme.MeuPlayer.T.Profundo">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+    </style>
+
+    <!-- telas em profundidade: a nova desliza por cima e a de trás recua e escurece -->
+    <style name="Animacao.Profundo" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/vidro_entra</item>
+        <item name="android:activityOpenExitAnimation">@anim/vidro_recua</item>
+        <item name="android:activityCloseEnterAnimation">@anim/vidro_volta</item>
+        <item name="android:activityCloseExitAnimation">@anim/vidro_sai</item>
+    </style>
+
+    <style name="Profundo.Dialogo" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="android:backgroundDimAmount">0.52</item>
+        <item name="android:windowAnimationStyle">@style/Profundo.Dialogo.Movimento</item>
+    </style>
+    <style name="Profundo.Dialogo.Movimento" parent="">
+        <item name="android:windowEnterAnimation">@anim/vidro_dialogo_abre</item>
+        <item name="android:windowExitAnimation">@anim/vidro_dialogo_fecha</item>
+    </style>
+    <style name="Profundo.Folha" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="android:backgroundDimAmount">0.52</item>
+        <item name="bottomSheetStyle">@style/Profundo.Folha.Corpo</item>
+    </style>
+    <!-- sem fundo do Material: a placa é posta por Folha (VidroJanelas.kt) -->
+    <style name="Profundo.Folha.Corpo" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="android:background">@android:color/transparent</item>
+        <item name="backgroundTint">@null</item>
+        <item name="shapeAppearance">@null</item>
+        <item name="shapeAppearanceOverlay">@null</item>
+    </style>
+
+    <style name="Profundo.Botao" parent="Botao">
+        <item name="android:background">@drawable/vidro_botao_branco</item>
+        <item name="backgroundTint">@null</item>
+        <item name="android:textColor">@color/vidro_sobre_branco</item>
+        <item name="iconTint">@color/vidro_sobre_branco</item>
+        <item name="android:stateListAnimator">@animator/vidro_tecla</item>
+        <item name="elevation">0dp</item>
+    </style>
+    <style name="Profundo.Contorno" parent="Botao.Contorno">
+        <item name="android:background">@drawable/vidro_botao_lamina</item>
+        <item name="backgroundTint">@null</item>
+        <item name="strokeWidth">0dp</item>
+        <item name="android:textColor">@color/vidro_sobre_lamina</item>
+        <item name="iconTint">@color/vidro_sobre_lamina</item>
+        <item name="android:stateListAnimator">@animator/vidro_tecla</item>
+        <item name="elevation">0dp</item>
+    </style>
+
+    <style name="Profundo.Interruptor" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="android:thumb">@drawable/vidro_chave_botao</item>
+        <item name="track">@drawable/vidro_chave_trilho</item>
+        <item name="thumbTint">@null</item>
+        <item name="trackTint">@null</item>
+        <item name="thumbIcon">@null</item>
+        <item name="trackDecoration">@null</item>
+        <item name="trackDecorationTint">@null</item>
+    </style>
+
+    <!-- barra deslizante: canaleta escura com o gel limão (o cursor branco é posto na tela) -->
+    <style name="Profundo.Barra" parent="Widget.Material3.Slider">
+        <item name="trackColorActive">#C2F23C</item>
+        <item name="trackColorInactive">#99000000</item>
+        <item name="tickColorActive">@android:color/transparent</item>
+        <item name="tickColorInactive">@android:color/transparent</item>
+        <item name="thumbColor">#F4F4F5</item>
+        <item name="haloColor">#2EC2F23C</item>
+        <item name="trackHeight">10dp</item>
+        <item name="thumbWidth">24dp</item>
+        <item name="thumbHeight">24dp</item>
+        <item name="thumbTrackGapSize">0dp</item>
+        <item name="trackStopIndicatorSize">0dp</item>
+    </style>
+
+    <!-- campo de texto: rebaixo escuro, com o contorno limão quando está em uso -->
+    <style name="Profundo.Campo" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="boxBackgroundColor">#59000000</item>
+        <item name="boxCornerRadiusTopStart">14dp</item>
+        <item name="boxCornerRadiusTopEnd">14dp</item>
+        <item name="boxCornerRadiusBottomStart">14dp</item>
+        <item name="boxCornerRadiusBottomEnd">14dp</item>
+    </style>
+
+    <style name="Profundo.Menu" parent="Widget.Material3.PopupMenu">
+        <item name="android:popupBackground">@drawable/vidro_menu</item>
+        <item name="android:popupElevation">0dp</item>
+    </style>
     <!-- Vidro Premium: vidro lapidado sobre azul-petróleo. Botão principal branco-gelo com
          texto azul-noite; menta só no progresso, no que está ligado e nos interruptores;
          diálogos e folhas em vidro azul-noite -->

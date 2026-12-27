@@ -64,7 +64,7 @@ class BarraSite(
     }
     private val pilula = LinearLayout(act).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        background = Ui.fundo(cor(R.color.mp_superficie2), dp(22).toFloat())
+        background = Ui.rebaixo(act, cor(R.color.mp_superficie2), dp(22).toFloat())
         setPadding(dp(12), 0, dp(2), 0)
     }
     private val icone = ImageView(act).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
@@ -109,7 +109,7 @@ class BarraSite(
     private val campoBusca = EditText(act).apply {
         hint = "Localizar na página"; textSize = 14.5f; isSingleLine = true
         setTextColor(cor(R.color.mp_texto)); setHintTextColor(cor(R.color.mp_texto2))
-        background = Ui.fundo(cor(R.color.mp_superficie2), dp(22).toFloat())
+        background = Ui.rebaixo(act, cor(R.color.mp_superficie2), dp(22).toFloat())
         setPadding(dp(16), dp(9), dp(12), dp(9))
         imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     }
@@ -414,9 +414,9 @@ class BarraSite(
 
     /** Cartão do tema (o mesmo das listas do app) que agrupa os itens de uma seção. */
     private fun cartao(): LinearLayout {
-        val c = LinearLayout(act).apply {
+        val c = CaixaCartao(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cartaoLista(act); clipToOutline = true
+            background = Ui.cartaoLista(act); clipToOutline = !VidroProfundo.ligado
         }
         sugestoes.addView(c, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), 0, dp(14), 0) })
         return c
@@ -548,7 +548,7 @@ class BarraSite(
                     setOnClickListener { abrir(u) }
                     if (fav) setOnLongClickListener { opcoesFavorito(u, t.ifBlank { h }); true }
                 }
-                val quadro = FrameLayout(act).apply { background = Ui.fundo(cor(R.color.mp_icone_fundo), dp(14).toFloat()) }
+                val quadro = FrameLayout(act).apply { background = Ui.rebaixo(act, cor(R.color.mp_icone_fundo), dp(14).toFloat()) }
                 val bmp = iconeDe(h)
                 if (bmp != null) quadro.addView(ImageView(act).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_CENTER },
                     FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
@@ -568,7 +568,7 @@ class BarraSite(
 
     /** Segurar um favorito: abrir, renomear ou tirar dos favoritos. */
     private fun opcoesFavorito(u: String, nome: String) {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
+        Janela(act)
             .setTitle(nome)
             .setItems(arrayOf("Abrir", "Renomear", "Copiar link", "Tirar dos favoritos")) { _, i ->
                 when (i) {
@@ -586,7 +586,7 @@ class BarraSite(
 
     /** Segurar uma página recente: copiar o link ou tirar do histórico. */
     private fun opcoesRecente(u: String, t: String) {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
+        Janela(act)
             .setTitle(t.ifBlank { host(u) })
             .setItems(arrayOf("Abrir", "Copiar link", "Tirar do histórico")) { _, i ->
                 when (i) {

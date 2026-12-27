@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- texto e ícone sobre a lâmina de vidro do Vidro Profundo -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false" android:color="#61F4F4F5" />
+    <item android:color="#F4F4F5" />
+</selector>

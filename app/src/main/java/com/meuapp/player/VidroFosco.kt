@@ -164,7 +164,7 @@ class VidroFosco(
  * rola chama [atualizar]. Em celular sem suporte, num erro ou com conteúdo que não
  * pode ser desfocado (o site), fica só a tinta, um pouco mais opaca.
  */
-class VidroVivo(
+open class VidroVivo(
     private val dono: View,
     private val raiz: ViewGroup,
     private val raios: FloatArray,
@@ -188,7 +188,7 @@ class VidroVivo(
     private val desfocar = permitirDesfoque && !falhou && !emulador && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     private var desfoque: Desfoque31? = null
 
-    private val r = RectF()
+    protected val r = RectF()
     private val forma = Path()
     private val contorno = Path()
     private val tintaFundo = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -199,7 +199,7 @@ class VidroVivo(
     private val largura = dono.resources.displayMetrics.density
 
     /** Pílula da aba aberta (em coordenadas do [dono]); vazia = sem pílula. */
-    private val pilula = RectF()
+    protected val pilula = RectF()
     private val pilulaDe = RectF()
     private val pilulaPara = RectF()
     private var animador: ValueAnimator? = null
@@ -246,7 +246,7 @@ class VidroVivo(
     private var sombraLisa: Shader? = null
 
     /** Grava as telas que ficam atrás do [dono] e desenha desfocadas, recortadas no formato. */
-    private fun desenharDesfoque(c: Canvas): Boolean {
+    protected fun desenharDesfoque(c: Canvas): Boolean {
         if (!desfocar || falhou || !c.isHardwareAccelerated || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
         return try {
             // qual filho da raiz contém o dono, e a posição do dono na raiz (sem as animações de translação dele)

@@ -158,7 +158,7 @@ object Qualidade {
     /** Pergunta o que usar nos dados móveis no modo automático; [depois] roda ao escolher. */
     fun escolherNosDados(ctx: Context, depois: () -> Unit) {
         val opcoes = arrayOf(ECO, MIN)
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
+        Janela(ctx)
             .setTitle("Automática: nos dados móveis")
             .setSingleChoiceItems(arrayOf("Econômica — até 480p", "Economia máxima — a menor (144p)"), opcoes.indexOf(nosDados(ctx))) { d, i ->
                 definirNosDados(ctx, opcoes[i])

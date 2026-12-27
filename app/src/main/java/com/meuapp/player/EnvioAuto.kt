@@ -2,7 +2,6 @@ package com.meuapp.player
 
 import android.app.Activity
 import android.content.Context
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * Chave geral do envio automático (pCloud, VK e OK.ru).
@@ -58,7 +57,7 @@ object EnvioAuto {
         if (disponiveis.size == 1) { aplicar(disponiveis); return }
         if (lembrados.isNotEmpty()) { aplicar(lembrados); return }
         val marcados = BooleanArray(disponiveis.size) { true }
-        MaterialAlertDialogBuilder(a)
+        Janela(a)
             .setTitle("Enviar automaticamente para")
             .setMultiChoiceItems(disponiveis.toTypedArray(), marcados) { _, i, m -> marcados[i] = m }
             .setPositiveButton("Ligar") { _, _ -> aplicar(disponiveis.filterIndexed { i, _ -> marcados[i] }) }

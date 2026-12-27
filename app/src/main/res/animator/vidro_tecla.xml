@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vidro Profundo: o botão afunda no toque e volta com um leve salto (a peça do fundo acompanha: TeclaVidro) -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="true" android:state_pressed="true">
+        <objectAnimator android:propertyName="translationY" android:valueTo="2dp" android:duration="90"
+            android:valueType="floatType" android:interpolator="@android:interpolator/decelerate_quad" />
+    </item>
+    <item>
+        <objectAnimator android:propertyName="translationY" android:valueTo="0dp" android:duration="320"
+            android:valueType="floatType" android:interpolator="@anim/vidro_salto" />
+    </item>
+</selector>

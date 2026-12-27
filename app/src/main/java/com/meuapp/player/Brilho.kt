@@ -58,6 +58,10 @@ interface Brilho {
         val pilula: IntArray, val pilulaBorda: IntArray
     )
 
+    /** Vidro com profundidade (ver [VidroProfundo]): cartões com grossura, rebaixos e botões em relevo no lugar dos
+     *  fundos lisos. Só o Vidro Profundo usa. */
+    val profundo: Boolean get() = false
+
     /** null = as do Vidro Escuro (grafite). */
     val coresVidroVivo: CoresVidroVivo? get() = null
 

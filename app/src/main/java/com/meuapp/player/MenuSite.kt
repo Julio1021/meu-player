@@ -24,7 +24,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -86,7 +85,7 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             }
             val moldura = android.widget.FrameLayout(act).apply { setPadding(dp(22), dp(6), dp(22), 0); addView(caixa) }
-            val d = com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
+            val d = Janela(act)
                 .setTitle("Renomear favorito").setView(moldura)
                 .setPositiveButton("Salvar") { _, _ ->
                     val novo = caixa.text.toString().trim()
@@ -118,7 +117,7 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
         }
     }
 
-    private val folha = BottomSheetDialog(act)
+    private val folha = Folha(act)
     private fun dp(v: Int) = Ui.dp(act, v.toFloat())
     private fun cor(id: Int) = Ui.cor(act, id)
     private fun toque(semBorda: Boolean = false) = TypedValue().let { tv ->
@@ -156,7 +155,7 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
         corpo.addView(cab)
     }
 
-    private fun divisor(corpo: LinearLayout) = corpo.addView(View(act).apply { setBackgroundColor(cor(R.color.mp_linha)) },
+    private fun divisor(corpo: LinearLayout) = corpo.addView(View(act).apply { background = Ui.linha(act, 18f) },
         LinearLayout.LayoutParams(-1, dp(1)).apply { setMargins(0, dp(6), 0, dp(6)) })
 
     private fun secao(corpo: LinearLayout, nome: String) = corpo.addView(Ui.texto(act, nome, 12.5f, R.color.mp_texto2, true).apply {
@@ -252,7 +251,8 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
         }
         fun botaoTexto(t: String, d: Int) = TextView(act).apply {
             text = t; textSize = 18f; gravity = Gravity.CENTER; setTextColor(cor(R.color.mp_texto))
-            background = Ui.fundo(cor(R.color.mp_superficie2), dp(18).toFloat()); isClickable = true; foreground = toque(true)
+            background = Ui.lamina(act, cor(R.color.mp_superficie2), dp(18).toFloat()); isClickable = true; foreground = toque(true)
+            VidroProfundo.tocavel(this)
             contentDescription = if (d < 0) "Diminuir texto" else "Aumentar texto"
             setOnClickListener { mudarTexto(d) }
         }
@@ -335,7 +335,7 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
         if (rec.isNotEmpty()) corpo.addView(Ui.texto(act, "Limpar tudo", 13.5f, R.color.mp_destaque, true).apply {
             setPadding(dp(22), dp(2), dp(22), dp(10)); background = toque(); isClickable = true
             setOnClickListener {
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(act)
+                Janela(act)
                     .setTitle("Limpar o histórico?").setMessage("As ${rec.size} páginas recentes saem da lista. Os favoritos ficam.")
                     .setPositiveButton("Limpar") { _, _ -> gravarLista(act, "recentes", emptyList()); Ui.aviso(act, "Histórico apagado"); folha.dismiss() }
                     .setNegativeButton("Cancelar", null).show()
@@ -354,9 +354,9 @@ class MenuSite(private val act: AppCompatActivity, private val web: WebView) {
         l: List<Pair<String, String>>, icone: Int,
         renomear: ((String, String) -> Unit)? = null, remover: ((String) -> Unit)?
     ): View {
-        val cartao = LinearLayout(act).apply {
+        val cartao = CaixaCartao(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cartaoLista(act); clipToOutline = true
+            background = Ui.cartaoLista(act); clipToOutline = !VidroProfundo.ligado
         }
         l.forEachIndexed { i, (u, t) ->
             if (i > 0) cartao.addView(Ui.divisorLista(act))

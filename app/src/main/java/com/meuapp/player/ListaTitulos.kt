@@ -1,7 +1,6 @@
 package com.meuapp.player
 
 import android.app.Activity
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * "Copiar lista de títulos": a lista de vídeos em texto (número na ordem, título e duração),
@@ -43,7 +42,7 @@ object ListaTitulos {
     fun mostrar(act: Activity, nomeArquivo: String, texto: String, total: Int) {
         val grande = texto.length > 400_000   // acima disso a área de transferência do Android pode recusar
         val qtd = "$total ${if (total == 1) "vídeo" else "vídeos"}"
-        val d = MaterialAlertDialogBuilder(act).setTitle("Lista de títulos ($qtd)")
+        val d = Janela(act).setTitle("Lista de títulos ($qtd)")
             .setMessage(texto.lineSequence().take(9).joinToString("\n") + if (total > 7) "\n…" else "")
             .setNeutralButton("Fechar", null)
             .setNegativeButton("Salvar .txt") { _, _ -> salvar(act, nomeArquivo, texto) }

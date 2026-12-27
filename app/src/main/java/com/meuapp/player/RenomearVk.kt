@@ -21,10 +21,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 
@@ -88,10 +86,10 @@ internal class RenomearVk(
     fun abrir(i: Int) {
         if (i !in ids.indices || i !in nomes.indices) return
         impedimento(ids[i])?.let {
-            MaterialAlertDialogBuilder(act).setTitle("Renomear").setMessage(it).setPositiveButton("Ok", null).show()
+            Janela(act).setTitle("Renomear").setMessage(it).setPositiveButton("Ok", null).show()
             return
         }
-        janela = MaterialAlertDialogBuilder(act)
+        janela = Janela(act)
             .setView(montar())
             // janela mais larga: os títulos do VK são compridos
             .setBackgroundInsetStart(dp(8)).setBackgroundInsetEnd(dp(8))
@@ -227,12 +225,13 @@ internal class RenomearVk(
             linhaFaltam.addView(Ui.texto(act, if (faltam.size == 1) "Falta na lista" else "Faltam na lista", 12.5f, R.color.mp_texto2).apply { setPadding(dp(4), 0, dp(10), 0) })
             faltam.forEach { n ->
                 val txt = NumeroVideo.formatar("$n", digitos)
-                linhaFaltam.addView(Chip(act).apply {
+                linhaFaltam.addView((if (VidroProfundo.ligado) ChipVidro(act) else Chip(act)).apply {
                     text = txt; contentDescription = "Usar o número $txt"
                     isCheckable = false
                     chipBackgroundColor = ColorStateList.valueOf(cor(R.color.mp_destaque_suave))
                     setTextColor(cor(R.color.mp_destaque))
                     chipStrokeWidth = 0f
+                    (this as? ChipVidro)?.vestir()
                     setOnClickListener { if (!salvando) porNumero(txt) }
                 }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
             }
@@ -299,7 +298,7 @@ internal class RenomearVk(
         val n = numero.toIntOrNull()
         val repetido = if (n == null || n == partes.numero?.toIntOrNull()) null else NumeroVideo.repetidoEm(nomes, indice, n)
         if (repetido == null) { gravar(n, novo, irAoProximo); return }
-        MaterialAlertDialogBuilder(act)
+        Janela(act)
             .setTitle("O número $numero já está em uso")
             .setMessage("Ele está em \"${nomes[repetido].take(90)}\" (posição ${repetido + 1}). Com dois vídeos de mesmo número, a ordem entre eles fica pelo nome.")
             .setPositiveButton("Corrigir") { _, _ -> campoNumero.requestFocus() }
@@ -362,7 +361,7 @@ internal class RenomearVk(
 internal object MenuVideoVk {
     fun abrir(act: Activity, nome: String, detalhe: String, renomear: () -> Unit, consertar: () -> Unit) {
         fun dp(v: Int) = Ui.dp(act, v.toFloat())
-        val folha = BottomSheetDialog(act)
+        val folha = Folha(act)
         val v = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(12), dp(8), dp(22)) }
         v.addView(Ui.texto(act, nome, 17f, R.color.mp_texto, true).apply {
             maxLines = 4; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(16), dp(6), dp(16), 0)
@@ -400,16 +399,16 @@ internal object MenuVideoVk {
      */
     fun consertar(act: Activity, id: String, nome: String, slug: String, chapterId: String, duracao: Int) {
         VkConserto.impedimento(act, id, slug, chapterId)?.let { motivo ->
-            MaterialAlertDialogBuilder(act).setTitle("Consertar esta aula no VK").setMessage(motivo).setPositiveButton("Ok", null).show()
+            Janela(act).setTitle("Consertar esta aula no VK").setMessage(motivo).setPositiveButton("Ok", null).show()
             return
         }
         VkConserto.obter(act, id.removePrefix("vk-"))?.let { t ->
-            MaterialAlertDialogBuilder(act).setTitle("Já está sendo consertada")
+            Janela(act).setTitle("Já está sendo consertada")
                 .setMessage("Agora: ${VkConserto.nomeFase(t.optString("f"))}. Acompanhe pela notificação.")
                 .setPositiveButton("Ok", null).show()
             return
         }
-        MaterialAlertDialogBuilder(act)
+        Janela(act)
             .setTitle("Consertar esta aula no VK")
             .setMessage("O VK só refaz o vídeo em partes de uma aula quando ela é enviada de novo. O app vai:\n\n" +
                 "1. Baixar o arquivo da aula na melhor qualidade\n" +

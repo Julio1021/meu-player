@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="nav_baixar" type="id" />
+    <!-- Vidro Profundo: o palco da janela (luz que acompanha a rolagem) e o recorte de quem rola -->
+    <item name="palco_vidro" type="id" />
+    <item name="recorte_vidro" type="id" />
+    <item name="afundado_vidro" type="id" />
 </resources>

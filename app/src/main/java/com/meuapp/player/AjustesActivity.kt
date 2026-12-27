@@ -16,7 +16,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import java.io.File
 
@@ -71,7 +70,7 @@ class AjustesActivity : AppCompatActivity() {
 
     private fun secao(titulo: String): LinearLayout {
         corpo.addView(Ui.rotulo(this, titulo).apply { setPadding(dp(6), dp(18), 0, dp(8)) })
-        val c = LinearLayout(this).apply {
+        val c = CaixaCartao(this).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.cartao(this@AjustesActivity, 20f)
             setPadding(0, dp(4), 0, dp(4))
@@ -80,8 +79,8 @@ class AjustesActivity : AppCompatActivity() {
         return c
     }
 
-    private fun divisor(c: LinearLayout) = c.addView(View(this).apply { setBackgroundColor(cor(R.color.mp_linha)) },
-        LinearLayout.LayoutParams(-1, 1).apply { setMargins(dp(16), 0, dp(16), 0) })
+    private fun divisor(c: LinearLayout) = c.addView(View(this).apply { background = Ui.linha(this@AjustesActivity) },
+        LinearLayout.LayoutParams(-1, if (VidroProfundo.ligado) 3 else 1).apply { setMargins(dp(16), 0, dp(16), 0) })
 
     private fun linha(c: LinearLayout, icone: Int?, titulo: String, sub: String?, direita: View? = null,
                       tingir: Boolean = true, aoTocar: (() -> Unit)? = null) {
@@ -99,7 +98,7 @@ class AjustesActivity : AppCompatActivity() {
             setImageResource(icone)
             if (tingir) {
                 imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_icone))
-                background = Ui.fundo(cor(R.color.mp_icone_fundo), dp(12).toFloat())
+                background = Ui.rebaixo(this@AjustesActivity, cor(R.color.mp_icone_fundo), dp(12).toFloat())
                 setPadding(dp(8), dp(8), dp(8), dp(8))
             } else setPadding(dp(3), dp(3), dp(3), dp(3))
         }, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(14) })
@@ -128,7 +127,7 @@ class AjustesActivity : AppCompatActivity() {
     // ------------------------------------------------------------ qualidade
 
     private fun escolherQualidade() {
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Qualidade ao assistir")
             .setSingleChoiceItems(Qualidade.descricoes(this), Qualidade.modos.indexOf(Qualidade.modo(this))) { d, i ->
                 Qualidade.definir(this, Qualidade.modos[i])
@@ -141,7 +140,7 @@ class AjustesActivity : AppCompatActivity() {
     }
 
     private fun testarEnvioVk() {
-        val espera = MaterialAlertDialogBuilder(this)
+        val espera = Janela(this)
             .setTitle("Testando o envio ao VK…")
             .setMessage("Pedindo ao VK um endereço de envio e criando uma lista de teste (apagadas em seguida).")
             .setCancelable(false)
@@ -151,7 +150,7 @@ class AjustesActivity : AppCompatActivity() {
             runOnUiThread {
                 espera.dismiss()
                 if (isDestroyed) return@runOnUiThread
-                MaterialAlertDialogBuilder(this)
+                Janela(this)
                     .setTitle("Teste de envio ao VK")
                     .setMessage(txt)
                     .setPositiveButton("Copiar") { _, _ ->
@@ -167,7 +166,7 @@ class AjustesActivity : AppCompatActivity() {
 
     /** O relatório único (Registro): ver, copiar, compartilhar ou limpar. */
     private fun mostrarRelatorio() {
-        val espera = MaterialAlertDialogBuilder(this).setMessage("Montando o relatório…").setCancelable(false).show()
+        val espera = Janela(this).setMessage("Montando o relatório…").setCancelable(false).show()
         Thread {
             val txt = runCatching { Registro.relatorio(applicationContext) }.getOrElse { "Não consegui montar o relatório: ${it.message}" }
             runOnUiThread {
@@ -181,7 +180,7 @@ class AjustesActivity : AppCompatActivity() {
                     setTextColor(cor(R.color.mp_texto))
                     setPadding(dp(22), dp(8), dp(22), dp(8))
                 }
-                MaterialAlertDialogBuilder(this)
+                Janela(this)
                     .setTitle("Relatório do app")
                     .setView(ScrollView(this).apply { addView(corpo) })
                     .setPositiveButton("Copiar") { _, _ ->
@@ -197,7 +196,7 @@ class AjustesActivity : AppCompatActivity() {
                         }
                     }
                     .setNegativeButton("Limpar") { _, _ ->
-                        MaterialAlertDialogBuilder(this)
+                        Janela(this)
                             .setTitle("Limpar os registros?")
                             .setMessage("Apaga o registro de erros, as falhas do player e o diagnóstico do YouTube. Os downloads não são afetados.")
                             .setPositiveButton("Limpar") { _, _ -> Registro.limpar(this); Ui.aviso(this, "Registros limpos"); montar() }
@@ -211,7 +210,7 @@ class AjustesActivity : AppCompatActivity() {
 
     private fun mostrarErros() {
         val txt = ErrosPlayer.texto(this)
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Falhas do player")
             .setMessage(txt)
             .setPositiveButton("Copiar") { _, _ ->
@@ -227,7 +226,7 @@ class AjustesActivity : AppCompatActivity() {
     /** Registro do Voltar no player do YouTube (v10.5): ver e copiar, como em "Falhas do player". */
     private fun mostrarLogFundo() {
         val txt = YtFundoLog.texto(this)
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("2º plano do YouTube")
             .setMessage(txt)
             .setPositiveButton("Copiar") { _, _ ->
@@ -242,7 +241,7 @@ class AjustesActivity : AppCompatActivity() {
 
     private fun escolherPrecarga(dadosMoveis: Boolean) {
         val atual = if (dadosMoveis) Precarga.dados(this) else Precarga.wifi(this)
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle(if (dadosMoveis) "Pré-carregar nos dados móveis" else "Pré-carregar no Wi-Fi")
             .setSingleChoiceItems(Precarga.descricoes, Precarga.opcoes.indexOf(atual)) { d, i ->
                 Precarga.definir(this, dadosMoveis, Precarga.opcoes[i])
@@ -256,7 +255,7 @@ class AjustesActivity : AppCompatActivity() {
 
     private fun escolherParaBaixar() {
         val niveis = arrayOf(Qualidade.MAX, Qualidade.ECO, Qualidade.MIN)
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Qualidade ao baixar")
             .setSingleChoiceItems(arrayOf("Melhor qualidade", "Econômica — até 480p", "Economia máxima — a menor (144p)"),
                 niveis.indexOf(Qualidade.paraBaixar(this))) { d, i ->
@@ -300,7 +299,7 @@ class AjustesActivity : AppCompatActivity() {
         divisor(rep)
         linha(rep, R.drawable.ms_avancar, "Pré-carregar à frente",
             "${Precarga.minutos(Precarga.wifi(this))} min no Wi-Fi  ·  ${Precarga.minutos(Precarga.dados(this))} min nos dados") {
-            MaterialAlertDialogBuilder(this)
+            Janela(this)
                 .setTitle("Pré-carregar à frente")
                 .setItems(arrayOf("No Wi-Fi  ·  ${Precarga.nome(Precarga.wifi(this))}",
                     "Nos dados móveis  ·  ${Precarga.nome(Precarga.dados(this))}")) { _, i -> escolherPrecarga(i == 1) }
@@ -345,8 +344,9 @@ class AjustesActivity : AppCompatActivity() {
         linha(baixar, R.drawable.ms_imagem, "Miniaturas", "${tamanho(miniBytes)}  ·  são refeitas quando preciso",
             Ui.texto(this, "Limpar", 13.5f, R.color.mp_texto, true).apply {
                 // botão em pílula, no mesmo tom dos ícones das linhas
-                background = Ui.fundo(cor(R.color.mp_icone_fundo), dp(18).toFloat())
+                background = Ui.lamina(this@AjustesActivity, cor(R.color.mp_icone_fundo), dp(18).toFloat())
                 foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+                VidroProfundo.tocavel(this)
                 setPadding(dp(16), dp(8), dp(16), dp(8))
                 isClickable = true
                 isEnabled = miniBytes > 0
@@ -372,6 +372,12 @@ class AjustesActivity : AppCompatActivity() {
         linha(aparencia, R.drawable.ms_ajustes, "Tema", temaAtual.nome + "  ·  " + temaAtual.desc,
             Temas.amostra(this, temaAtual, 26)) { escolherTema() }
         divisor(aparencia)
+        if (VidroProfundo.ligado) {
+            linha(aparencia, R.drawable.ms_segundo_plano, "A luz acompanha o celular",
+                "As luzes do fundo andam um pouco quando você inclina o aparelho. Gasta um pouco mais de bateria",
+                interruptor(LuzViva.ligada(this), true) { v -> LuzViva.definir(this, v) })
+            divisor(aparencia)
+        }
         val icone = IconeApp.atual(this)
         linha(aparencia, R.drawable.ms_coruja, "Ícone do app", IconeApp.nome(icone) + if (IconeApp.pendente(this) != null) "  ·  muda ao sair do app" else "",
             FrameLayout(this).apply {
@@ -422,7 +428,7 @@ class AjustesActivity : AppCompatActivity() {
 
     /** Ferramentas de diagnóstico juntas numa folha (usadas só para investigar problemas). */
     private fun diagnostico() {
-        val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val folha = Folha(this)
         val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(20)) }
         c.addView(Ui.texto(this, "Diagnóstico", 18f, R.color.mp_texto, true).apply { setPadding(dp(22), dp(4), dp(22), dp(2)) })
         c.addView(Ui.texto(this, "Relatórios para investigar problemas. Toque, veja e copie.", 12.5f, R.color.mp_texto2)
@@ -451,7 +457,7 @@ class AjustesActivity : AppCompatActivity() {
 
     /** Folha com os temas: amostra, nome, descrição e o escolhido marcado. */
     private fun escolherTema() {
-        val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val folha = Folha(this)
         val lista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(20)) }
         lista.addView(Ui.texto(this, "Tema", 18f, R.color.mp_texto, true).apply { setPadding(dp(22), dp(4), dp(22), dp(8)) })
         val atual = App.tema(this)
@@ -471,7 +477,8 @@ class AjustesActivity : AppCompatActivity() {
                 setPadding(dp(22), dp(12), dp(18), dp(12))
                 // o tema escolhido fica marcado com o destaque do tema, não só com o ✓
                 if (t.id == atual) {
-                    background = Ui.fundo(Ui.corAtivo(this@AjustesActivity), dp(14).toFloat())
+                    background = if (VidroProfundo.ligado) LinhaAcesa(resources.displayMetrics.density, 0f, 16f)
+                        else Ui.fundo(Ui.corAtivo(this@AjustesActivity), dp(14).toFloat())
                     foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
                 } else {
                     background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
@@ -506,7 +513,7 @@ class AjustesActivity : AppCompatActivity() {
         val c = ControlesNotif.conjuntos
         val atual = c.indexOfFirst { it.second == ControlesNotif.extra1(this) && it.third == ControlesNotif.extra2(this) }
         val nomes = c.map { it.first } + "Personalizar…"
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Botões extras")
             .setSingleChoiceItems(nomes.toTypedArray(), if (atual >= 0) atual else c.size) { d, i ->
                 d.dismiss()
@@ -523,7 +530,7 @@ class AjustesActivity : AppCompatActivity() {
     private fun personalizarControles(qual: Int, primeiro: ControlesNotif.Botao? = null) {
         val opcoes = ControlesNotif.Botao.values()
         val atual = if (qual == 1) ControlesNotif.extra1(this) else ControlesNotif.extra2(this)
-        MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle(if (qual == 1) "Primeiro botão extra" else "Segundo botão extra")
             .setSingleChoiceItems(opcoes.map { it.nome }.toTypedArray(), opcoes.indexOf(atual)) { d, i ->
                 d.dismiss()
@@ -540,7 +547,7 @@ class AjustesActivity : AppCompatActivity() {
 
     private fun escolherIcone() {
         val opcoes = IconeApp.TODOS.map { it to (IconeApp.nome(it) to IconeApp.imagem(it)) }
-        val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val folha = Folha(this)
         val lista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(20)) }
         lista.addView(Ui.texto(this, "Ícone do app", 18f, R.color.mp_texto, true).apply { setPadding(dp(22), dp(4), dp(22), dp(2)) })
         lista.addView(Ui.texto(this, "O ícone muda quando você sair do app. Se ele sumir da tela inicial, arraste de novo a partir da gaveta de apps.", 12.5f, R.color.mp_texto2).apply { setPadding(dp(22), 0, dp(22), dp(8)) })

@@ -10,7 +10,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 
 /**
@@ -24,7 +23,7 @@ object PainelNuvem {
     /** Folha com cabeçalho (logo/ícone + nome + conta) e linhas; [aoFechar] é chamado ao sair. */
     private fun folha(a: Activity, icone: Int, tingir: Boolean, nome: String, conta: String,
                       aoFechar: () -> Unit, montar: (BottomSheetDialog, LinearLayout) -> Unit) {
-        val f = BottomSheetDialog(a)
+        val f = Folha(a)
         val lista = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(a, 6), 0, dp(a, 22)) }
         val cab = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -122,7 +121,7 @@ object PainelNuvem {
                 a.startActivity(android.content.Intent(a, PcloudLoginActivity::class.java).putExtra("site", true))
             }
             linha(a, c, "Desconectar", "Os vídeos que já estão no pCloud continuam lá") {
-                MaterialAlertDialogBuilder(a)
+                Janela(a)
                     .setTitle("Desconectar o pCloud?")
                     .setMessage("Os vídeos que já estão no pCloud continuam lá.")
                     .setPositiveButton("Desconectar") { _, _ -> Pcloud.desconectar(a); f.dismiss() }
@@ -179,7 +178,7 @@ object PainelNuvem {
     private fun escolherDestinoOk(a: Activity, pronto: () -> Unit) {
         val opcoes = arrayOf("O álbum com o nome do capítulo ou do curso (se existir)", "Sempre um álbum que eu escolher…")
         val chaves = arrayOf(OkEnvio.POR_NOME, OkEnvio.FIXO)
-        MaterialAlertDialogBuilder(a)
+        Janela(a)
             .setTitle("Enviar para qual álbum do OK.ru")
             .setSingleChoiceItems(opcoes, chaves.indexOf(OkEnvio.destino(a))) { d, i ->
                 d.dismiss()
@@ -201,7 +200,7 @@ object PainelNuvem {
                 r.onSuccess { todos ->
                     if (todos.isEmpty()) { Ui.aviso(a, "Nenhum álbum encontrado: crie um no site do OK.ru"); if (!obrigatorio) pronto(null); return@onSuccess }
                     val nomes = todos.map { if (it.qtd >= 0) "${it.titulo}  ·  ${it.qtd} vídeos" else it.titulo }.toTypedArray()
-                    val d = MaterialAlertDialogBuilder(a)
+                    val d = Janela(a)
                         .setTitle(if (obrigatorio) "Escolha o álbum" else "Álbum reserva (quando não houver um com o nome)")
                         .setItems(nomes) { _, i -> pronto(todos[i].id to todos[i].titulo) }
                         .setNegativeButton("Cancelar", null)
@@ -241,7 +240,7 @@ object PainelNuvem {
             linha(a, c, "Criar lista no VK", "Uma lista nova na sua conta, com o nome que quiser") {
                 f.dismiss()
                 criarListaVk(a) { nova ->
-                    MaterialAlertDialogBuilder(a)
+                    Janela(a)
                         .setTitle("Lista \"${nova.second.take(60)}\" criada")
                         .setMessage("Quer que as próximas aulas enviadas vão para ela?")
                         .setPositiveButton("Sim, usar") { _, _ ->
@@ -263,7 +262,7 @@ object PainelNuvem {
     /** Lê as listas da conta e deixa escolher uma: (número, nome). */
     private fun escolherParaMexer(a: Activity, titulo: String, escolhida: (String, String) -> Unit) {
         lerListas(a) { todas ->
-            MaterialAlertDialogBuilder(a)
+            Janela(a)
                 .setTitle(titulo)
                 .setItems(todas.map { (id, t) -> qtdListas[id]?.let { "$t  ·  $it vídeos" } ?: t }.toTypedArray()) { _, i -> escolhida(todas[i].first, todas[i].second) }
                 .setNegativeButton("Cancelar", null)
@@ -273,7 +272,7 @@ object PainelNuvem {
 
     /** Explica e põe em ordem pelo nome uma lista da conta ([id] = número da lista no VK). */
     internal fun confirmarOrdenacao(a: Activity, id: String, nome: String, aoTerminar: () -> Unit = {}) {
-        MaterialAlertDialogBuilder(a)
+        Janela(a)
             .setTitle("Ordenar \"$nome\"")
             .setMessage("Os vídeos ficam em ordem pelo nome — os números contam pelo valor (Aula 2 antes de Aula 10). " +
                 "Nada é apagado nem reenviado: cada vídeo sai e volta para a lista na ordem certa. " +
@@ -295,7 +294,7 @@ object PainelNuvem {
             addView(texto)
             addView(barra, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(a, 24), dp(a, 14), dp(a, 24), 0) })
         }
-        val d = MaterialAlertDialogBuilder(a).setTitle(titulo).setView(caixa).setCancelable(false).setNegativeButton("Parar", null).create()
+        val d = Janela(a).setTitle(titulo).setView(caixa).setCancelable(false).setNegativeButton("Parar", null).create()
         d.setOnShowListener {
             // "Parar" não fecha: termina o vídeo em andamento e confere que ninguém ficou fora da lista
             d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener { b -> parar.set(true); b.isEnabled = false; texto.text = "Parando com segurança…" }
@@ -316,7 +315,7 @@ object PainelNuvem {
                 runCatching { d.dismiss() }
                 aoFechar()   // deu certo ou não: a tela de trás relê a lista
                 r.onSuccess(pronto).onFailure {
-                    MaterialAlertDialogBuilder(a).setTitle(falha).setMessage(it.message ?: "Erro desconhecido").setPositiveButton("Ok", null).show()
+                    Janela(a).setTitle(falha).setMessage(it.message ?: "Erro desconhecido").setPositiveButton("Ok", null).show()
                 }
             }
         }.start()
@@ -334,7 +333,7 @@ object PainelNuvem {
             val txt = VkLista.texto(nome, r) + if (faltam.isEmpty() || r.fora.isNotEmpty()) "" else
                 "\n\n" + (if (faltam.size == 1) "Falta um número na sequência: " else "Faltam números na sequência: ") +
                     faltam.joinToString { NumeroVideo.formatar("$it", digitos) } + ". Posso procurar na sua conta."
-            MaterialAlertDialogBuilder(a).setTitle("Ordenar lista").setMessage(txt).setPositiveButton("Ok", null)
+            Janela(a).setTitle("Ordenar lista").setMessage(txt).setPositiveButton("Ok", null)
                 .apply { if (faltam.isNotEmpty() && r.fora.isEmpty()) setNeutralButton("Procurar") { _, _ -> procurarQueFaltam(a, lista, nome, aoTerminar) } }
                 .show()
         }
@@ -352,7 +351,7 @@ object PainelNuvem {
             val notaOutras = if (emOutras.isEmpty()) "" else "\n\nHá vídeos com " + (if (emOutras.size == 1) "o número " else "os números ") + numeros(emOutras) +
                 " em outras listas suas. Se for um deles, ponha nesta lista pelo VK."
             if (b.achados.isEmpty()) {
-                MaterialAlertDialogBuilder(a).setTitle("Recuperar vídeos").setMessage(
+                Janela(a).setTitle("Recuperar vídeos").setMessage(
                     if (b.faltam.isEmpty()) "Nenhum número faltando em \"$nome\" (${b.lista.size} vídeos). Esta busca funciona em listas numeradas (001 - …, 002 - …)."
                     else "Em \"$nome\" faltam: ${numeros(b.faltam)}.\n\nNão achei na sua conta nenhum vídeo com esses números fora das outras listas " +
                         "(${b.vistos} vídeos vistos)." + notaOutras.ifEmpty { " Se algum foi apagado, é preciso enviar de novo." })
@@ -377,7 +376,7 @@ object PainelNuvem {
                 if (b.naoAchados.isNotEmpty()) addView(Ui.texto(a, "Não achei: ${numeros(b.naoAchados)}.$notaOutras", 13.5f, R.color.mp_alerta).apply { setPadding(0, dp(a, 6), 0, 0) })
                 addView(Ui.texto(a, "Os marcados entram em \"$nome\" e a lista é posta em ordem pelo número.", 13f, R.color.mp_texto2).apply { setPadding(0, dp(a, 8), 0, 0) })
             }
-            MaterialAlertDialogBuilder(a).setTitle("Pôr de volta na lista?")
+            Janela(a).setTitle("Pôr de volta na lista?")
                 .setView(ScrollView(a).apply { addView(caixa) })
                 .setPositiveButton("Pôr e ordenar") { _, _ ->
                     val escolhidos = b.achados.filterIndexed { i, _ -> marcas[i].isChecked }.map { it.video }
@@ -397,7 +396,7 @@ object PainelNuvem {
     private fun escolherDestino(a: Activity, pronto: () -> Unit) {
         val opcoes = arrayOf("Uma lista por capítulo (\"Curso · Capítulo\")", "Uma lista por curso", "Uma lista que eu escolher…")
         val chaves = arrayOf(VkEnvio.POR_CAPITULO, VkEnvio.POR_CURSO, VkEnvio.FIXA)
-        MaterialAlertDialogBuilder(a)
+        Janela(a)
             .setTitle("Enviar para qual lista do VK")
             .setSingleChoiceItems(opcoes, chaves.indexOf(VkEnvio.destino(a))) { d, i ->
                 d.dismiss()
@@ -411,7 +410,7 @@ object PainelNuvem {
     private fun escolherLista(a: Activity, pronto: () -> Unit) {
         lerListas(a, aceitarVazia = true) { todas ->
             val opcoes = listOf("+ Criar nova lista…") + todas.map { it.second }
-            MaterialAlertDialogBuilder(a)
+            Janela(a)
                 .setTitle("Escolha a lista")
                 .setItems(opcoes.toTypedArray()) { _, i ->
                     if (i == 0) criarListaVk(a, todas) { nova ->
@@ -454,7 +453,7 @@ object PainelNuvem {
         }
         grupo.check(idsPrivacidade[0])
         caixa.addView(grupo, LinearLayout.LayoutParams(-1, -2))
-        val d = MaterialAlertDialogBuilder(a)
+        val d = Janela(a)
             .setTitle("Criar lista no VK")
             .setView(caixa)
             .setPositiveButton("Criar", null)
@@ -494,14 +493,14 @@ object PainelNuvem {
                 if (a.isDestroyed) return@runOnUiThread
                 r.onSuccess { (lista, jaExistia) ->
                     if (!jaExistia) { criada(lista); return@onSuccess }
-                    MaterialAlertDialogBuilder(a)
+                    Janela(a)
                         .setTitle("Já existe \"${lista.second.take(60)}\"")
                         .setMessage("Você já tem uma lista com esse nome no VK. Quer usar ela, em vez de criar outra igual?")
                         .setPositiveButton("Usar a existente") { _, _ -> criada(lista) }
                         .setNeutralButton("Criar outra mesmo assim") { _, _ -> criarNoVk(a, nome, privacidade, existentes, criada, mesmoAssim = true) }
                         .setNegativeButton("Cancelar", null).show()
                 }.onFailure { e ->
-                    MaterialAlertDialogBuilder(a).setTitle("Não consegui criar a lista")
+                    Janela(a).setTitle("Não consegui criar a lista")
                         .setMessage(if (e is SemLogin) (e.message ?: "Entre no VK Vídeo pela aba Site.") else (e.message ?: "Erro desconhecido"))
                         .setPositiveButton("Ok", null).show()
                 }

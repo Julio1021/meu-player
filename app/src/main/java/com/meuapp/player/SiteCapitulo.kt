@@ -60,7 +60,7 @@ internal fun MainActivity.baixarCapitulo() {
         setPadding(p, p / 2, p, 0); textSize = 15f
         text = "Carregando as seções do capítulo…"
     }
-    val janela = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    val janela = Janela(this)
         .setTitle("Capítulo inteiro")
         .setView(msg)
         .setNegativeButton("Parar") { _, _ -> webView.evaluateJavascript("window.__mpCap && (window.__mpCap.cancelar = true)", null) }
@@ -168,7 +168,7 @@ internal fun MainActivity.mostrarCapitulo(r: Capitulo.Resultado, siteCap: Int, p
     val dlg = android.app.Dialog(this, R.style.Theme_MeuPlayer)
     val raiz = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.VERTICAL
-        setBackgroundColor(corFundo)
+        if (VidroProfundo.ligado) background = CenaVidro(context) else setBackgroundColor(corFundo)
     }
     ViewCompat.setOnApplyWindowInsetsListener(raiz) { v, ins ->
         val b = ins.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -204,7 +204,7 @@ internal fun MainActivity.mostrarCapitulo(r: Capitulo.Resultado, siteCap: Int, p
     // ---- resumo
     val resumo = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.VERTICAL
-        background = fundo(corCartao, 14)
+        background = if (VidroProfundo.ligado) Ui.cartao(context, 16f) else fundo(corCartao, 14)
         setPadding(dp(16), dp(14), dp(16), dp(14))
     }
     val totalTxt = texto("", 30f, corTexto, true)
@@ -241,7 +241,7 @@ internal fun MainActivity.mostrarCapitulo(r: Capitulo.Resultado, siteCap: Int, p
     var modoDiferente = "ampliar"
     val cartaoRes = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.VERTICAL
-        background = fundo(corCartao, 14, 1, corAlerta)
+        background = if (VidroProfundo.ligado) Ui.cartao(context, 16f).apply { setStroke(1, corAlerta) } else fundo(corCartao, 14, 1, corAlerta)
         setPadding(dp(16), dp(12), dp(16), dp(14))
         visibility = View.GONE
     }
@@ -262,7 +262,8 @@ internal fun MainActivity.mostrarCapitulo(r: Capitulo.Resultado, siteCap: Int, p
         modos.forEachIndexed { i, (chave, _, ajuda) ->
             val sel = chave == k
             chipViews[i].setTextColor(if (sel) corSobre else corTexto)
-            chipViews[i].background = if (sel) fundo(corAlerta, 18) else fundo(android.graphics.Color.TRANSPARENT, 18, 1, corLinha)
+            chipViews[i].background = if (sel) (if (VidroProfundo.ligado) VidroProfundo.gema(this, corAlerta, dp(18).toFloat()) else fundo(corAlerta, 18))
+                else if (VidroProfundo.ligado) VidroProfundo.botao(this, dp(18).toFloat()) else fundo(android.graphics.Color.TRANSPARENT, 18, 1, corLinha)
             if (sel) resAjuda.text = ajuda
         }
     }
@@ -295,13 +296,13 @@ internal fun MainActivity.mostrarCapitulo(r: Capitulo.Resultado, siteCap: Int, p
     val selos = HashMap<VideoPagina, TextView>()
     val cartaoLista = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.VERTICAL
-        background = fundo(corCartao, 14)
+        background = if (VidroProfundo.ligado) Ui.cartao(context, 16f) else fundo(corCartao, 14)
         setPadding(0, dp(4), 0, dp(4))
     }
     val tint = android.content.res.ColorStateList.valueOf(corDestaque)
     grupos.forEachIndexed { gi, (titulo, vids) ->
-        if (gi > 0) cartaoLista.addView(View(this).apply { setBackgroundColor(corLinha) },
-            android.widget.LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(4) })
+        if (gi > 0) cartaoLista.addView(View(this).apply { background = Ui.linha(context, 14f) },
+            android.widget.LinearLayout.LayoutParams(-1, if (VidroProfundo.ligado) 3 else 1).apply { topMargin = dp(4) })
         cartaoLista.addView(texto(titulo, 13f, corSuave, true).apply { setPadding(dp(16), dp(12), dp(16), dp(4)) })
         vids.forEach { v ->
             val (num, nomeCurto) = partes(v.nome, titulo)
@@ -344,12 +345,14 @@ internal fun MainActivity.mostrarCapitulo(r: Capitulo.Resultado, siteCap: Int, p
     }
     val porSecao = texto("Um por seção", 15f, corTexto, true).apply {
         gravity = android.view.Gravity.CENTER
-        background = fundo(android.graphics.Color.TRANSPARENT, 24, 1, corLinha)
+        background = if (VidroProfundo.ligado) VidroProfundo.botao(context, dp(24).toFloat()) else fundo(android.graphics.Color.TRANSPARENT, 24, 1, corLinha)
+        VidroProfundo.tocavel(this)
         setPadding(0, dp(13), 0, dp(13))
     }
     val umArquivo = texto("Baixar em 1 arquivo", 15f, corSobre, true).apply {
         gravity = android.view.Gravity.CENTER
-        background = fundo(corDestaque, 24)
+        background = Ui.cheio(context, corDestaque, dp(24).toFloat())
+        VidroProfundo.tocavel(this)
         setPadding(0, dp(13), 0, dp(13))
     }
     rodape.addView(porSecao, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
@@ -468,7 +471,7 @@ internal fun MainActivity.escolherParaJuntar() {
         val capitulo = totais.optInt("capitulo")
         val vids = Juntar.videosDaPagina(textos)
         if (vids.isEmpty()) {
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            Janela(this)
                 .setTitle("Nenhum vídeo encontrado")
                 .setMessage("O site ainda não carregou os vídeos desta página.")
                 .setPositiveButton("Carregar o resto") { _, _ -> carregarResto() }
@@ -497,7 +500,7 @@ internal fun MainActivity.escolherParaJuntar() {
             kotlin.math.abs(seg - achado) <= maxOf(90, seg / 30) || achado > seg
         }
         if (falta) {
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            Janela(this)
                 .setTitle("Faltam vídeos")
                 .setMessage(conferencia.toString() + "\nO site ainda não carregou todos os vídeos. Toque em \"Carregar o resto\" — o app rola a página sozinho e reabre a lista (uns 30 s).")
                 .setPositiveButton("Carregar o resto") { _, _ -> carregarResto() }
@@ -523,7 +526,7 @@ internal fun MainActivity.listaParaJuntar(vids: List<VideoPagina>, conferencia: 
                 HlsCliente.tamanhoTexto(v.tamanho).let { if (it.isEmpty()) "" else " · $it" }
         }.toTypedArray()
         if (conferencia.isNotBlank()) Ui.aviso(this, conferencia.trim())
-        val d = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        val d = Janela(this)
             .setTitle(titulo())
             .setMultiChoiceItems(rotulos, marcados) { dlg, i, v ->
                 marcados[i] = v

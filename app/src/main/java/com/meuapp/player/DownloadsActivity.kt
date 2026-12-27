@@ -171,7 +171,7 @@ class DownloadsActivity : AppCompatActivity() {
                     val linha = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding(dp(10), dp(7), dp(10), dp(7))
-                        background = Ui.fundo(cor(R.color.mp_superficie2), dp(10).toFloat())
+                        background = Ui.rebaixo(this@DownloadsActivity, cor(R.color.mp_superficie2), dp(10).toFloat())
                         isClickable = true
                         foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
                         setOnClickListener {
@@ -179,7 +179,7 @@ class DownloadsActivity : AppCompatActivity() {
                             val m = com.google.android.material.textfield.TextInputLayout(this@DownloadsActivity).apply {
                                 hint = "Nome deste vídeo"; setPadding(dp(20), dp(8), dp(20), 0); addView(ed)
                             }
-                            com.google.android.material.dialog.MaterialAlertDialogBuilder(this@DownloadsActivity)
+                            Janela(this@DownloadsActivity)
                                 .setTitle(PcloudCurso.limpar(a.nome)).setView(m)
                                 .setPositiveButton("OK") { _, _ ->
                                     val t = ed.text?.toString()?.trim().orEmpty()
@@ -250,7 +250,7 @@ class DownloadsActivity : AppCompatActivity() {
                 .apply { nomes?.lastOrNull()?.let { putString("ultimo_nome", it) } }.apply()
             adicionarArquivos(lista, doDrive, enviarVk, nomes)
         }
-        val dialogo = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        val dialogo = Janela(this)
             .setTitle(if (n == 1) "Adicionar vídeo" else "Adicionar $n vídeos")
             .setView(rolagem)
             .setPositiveButton(if (vkOk) "Copiar e enviar ao VK" else "Conectar o VK") { _, _ ->
@@ -389,7 +389,7 @@ class DownloadsActivity : AppCompatActivity() {
         avisoFalhas = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.fundo(cor(R.color.mp_erro_suave), dp(14).toFloat())
+            background = Ui.cartaoAviso(this@DownloadsActivity, R.color.mp_erro_suave, 14f)
             setPadding(dp(14), dp(4), dp(6), dp(4))
             visibility = View.GONE
         }
@@ -413,24 +413,27 @@ class DownloadsActivity : AppCompatActivity() {
             setOnClickListener { escolherArquivos() }
         }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
         // ⋮ da tela: limpar todos os downloads de uma vez
+        val profundo = VidroProfundo.ligado
         cab.addView(ImageButton(this).apply {
             setImageResource(R.drawable.ms_mais_opcoes)
-            imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_texto2))
-            background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
+            imageTintList = android.content.res.ColorStateList.valueOf(Ui.corLamina(this@DownloadsActivity, R.color.mp_texto2))
+            background = if (profundo) VidroProfundo.botao(this@DownloadsActivity, dp(21).toFloat())
+                else TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
+            VidroProfundo.tocavel(this)
             contentDescription = "Mais opções"
             setOnClickListener {
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(this@DownloadsActivity)
+                Janela(this@DownloadsActivity)
                     .setItems(arrayOf("Limpar todos os downloads")) { _, _ -> limparTudo() }
                     .show()
             }
-        }, LinearLayout.LayoutParams(dp(40), dp(44)).apply { marginStart = dp(2) })
+        }, if (profundo) LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(8) } else LinearLayout.LayoutParams(dp(40), dp(44)).apply { marginStart = dp(2) })
         conteudo.addView(cab)
         conteudo.addView(avisoFalhas, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(2), dp(16), dp(6)) })
         // esperando o Wi-Fi ("Baixar só no Wi-Fi"): faixa própria, com "agora pelos dados"
         avisoWifi = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.fundo(cor(R.color.mp_superficie2), dp(14).toFloat())
+            background = Ui.cartaoAviso(this@DownloadsActivity, R.color.mp_superficie2, 14f)
             setPadding(dp(14), dp(4), dp(6), dp(4))
             visibility = View.GONE
         }
@@ -470,7 +473,7 @@ class DownloadsActivity : AppCompatActivity() {
         }
         topo.addView(chaveEnvio, LinearLayout.LayoutParams(-2, -2))
         nuvem.addView(topo)
-        nuvem.addView(View(this).apply { setBackgroundColor(cor(R.color.mp_linha)) },
+        nuvem.addView(View(this).apply { background = Ui.linha(this@DownloadsActivity) },
             LinearLayout.LayoutParams(-1, dp(1)).apply { setMargins(0, dp(10), dp(6), dp(6)) })
         val destinos = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         cartaoPcloud = cartaoDestino(R.drawable.ms_nuvem, true, "pCloud") {
@@ -490,7 +493,7 @@ class DownloadsActivity : AppCompatActivity() {
             chipSpacingHorizontal = dp(8)
         }
         rotulos.forEach { (k, rot) ->
-            val c = Chip(this).apply {
+            val c = (if (profundo) ChipVidro(this) else Chip(this)).apply {
                 text = rot
                 isCheckable = true
                 isCheckedIconVisible = false
@@ -507,6 +510,7 @@ class DownloadsActivity : AppCompatActivity() {
                 chipStrokeWidth = dp(1).toFloat()
                 chipStrokeColor = android.content.res.ColorStateList.valueOf(cor(R.color.mp_linha))
                 setOnCheckedChangeListener { _, marcado -> if (marcado) { filtro = k; assinatura = ""; montar() } }
+                (this as? ChipVidro)?.vestir()
             }
             chips[k] = c
             grupo.addView(c)
@@ -819,9 +823,9 @@ class DownloadsActivity : AppCompatActivity() {
             caixa.setPadding(dp(14), dp(12), dp(6), dp(12))
             caixa.layoutParams = RecyclerView.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(4), dp(16), dp(6)) }
             caixa.isClickable = true
-            Ui.afundar(caixa)
             caixa.foreground = android.util.TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
-            val icone = android.widget.FrameLayout(this@DownloadsActivity).apply { background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(20).toFloat()) }
+            Ui.afundar(caixa)
+            val icone = android.widget.FrameLayout(this@DownloadsActivity).apply { background = Ui.rebaixo(this@DownloadsActivity, cor(R.color.mp_destaque_suave), dp(20).toFloat()) }
             icone.addView(android.widget.ImageView(this@DownloadsActivity).apply {
                 setImageResource(R.drawable.ms_playlist); imageTintList = android.content.res.ColorStateList.valueOf(cor(R.color.mp_destaque))
             }, android.widget.FrameLayout.LayoutParams(dp(22), dp(22), android.view.Gravity.CENTER))
@@ -902,6 +906,7 @@ class DownloadsActivity : AppCompatActivity() {
             card.setPadding(dp(10), dp(10), dp(4), dp(10))
             card.isClickable = true
             card.foreground = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); getDrawable(tv.resourceId) }
+            VidroProfundo.tocavel(card)
             card.layoutParams = RecyclerView.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(5), dp(16), dp(5)) }
 
             val mini = FrameLayout(this@DownloadsActivity).apply {
@@ -911,6 +916,7 @@ class DownloadsActivity : AppCompatActivity() {
             }
             mini.addView(img, FrameLayout.LayoutParams(-1, -1))
             mini.addView(semImagem, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
+            Ui.encaixar(mini, dp(12).toFloat())
             mini.addView(veu, FrameLayout.LayoutParams(-1, -1))
             mini.addView(girando, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             mini.addView(pct, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
@@ -1007,7 +1013,7 @@ class DownloadsActivity : AppCompatActivity() {
             it.status == Downloads.CONCLUIDO ->
                 startActivity(Intent(this, OfflinePlayerActivity::class.java).putExtra("id", id))
             it.status == Downloads.FALHOU || it.interrompido() -> mostrarFalha(it)
-            it.status == Downloads.AGUARDANDO_WIFI -> com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            it.status == Downloads.AGUARDANDO_WIFI -> Janela(this)
                 .setTitle("Esperando o Wi-Fi")
                 .setMessage("${it.titulo}\n\nBaixa sozinho quando você conectar no Wi-Fi, também com o app fechado." +
                     if (it.progresso > 0) " Continua dos ${it.progresso}% já baixados." else "")
@@ -1018,7 +1024,7 @@ class DownloadsActivity : AppCompatActivity() {
                 .setNeutralButton("Cancelar download") { _, _ -> Miniaturas.apagar(this, id); Downloads.remover(this, id); assinatura = ""; montar() }
                 .setNegativeButton("Esperar", null)
                 .show()
-            else -> com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            else -> Janela(this)
                 .setTitle("Download em andamento")
                 .setMessage("${it.titulo}\n\n${it.progresso}% concluído.")
                 .setPositiveButton("Continuar baixando", null)
@@ -1030,7 +1036,7 @@ class DownloadsActivity : AppCompatActivity() {
     private fun mostrarFalha(it: Downloads.Item) {
         val msg = (it.erro ?: "O app foi fechado durante o download.") +
             (it.detalhes?.let { d -> "\n\nDetalhes técnicos:\n$d" } ?: "")
-        val d = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        val d = Janela(this)
             .setTitle(it.titulo)
             .setMessage(msg)
             .setNeutralButton("Copiar detalhes") { _, _ ->
@@ -1077,18 +1083,18 @@ class DownloadsActivity : AppCompatActivity() {
                 }
             }
             if (it.ok == "falhou") acoes += "Ver o erro do OK.ru" to {
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("Envio ao OK.ru")
+                Janela(this).setTitle("Envio ao OK.ru")
                     .setMessage(it.okErro ?: "Erro desconhecido").setPositiveButton("Fechar", null).show()
             }
             if (it.vk == "falhou") acoes += "Ver o erro do VK" to {
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(this).setTitle("Envio ao VK")
+                Janela(this).setTitle("Envio ao VK")
                     .setMessage(it.vkErro ?: "Erro desconhecido").setPositiveButton("Fechar", null).show()
             }
             acoes += "Ver detalhes técnicos" to { mostrarDetalhes(it) }
         }
         if (it.status == Downloads.CONCLUIDO) acoes += "Renomear" to { renomear(it) }
         acoes += "Excluir" to { confirmarExcluir(it) }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle(it.titulo)
             .setItems(acoes.map { a -> a.first }.toTypedArray()) { _, i -> acoes[i].second() }
             .show()
@@ -1104,7 +1110,7 @@ class DownloadsActivity : AppCompatActivity() {
             setPadding(dp(20), dp(10), dp(20), 0)
             addView(campo)
         }
-        val d = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        val d = Janela(this)
             .setTitle("Renomear")
             .setView(caixa)
             .setPositiveButton("Salvar") { _, _ ->
@@ -1148,7 +1154,7 @@ class DownloadsActivity : AppCompatActivity() {
 
     private fun mostrarDetalhes(it: Downloads.Item) {
         val txt = it.detalhes ?: "Sem detalhes."
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle(it.titulo)
             .setMessage(txt)
             .setPositiveButton("Fechar", null)
@@ -1200,7 +1206,7 @@ class DownloadsActivity : AppCompatActivity() {
             else { paraPcloud.forEach { BaixarService.enviarNuvem(this, it.id) }; assinatura = ""; Ui.aviso(this, "Enviando ao pCloud") }
         }
         acoes += "Apagar o capítulo do celular" to { apagarGrupo(g, noCelular) }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle(g.titulo)
             .setItems(acoes.map { it.first }.toTypedArray()) { _, i -> acoes[i].second() }
             .setNegativeButton("Fechar", null)
@@ -1208,7 +1214,7 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     private fun apagarGrupo(g: Linha.Grupo, noCelular: Int) {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Apagar o capítulo?")
             .setMessage("Os ${g.itens.size} vídeos saem desta lista" +
                 (if (noCelular > 0) " e $noCelular ${if (noCelular == 1) "arquivo é apagado" else "arquivos são apagados"} do celular" else "") +
@@ -1233,7 +1239,7 @@ class DownloadsActivity : AppCompatActivity() {
     private fun confirmarPelosDados(lista: List<Downloads.Item>) {
         if (lista.isEmpty()) return
         val estimado = lista.sumOf { d -> runCatching { JSONObject(d.pedido ?: "{}").optLong("tamanho") }.getOrDefault(0L).coerceAtLeast(0) }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle(if (lista.size == 1) "Baixar agora pelos dados?" else "Baixar ${lista.size} aulas pelos dados?")
             .setMessage("Usa a internet do seu pacote" + (if (estimado > 0) " (cerca de ${tamanho(estimado)})" else "") +
                 ". Só estas aulas; a opção \"Baixar só no Wi-Fi\" continua ligada.")
@@ -1265,7 +1271,7 @@ class DownloadsActivity : AppCompatActivity() {
             if (semEnviar > 0) append("\n\nAtenção: $semEnviar ${if (semEnviar == 1) "vídeo ainda não terminou de ir" else "vídeos ainda não terminaram de ir"} para a nuvem (VK, OK.ru ou pCloud) e não ${if (semEnviar == 1) "vai" else "vão"} mais.")
             append("\n\nO que já está no pCloud, no VK ou no OK.ru continua lá. Não dá para desfazer.")
         }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Limpar todos os downloads?")
             .setMessage(msg)
             .setPositiveButton("Limpar tudo") { _, _ ->
@@ -1288,7 +1294,7 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     private fun confirmarExcluir(it: Downloads.Item) {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Excluir download?")
             .setMessage(when {
                 it.status != Downloads.CONCLUIDO -> it.titulo

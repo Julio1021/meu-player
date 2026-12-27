@@ -45,7 +45,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 
@@ -88,7 +87,7 @@ internal fun PlaylistPlayerActivity.escolherVelocidade() {
     val c = controle ?: return
     var passo = passos(c.playbackParameters.speed)
     val slug = PlaylistAtual.slug
-    val folha = BottomSheetDialog(this)
+    val folha = Folha(this)
     val caixa = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(6), dp(18), dp(14)) }
 
     // linha 1: título · valor · quando termina
@@ -107,6 +106,7 @@ internal fun PlaylistPlayerActivity.escolherVelocidade() {
     val barra = com.google.android.material.slider.Slider(this).apply {
         valueFrom = VEL_MIN.toFloat(); valueTo = VEL_MAX.toFloat(); stepSize = 1f
         isTickVisible = false
+        if (VidroProfundo.ligado) setCustomThumbDrawable(cursorVidro(this@escolherVelocidade))
         setLabelFormatter { nomeVelocidade(it / 20f) }
         contentDescription = "Velocidade"
     }
@@ -147,6 +147,7 @@ internal fun PlaylistPlayerActivity.escolherVelocidade() {
         text = (if (fav) "★ " else "") + nomeVelocidade(v); tag = v; textSize = 14f; gravity = Gravity.CENTER
         setTypeface(typeface, Typeface.BOLD); setPadding(dp(14), dp(8), dp(14), dp(8))
         contentDescription = if (fav) "Favorita, ${nomeVelocidade(v)}. Segure para tirar" else "${nomeVelocidade(v)}. Segure para guardar como favorita"
+        if (VidroProfundo.ligado) VidroProfundo.toque(this)
     }
     val rolagemAtalhos = android.widget.HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false; addView(atalhosL)
@@ -194,7 +195,8 @@ internal fun PlaylistPlayerActivity.escolherVelocidade() {
         atalhos.forEach { t ->
             val sel = passos(t.tag as Float) == passo
             t.setTextColor(if (sel) cor(R.color.mp_sobre_destaque) else cor(R.color.mp_texto))
-            t.background = Ui.fundo(if (sel) cor(R.color.mp_destaque) else cor(R.color.mp_superficie2), dp(16).toFloat())
+            t.background = if (!VidroProfundo.ligado) Ui.fundo(if (sel) cor(R.color.mp_destaque) else cor(R.color.mp_superficie2), dp(16).toFloat())
+                else if (sel) VidroProfundo.gema(this, VidroProfundo.LIMAO, dp(17).toFloat()) else VidroProfundo.botao(this, dp(17).toFloat())
         }
         // quando termina a aula nesta velocidade (e quanto ganha/perde em relação a 1x)
         val cc = controle
@@ -312,7 +314,7 @@ internal fun PlaylistPlayerActivity.baixarEste() {
         BaixarCapitulo.Situacao.BAIXADO -> { Ui.aviso(this, "Este vídeo já está no celular"); return }
         BaixarCapitulo.Situacao.NA_FILA, BaixarCapitulo.Situacao.BAIXANDO -> {
             // esperando o Wi-Fi: oferece baixar já pelos dados
-            if (e?.item?.status == Downloads.AGUARDANDO_WIFI) com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            if (e?.item?.status == Downloads.AGUARDANDO_WIFI) Janela(this)
                 .setTitle("Esperando o Wi-Fi")
                 .setMessage("Este vídeo baixa quando você conectar no Wi-Fi.")
                 .setPositiveButton("Agora pelos dados") { _, _ -> SoWifi.liberarAgora(this, listOfNotNull(e?.item)); atualizarBaixar() }
@@ -324,7 +326,7 @@ internal fun PlaylistPlayerActivity.baixarEste() {
     }
     // nos dados móveis com "só no Wi-Fi": pergunta antes
     BaixarCapitulo.avisoDados(this)?.let {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        Janela(this)
             .setTitle("Baixar este vídeo")
             .setMessage("Você está nos dados móveis. O vídeo pode esperar o Wi-Fi (baixa sozinho quando conectar) ou baixar agora pelos dados.")
             .setPositiveButton("No Wi-Fi") { _, _ -> baixarEsteAgora(id, false) }
@@ -376,7 +378,7 @@ internal fun PlaylistPlayerActivity.escolherTimer() {
     val opcoes = (if (ativo) listOf("Desligar o timer" to -2) else emptyList()) + listOf(
         "15 minutos" to 15, "30 minutos" to 30, "45 minutos" to 45, "1 hora" to 60, "1 hora e meia" to 90, "Fim desta aula" to -1
     )
-    com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    Janela(this)
         .setTitle("Timer de suspensão")
         .setItems(opcoes.map { it.first }.toTypedArray()) { _, i ->
             val (nome, v) = opcoes[i]
@@ -399,7 +401,7 @@ internal fun PlaylistPlayerActivity.perguntarSitePcloud(c: MediaController, id: 
     val gasto = PcloudCurso.mbPorHora(id)?.let { mb ->
         if (mb >= 1024) " (cerca de %.1f GB por hora)".format(mb / 1024.0) else " (cerca de $mb MB por hora)"
     } ?: ""
-    com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    Janela(this)
         .setTitle("Qualidade menor no pCloud")
         .setMessage("Para o pCloud converter os vídeos para uma qualidade menor (e gastar menos internet), entre na sua conta no site do pCloud, aqui dentro do app. É só uma vez.\n\nSem isso, este vídeo toca na qualidade original$gasto.")
         .setPositiveButton("Entrar no pCloud") { _, _ ->
@@ -427,7 +429,7 @@ internal fun PlaylistPlayerActivity.perguntarOriginalPcloud(): Boolean {
     val gasto = PcloudCurso.mbPorHora(id)?.let { mb ->
         if (mb >= 1024) " (cerca de %.1f GB por hora)".format(mb / 1024.0) else " (cerca de $mb MB por hora)"
     } ?: ""
-    com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    Janela(this)
         .setTitle("Só tem a qualidade original")
         .setMessage("O pCloud não conseguiu uma versão menor deste vídeo agora. Tocar na qualidade original gasta mais internet$gasto.\n\nVocê está nos dados móveis.")
         .setPositiveButton("Tocar mesmo assim") { _, _ -> PcloudCurso.liberarOriginal(this, id, false); c.prepare(); c.play() }
@@ -461,7 +463,7 @@ internal fun PlaylistPlayerActivity.escolherQualidade() {
     val nomes = Qualidade.descricoes(this).let { if (conferir) it + (if (Terabox.originalLigado(this)) "TeraBox, sem 720p em partes: usar o original no Wi-Fi (LIGADO)" else "TeraBox, sem 720p em partes: usar o original no Wi-Fi (desligado)") +
         "Conferir se esta aula está na melhor qualidade…" else it }
     val rede = if (Qualidade.redeMedida(this)) "dados móveis" else "Wi-Fi"
-    com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    Janela(this)
         .setTitle("Qualidade  ·  agora: ${Qualidade.nome(Qualidade.efetiva(this)).lowercase()} ($rede)")
         .setSingleChoiceItems(nomes, modos.indexOf(Qualidade.modo(this))) { d, i ->
             if (i == modos.size) {
@@ -495,7 +497,7 @@ internal fun PlaylistPlayerActivity.escolherQualidade() {
 internal fun PlaylistPlayerActivity.perguntarOriginalTerabox() {
     val id = controle?.currentMediaItem?.mediaId ?: return
     val u = PlaylistAtual.itens[id]?.localConfiguration?.uri?.toString()?.takeIf { Terabox.ehPseudo(it) } ?: return
-    fun janela() = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    fun janela() = Janela(this)
     if (Qualidade.redeMedida(this)) {
         janela().setTitle("Conecte ao Wi-Fi").setMessage("O arquivo original é grande e só toca no Wi-Fi.").setPositiveButton("Ok", null).show()
         return
@@ -526,7 +528,7 @@ internal fun PlaylistPlayerActivity.perguntarOriginalTerabox() {
 internal fun PlaylistPlayerActivity.conferirQualidadeTerabox() {
     val id = controle?.currentMediaItem?.mediaId ?: return
     val u = PlaylistAtual.itens[id]?.localConfiguration?.uri?.toString()?.takeIf { Terabox.ehPseudo(it) } ?: return
-    fun janela() = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+    fun janela() = Janela(this)
     if (Qualidade.redeMedida(this)) {
         janela().setTitle("Conecte ao Wi-Fi").setMessage("A conferência só roda no Wi-Fi, para não gastar os dados móveis.").setPositiveButton("Ok", null).show()
         return

@@ -519,7 +519,7 @@ internal fun MainActivity.configurarToqueLongo() {
 
 internal fun MainActivity.menuLink(url: String) {
     if (playerAberto || !(url.startsWith("http://") || url.startsWith("https://"))) return
-    val folha = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+    val folha = Folha(this)
     val corpo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, Ui.dp(this@menuLink, 4f), 0, Ui.dp(this@menuLink, 16f)) }
     val d = { v: Int -> Ui.dp(this, v.toFloat()) }
     corpo.addView(Ui.texto(this, runCatching { Uri.parse(url).host?.removePrefix("www.") }.getOrNull() ?: "Link", 16f, R.color.mp_texto, true).apply {

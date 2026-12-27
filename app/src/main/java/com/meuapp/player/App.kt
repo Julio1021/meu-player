@@ -20,6 +20,7 @@ class App : Application() {
         estrearCoruja(this)
         temaAtual = tema(this)
         aplicarTema(this)
+        if (brilho.profundo) runCatching { VidroProfundo.aquecer(this) }
         // guarda o motivo se o app fechar sozinho (mostrado na próxima abertura)
         val padrao = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
@@ -68,10 +69,11 @@ class App : Application() {
                 runCatching { SoWifi.retomar(a.applicationContext, deFundo = false) }
                 // o tema mudou enquanto esta tela estava aberta por trás: refaz com o tema novo
                 if (temaDe[a] != null && temaDe[a] != temaAtual) a.recreate()
+                LuzViva.aoAbrir(a)
             }
             override fun onActivityDestroyed(a: Activity) { temaDe.remove(a); YtMotor.hospedeSaindo(a) }
             override fun onActivityStarted(a: Activity) { visiveis++; emPrimeiroPlano = true }
-            override fun onActivityPaused(a: Activity) {}
+            override fun onActivityPaused(a: Activity) { LuzViva.aoSair(a) }
             override fun onActivityStopped(a: Activity) {
                 visiveis = (visiveis - 1).coerceAtLeast(0)
                 emPrimeiroPlano = visiveis > 0
@@ -115,6 +117,8 @@ class App : Application() {
         const val TEMA_PREMIUM = 26
         // tema claro novo: vidro branco cristalino e azul royal (Premium Royal Blue Glass)
         const val TEMA_ROYAL = 27
+        // tema escuro novo: vidro com profundidade, do app Carteira
+        const val TEMA_PROFUNDO = 28
 
         @Volatile var temaAtual = TEMA_LAVANDA
             private set
@@ -131,7 +135,7 @@ class App : Application() {
         /** Converte os temas antigos (eram 15) para um dos atuais. */
         private fun normalizar(t: Int) = when (t) {
             TEMA_LAVANDA, TEMA_SAFIRA, TEMA_ESMERALDA, TEMA_ESTRATEGIA, TEMA_AZUL_CEU, TEMA_TURQUESA,
-            TEMA_CORUJA, TEMA_CORUJA_PRATA, TEMA_CORUJA_VERDE, TEMA_CONSTANCIA, TEMA_VIDRO_ESCURO, TEMA_PREMIUM, TEMA_ROYAL -> t
+            TEMA_CORUJA, TEMA_CORUJA_PRATA, TEMA_CORUJA_VERDE, TEMA_CONSTANCIA, TEMA_VIDRO_ESCURO, TEMA_PREMIUM, TEMA_ROYAL, TEMA_PROFUNDO -> t
             // temas retirados: vão para o mais parecido
             TEMA_CORUJA_PRADO -> TEMA_CORUJA_VERDE        // Coruja Prado → Coruja Floresta
             TEMA_VIDRO, 10, 13 -> TEMA_VIDRO_ESCURO       // Vidro (grafite e laranja), Café, Eclipse
@@ -173,6 +177,7 @@ class App : Application() {
         fun definirTema(ctx: Context, t: Int) {
             ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).edit().putInt("tema", t).apply()
             temaAtual = t
+            if (brilho.profundo) runCatching { VidroProfundo.aquecer(ctx) }
             aplicarTema(ctx)
         }
 

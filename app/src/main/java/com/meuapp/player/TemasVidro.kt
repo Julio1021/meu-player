@@ -58,7 +58,8 @@ class TemaVidro(
     /** Vidro Escuro: cartões de vidro fosco (ver [VidroFosco]) e a barra de vidro de verdade. */
     private val fosco: Fosco? = null,
     override val vidroVivo: Boolean = false,
-    override val coresVidroVivo: Brilho.CoresVidroVivo? = null
+    override val coresVidroVivo: Brilho.CoresVidroVivo? = null,
+    override val profundo: Boolean = false
 ) : Brilho {
 
     /** Desenho do vidro fosco: borda (alto/baixo), reflexo e os brilhos do cartão principal. */
@@ -104,6 +105,7 @@ class TemaVidro(
     }
 
     override fun fundo(ctx: Context): Drawable {
+        if (profundo) return CenaVidro(ctx)
         val dm = ctx.resources.displayMetrics
         val maior = maxOf(dm.widthPixels, dm.heightPixels).toFloat()
         val camadas = mutableListOf<Drawable>(GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, base))
@@ -772,7 +774,35 @@ object TemasVidro {
         )
     )
 
+    /**
+     * Vidro Profundo — o vidro com profundidade do app Carteira (escuro): lâminas grossas de grafite com a borda de
+     * baixo verde, como a de um vidro de verdade, rebaixos cavados nelas e botões em relevo. O que está ligado e o
+     * progresso são limão; a aba aberta e o botão principal, brancos. As luzes verdes ficam paradas na tela, atrás de
+     * tudo, e o brilho dos cartões muda quando a lista rola. As peças são desenhadas em [VidroProfundo].
+     */
+    val PROFUNDO = TemaVidro(
+        escuro = true, estilo = R.style.Theme_MeuPlayer_T_Profundo, estiloVideo = R.style.Theme_MeuPlayer_T_Profundo_Video,
+        solido = c("101113"), superficieSolida = c("1E2024"),
+        cores = escuro(c("C2F23C"), 0x24C2F23C, c("131416"), c("F4F4F5"), c("AEB0B8"),
+            0xF0191A1D.toInt(), c("1B1D21"), c("1D3B30"), c("101417"), c("5EDB8A"), c("FF7A7A"), c("F5B544")) + mapOf(
+            R.color.mp_superficie to 0x14FFFFFF, R.color.mp_superficie2 to 0x1AFFFFFF, R.color.mp_linha to 0x1FFFFFFF,
+            R.color.mp_icone_fundo to 0x52000000
+        ),
+        // (o fundo e os cartões vêm de VidroProfundo; estas cores só valem se algo pedir o desenho comum)
+        base = intArrayOf(c("141518"), c("101113"), c("0C0D0F")), brilhos = emptyList(),
+        vidro = intArrayOf(c("24252A"), c("1E1F23"), c("18191C")), bordaVidro = 0x24FFFFFF,
+        destaque = intArrayOf(c("24252A"), c("1E1F23"), c("18191C")), bordaDestaque = 0x24FFFFFF,
+        heroi = Brilho.Heroi(
+            texto = c("F4F4F5"), texto2 = c("AEB0B8"), barra = c("C2F23C"), trilho = 0x73000000,
+            quadro = 0x4D000000, quadroBorda = 0x14FFFFFF,
+            icone = c("131416"), iconeFundo1 = c("C2F23C"), iconeFundo2 = c("F4F4F5")
+        ),
+        ativo = 0x24C2F23C, sobreAtivo = c("C2F23C"),
+        vidroVivo = true, profundo = true
+    )
+
     fun de(id: Int): TemaVidro = when (id) {
+        App.TEMA_PROFUNDO -> PROFUNDO
         App.TEMA_ROYAL -> ROYAL
         App.TEMA_PREMIUM -> PREMIUM
         App.TEMA_VIDRO_ESCURO -> VIDRO_FOSCO

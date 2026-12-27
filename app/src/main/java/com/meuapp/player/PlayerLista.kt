@@ -45,7 +45,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 
@@ -81,9 +80,10 @@ internal fun PlaylistPlayerActivity.montarLinhas(destino: LinearLayout, aoTocar:
         val todas = grupos.all { (sec, idx) -> aberta(sec, c.currentMediaItemIndex in idx) }
         barra.addView(TextView(this).apply {
             text = if (todas) "Recolher tudo" else "Expandir tudo"
-            textSize = 13f; setTextColor(cor(R.color.mp_destaque)); setTypeface(typeface, android.graphics.Typeface.BOLD)
-            background = Ui.fundo(cor(R.color.mp_destaque_suave), dp(14).toFloat())
+            textSize = 13f; setTextColor(Ui.corLamina(this@montarLinhas, R.color.mp_destaque)); setTypeface(typeface, android.graphics.Typeface.BOLD)
+            background = Ui.lamina(this@montarLinhas, cor(R.color.mp_destaque_suave), dp(14).toFloat())
             setPadding(dp(12), dp(6), dp(12), dp(6))
+            VidroProfundo.tocavel(this)
             setOnClickListener {
                 val abrir = text == "Expandir tudo"
                 cartoes.forEach { (sec, cx, seta) ->
@@ -99,10 +99,11 @@ internal fun PlaylistPlayerActivity.montarLinhas(destino: LinearLayout, aoTocar:
     for ((secao, indices) in grupos) {
         val temAtual = c.currentMediaItemIndex in indices
         val abre = aberta(secao, temAtual)
-        val cartao = LinearLayout(this).apply {
+        val cartao = CaixaCartao(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.cartaoLista(this@montarLinhas, temAtual)
-            clipToOutline = true
+            // no Vidro Profundo quem acende é a linha, não o cartão inteiro
+            background = Ui.cartaoLista(this@montarLinhas, temAtual && !VidroProfundo.ligado)
+            clipToOutline = !VidroProfundo.ligado
             visibility = if (abre) View.VISIBLE else View.GONE
         }
         // seção única com nome genérico ("Vídeos" ou o próprio capítulo): o cabeçalho da lista já diz tudo
@@ -148,7 +149,7 @@ internal fun PlaylistPlayerActivity.montarLinhas(destino: LinearLayout, aoTocar:
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(7), dp(14), dp(7))
-            background = if (atual) Ui.fundo(Ui.corAtivo(this@montarLinhas), 0f) else fundoToque(false)
+            background = if (atual) Ui.linhaAtual(this@montarLinhas) else fundoToque(false)
         }
         val marca = ImageButton(this).apply {
             setImageResource(if (e.concluido) R.drawable.ms_check_circulo else R.drawable.ms_circulo)
@@ -252,9 +253,10 @@ internal fun PlaylistPlayerActivity.montarAtalhosLista(moldura: FrameLayout) {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(14), 0, dp(16), 0)
         // cor sólida do tema (igual ao botão de topo): nada da lista aparece por trás
-        background = Ui.fundo(destaque or 0xFF000000.toInt(), dp(22).toFloat())
+        background = Ui.cheio(this@montarAtalhosLista, destaque or 0xFF000000.toInt(), dp(22).toFloat())
         foreground = Ui.toqueSobre(destaque, dp(22).toFloat())
         elevation = dp(6).toFloat()
+        VidroProfundo.tocavel(this)
         contentDescription = "Ir para a aula que está tocando"
         addView(ImageView(this@montarAtalhosLista).apply {
             setImageResource(R.drawable.ms_play); imageTintList = ColorStateList.valueOf(cor(R.color.mp_sobre_destaque))
@@ -267,9 +269,10 @@ internal fun PlaylistPlayerActivity.montarAtalhosLista(moldura: FrameLayout) {
     }
     // voltar ao topo: tocar sobe a lista; segurar 1,8 s fecha um anel em volta e trava a tela
     atalhoTopo = BotaoSegurar(this, R.drawable.ms_topo, cor(R.color.mp_sobre_destaque)).apply {
-        background = Ui.fundo(destaque or 0xFF000000.toInt(), dp(24).toFloat())
+        background = Ui.cheio(this@montarAtalhosLista, destaque or 0xFF000000.toInt(), dp(24).toFloat())
         foreground = Ui.toqueSobre(destaque, dp(24).toFloat())
         elevation = dp(6).toFloat()
+        VidroProfundo.tocavel(this)
         contentDescription = "Voltar ao topo. Segure para travar a tela"
         duracaoMs = 1800L
         // anel na cor dos itens ligados do tema (limão no Constância); trilho bem suave
@@ -363,7 +366,7 @@ internal fun PlaylistPlayerActivity.montarListaInline() {
     if (ids.isNotEmpty()) cabLista.addView(com.google.android.material.progressindicator.LinearProgressIndicator(this).apply {
         max = ids.size; progress = feitos
         trackThickness = dp(4); trackCornerRadius = dp(2)
-        setIndicatorColor(cor(if (tudo) R.color.mp_ok else R.color.mp_destaque)); trackColor = cor(R.color.mp_superficie2)
+        setIndicatorColor(cor(if (tudo) R.color.mp_ok else R.color.mp_destaque)); trackColor = Ui.trilho(this@montarListaInline)
     }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
     listaInline.addView(cabLista)
     val atual = montarLinhas(listaInline) { }
@@ -375,7 +378,7 @@ internal fun PlaylistPlayerActivity.montarListaInline() {
 /** Lista em folha (tela cheia/paisagem). */
 internal fun PlaylistPlayerActivity.mostrarLista() {
     val c = controle ?: return
-    val folha = BottomSheetDialog(this)
+    val folha = Folha(this)
     val lista = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(4), 0, dp(24)) }
     lista.addView(Ui.texto(this, PlaylistAtual.nomeCapitulo.ifBlank { "Playlist" }, 18f, R.color.mp_texto, true).apply {
         if (PlaylistAtual.slug.isNotBlank()) {

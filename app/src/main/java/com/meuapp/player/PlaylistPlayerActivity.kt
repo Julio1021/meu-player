@@ -43,7 +43,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 
@@ -457,9 +456,11 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         }
         // segurar != null: o círculo também trava a tela quando segurado (anel em volta, como o botão de topo)
+        val profundo = VidroProfundo.ligado
+        val corAcao = Ui.corLamina(this, R.color.mp_icone)
         fun acao(icone: Int, nome: String, segurar: (() -> Unit)? = null, f: () -> Unit): Acao {
             val bs = segurar?.let { aoTravar ->
-                BotaoSegurar(this, icone, cor(R.color.mp_icone)).apply {
+                BotaoSegurar(this, icone, corAcao).apply {
                     duracaoMs = 1800L
                     val destaque = cor(R.color.mp_destaque)
                     corAnel = (App.brilho.ativo ?: destaque) or 0xFF000000.toInt()
@@ -474,7 +475,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
                     }
                 }
             }
-            val i = bs?.icone ?: ImageView(this).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(cor(R.color.mp_icone)) }
+            val i = bs?.icone ?: ImageView(this).apply { setImageResource(icone); imageTintList = ColorStateList.valueOf(corAcao) }
             val r = TextView(this).apply {
                 text = nome; textSize = 12.5f; gravity = Gravity.CENTER
                 setTextColor(cor(R.color.mp_texto2)); maxLines = 1
@@ -492,10 +493,11 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             }
             // ícone num círculo: suave quando desligado, preenchido na cor do tema quando ligado
             val circulo = (bs ?: FrameLayout(this)).apply {
-                background = Ui.fundo(circuloInativo(), dp(23).toFloat())
+                background = Ui.lamina(this@PlaylistPlayerActivity, circuloInativo(), dp(23).toFloat())
                 foreground = android.graphics.drawable.RippleDrawable(
                     ColorStateList.valueOf((cor(R.color.mp_destaque) and 0x00FFFFFF) or 0x33000000), null,
                     Ui.fundo(Color.WHITE, dp(23).toFloat()))
+                if (profundo) VidroProfundo.toque(this)
             }
             if (bs == null) circulo.addView(i, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
             else {
@@ -510,11 +512,12 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             cx.setOnTouchListener { _, ev ->
                 when (ev.actionMasked) {
                     android.view.MotionEvent.ACTION_DOWN -> {
-                        circulo.animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).start()
+                        // no Vidro Profundo a peça afunda (VidroProfundo.toque) em vez de encolher
+                        if (!profundo) circulo.animate().scaleX(0.9f).scaleY(0.9f).setDuration(90).start()
                         circulo.foreground?.setHotspot(circulo.width / 2f, circulo.height / 2f); circulo.isPressed = true
                     }
                     android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                        circulo.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(android.view.animation.OvershootInterpolator(2.5f)).start()
+                        if (!profundo) circulo.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(android.view.animation.OvershootInterpolator(2.5f)).start()
                         circulo.isPressed = false
                     }
                 }
@@ -536,7 +539,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         avisoNotif = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.fundo(cor(R.color.mp_alerta_suave), dp(14).toFloat())
+            background = Ui.cartaoAviso(this@PlaylistPlayerActivity, R.color.mp_alerta_suave, 14f)
             setPadding(dp(14), dp(10), dp(8), dp(10))
             visibility = View.GONE
         }
@@ -930,6 +933,17 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         a.rotulo.text = texto
         a.rotulo.post { igualarRotulos() }
         a.icone.setImageResource(icone)
+        // Vidro Profundo: ligado é uma peça limão com o ícone escuro; desligado, uma lâmina de vidro
+        if (VidroProfundo.ligado) {
+            val erro = ativa && corAtiva == R.color.mp_erro
+            val aceso = ativa && !erro
+            a.icone.imageTintList = ColorStateList.valueOf(if (aceso) VidroProfundo.TINTA else cor(if (erro) corAtiva else R.color.mp_texto))
+            a.rotulo.setTextColor(cor(if (ativa) (if (erro) corAtiva else R.color.mp_destaque) else R.color.mp_texto2))
+            a.rotulo.setTypeface(Typeface.create(a.rotulo.typeface, if (ativa) Typeface.BOLD else Typeface.NORMAL))
+            (a.icone.parent as? View)?.background = if (aceso) VidroProfundo.gema(this, VidroProfundo.LIMAO, dp(23).toFloat())
+                else VidroProfundo.botao(this, dp(23).toFloat())
+            return
+        }
         // tema com cor própria para "ligado" (Constância): círculo no limão forte, ícone preto
         val forte = App.brilho.ativo
         if (forte != null && ativa && corAtiva != R.color.mp_erro) {

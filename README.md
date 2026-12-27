@@ -112,6 +112,27 @@ pílulas, selos e contadores em cinza bem claro. O cartão principal
 continua com o brilho lima no canto, como na imagem. Falha de download
 segue em vermelho. Os outros temas não mudam.
 
+## Tema Vidro Profundo (v17.2)
+
+Tema escuro em Ajustes > Aparência > Tema, com o vidro do app Carteira:
+placas com grossura (borda verde embaixo), luz no alto e sombra; casas,
+campos e barras de progresso cavados na placa; botões com relevo, que
+afundam no toque. Limão (`#C2F23C`) só no que está ligado; a aba aberta
+é branca. O fundo é grafite com luzes verdes paradas na tela, e o brilho
+dos cartões muda ao rolar. A tela de trás recua quando uma folha ou
+janela abre. "A luz acompanha o celular" (Ajustes) vem desligada.
+
+- `ContasVidro.kt`: a conta da luz de cada peça, em Kotlin puro (sem
+  shader: funciona igual do Android 7 em diante), testada em
+  `ContasVidroTest`.
+- `VidroProfundo.kt`: cada peça é calculada uma vez, guardada em fatias
+  e só copiada na tela; `Palco` cuida da luz ao rolar.
+- `VidroPecas.kt` e `VidroJanelas.kt`: anel, tubo, interruptor, barra,
+  menu, janelas e folhas.
+
+Nos outros temas nada disso é usado: as telas passam por `Ui.rebaixo`,
+`Ui.cheio`, `Ui.lamina`…, que devolvem o fundo liso de sempre.
+
 ```bash
 gradle testDebugUnitTest  # testes da extração, sem emulador
 gradle assembleDebug      # APK em app/build/outputs/apk/debug/

@@ -199,14 +199,28 @@ object Ui {
     /** Espaço entre cartões: no Vidro Profundo eles têm grossura e sombra, e pedem um respiro maior. */
     internal fun vao(ctx: Context, dpNormal: Float) = dp(ctx, if (VidroProfundo.ligado) dpNormal + 3f else dpNormal)
 
-    /** Ícone de uma linha de menu: no Vidro Profundo ele ganha uma casa cavada (e a linha, menos folga em cima e embaixo). */
-    internal fun casaIcone(linha: View, icone: View, lp: android.widget.LinearLayout.LayoutParams): android.widget.LinearLayout.LayoutParams {
+    /** Lugar do anel de progresso de [lado] dp numa linha: no Vidro Profundo a vista é um pouco maior, para o brilho caber. */
+    internal fun lugarAnel(ctx: Context, lado: Float): android.widget.LinearLayout.LayoutParams {
+        val f = if (VidroProfundo.ligado) AnelVidro.folga(ctx.resources.displayMetrics.density) else 0
+        return android.widget.LinearLayout.LayoutParams(dp(ctx, lado) + 2 * f, dp(ctx, lado) + 2 * f).apply { if (f > 0) setMargins(-f, -f, -f, -f) }
+    }
+
+    /** Campo com moldura e título ([com.google.android.material.textfield.TextInputLayout]): no Vidro Profundo a moldura é a casa cavada. */
+    internal fun <T : android.widget.EditText> emMoldura(campo: T): T {
+        if (!VidroProfundo.ligado) return campo
+        val m = dp(campo.context, 16f)
+        campo.background = null; campo.setPadding(m, m, m, m)
+        return campo
+    }
+
+    /** Ícone de uma linha de menu: no Vidro Profundo ele ganha uma casa cavada (e a linha, se [folga], menos espaço em cima e embaixo). */
+    internal fun casaIcone(linha: View, icone: View, lp: android.widget.LinearLayout.LayoutParams, folga: Boolean = true): android.widget.LinearLayout.LayoutParams {
         if (!VidroProfundo.ligado) return lp
         val ctx = icone.context; val m = dp(ctx, 9f)
         icone.background = VidroProfundo.poco(ctx, dp(ctx, 12f).toFloat()); icone.setPadding(m, m, m, m)
         lp.width = dp(ctx, 38f); lp.height = lp.width
         if (lp.rightMargin > 0) lp.rightMargin = dp(ctx, 14f)
-        linha.setPadding(linha.paddingLeft, dp(ctx, 8f), linha.paddingRight, dp(ctx, 8f))
+        if (folga) linha.setPadding(linha.paddingLeft, dp(ctx, 8f), linha.paddingRight, dp(ctx, 8f))
         return lp
     }
 
@@ -461,7 +475,7 @@ class BarraNavegacao(
     /** Vidro Escuro: fundo de vidro de verdade da barra (null nos outros temas). O site
      *  (página da web por trás) fica só com a tinta, sem desfoque. */
     private val vidro: VidroVivo? = if (!App.brilho.vidroVivo) null else if (VidroProfundo.ligado) {
-        PlacaViva(view, raiz, Ui.dp(act, 33f).toFloat(), permitirDesfoque = act !is MainActivity)
+        PlacaViva(view, raiz, Ui.dp(act, 31f).toFloat(), permitirDesfoque = act !is MainActivity)
     } else (App.brilho.coresVidroVivo ?: Brilho.GRAFITE).let { k ->
         VidroVivo(
             view, raiz, FloatArray(8) { Ui.dp(act, 28f).toFloat() },
@@ -484,10 +498,11 @@ class BarraNavegacao(
         var p = item.parent as? View
         while (p != null && p !== view) { x += p.left; y += p.top; p = p.parent as? View }
         if (VidroProfundo.ligado) {
-            // Vidro Profundo: a peça branca fica atrás do ícone e do nome, um pouco menor que a barra
-            val meia = minOf(item.width / 2f - dp(2f), dp(35f).toFloat())
-            val cx = (x + item.width / 2f).coerceIn(meia + dp(6f), maxOf(meia + dp(6f), view.width - meia - dp(6f)))
-            v.moverPilula(android.graphics.RectF(cx - meia, dp(6f).toFloat(), cx + meia, view.height - dp(6f).toFloat()), animar && pilulaPosta)
+            // Vidro Profundo: a peça branca fica atrás do ícone e do nome, um pouco menor que a barra (embaixo
+            // sobra mais: é a grossura dela)
+            val meia = minOf(item.width / 2f - dp(3f), dp(37f).toFloat())
+            val cx = x + item.width / 2f
+            v.moverPilula(android.graphics.RectF(cx - meia, dp(5f).toFloat(), cx + meia, view.height - dp(8f).toFloat()), animar && pilulaPosta)
             pilulaPosta = true
             return
         }
@@ -528,8 +543,11 @@ class BarraNavegacao(
             view.elevation = dp(6f).toFloat()
             view.itemActiveIndicatorColor = android.content.res.ColorStateList.valueOf(android.graphics.Color.TRANSPARENT)
             // nomes menores para caberem inteiros na pílula ("Downloads" ficava para fora)
-            view.itemTextAppearanceActive = R.style.VidroEscuro_Nav_Rotulo_Ativo
-            view.itemTextAppearanceInactive = R.style.VidroEscuro_Nav_Rotulo
+            val estreita = act.resources.configuration.screenWidthDp < 380
+            view.itemTextAppearanceActive = if (!VidroProfundo.ligado) R.style.VidroEscuro_Nav_Rotulo_Ativo
+                else if (estreita) R.style.Profundo_Nav_Ativo_Estreito else R.style.Profundo_Nav_Ativo
+            view.itemTextAppearanceInactive = if (!VidroProfundo.ligado) R.style.VidroEscuro_Nav_Rotulo
+                else if (estreita) R.style.Profundo_Nav_Rotulo_Estreito else R.style.Profundo_Nav_Rotulo
             view.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or2, ob -> if (r - l != or2 - ol || b - t != ob - ot) view.post { posicionarPilula(false) } }
             raiz.viewTreeObserver.addOnGlobalLayoutListener { vidro.atualizar(); if (!pilulaPosta) posicionarPilula(false) }
         } else {
@@ -552,12 +570,12 @@ class BarraNavegacao(
         // mais baixa que o padrão (80dp)
         // nos temas de vidro o ícone desce um pouco: a pílula (32dp) cabe inteira dentro da barra
         runCatching {
-            if (VidroProfundo.ligado) { view.itemPaddingTop = dp(11f); view.itemPaddingBottom = dp(10f) }
+            if (VidroProfundo.ligado) { view.itemPaddingTop = dp(9f); view.itemPaddingBottom = dp(20f) }
             else if (vidro != null) { view.itemPaddingTop = dp(12f); view.itemPaddingBottom = dp(7f) }
             else { view.itemPaddingTop = dp(8f); view.itemPaddingBottom = dp(10f) }
         }
         val m = dp(12f)
-        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(66f), Gravity.BOTTOM)
+        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(if (VidroProfundo.ligado) 70f else 66f), Gravity.BOTTOM)
             .apply { setMargins(m, 0, m, m) }
         raiz.addView(view, lp)
         if (soAlca) view.visibility = View.GONE

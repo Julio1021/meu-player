@@ -70,6 +70,7 @@ class App : Application() {
                 // o tema mudou enquanto esta tela estava aberta por trás: refaz com o tema novo
                 if (temaDe[a] != null && temaDe[a] != temaAtual) a.recreate()
                 LuzViva.aoAbrir(a)
+                vestirAbertura(a)
             }
             override fun onActivityDestroyed(a: Activity) { temaDe.remove(a); YtMotor.hospedeSaindo(a) }
             override fun onActivityStarted(a: Activity) { visiveis++; emPrimeiroPlano = true }
@@ -84,6 +85,21 @@ class App : Application() {
             }
             override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
         })
+    }
+
+    /**
+     * Android 12+: a abertura do app (o ícone no meio, antes de a primeira tela aparecer) fica escura no Vidro Profundo,
+     * mesmo com o celular no modo claro. O Android guarda a escolha para as próximas vezes; nos outros temas, a de sempre.
+     */
+    private fun vestirAbertura(a: Activity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val p = a.getSharedPreferences("ui", Context.MODE_PRIVATE)
+        val quer = brilho.profundo
+        if (p.getBoolean("abertura_profundo", false) == quer) return
+        runCatching {
+            a.splashScreen.setSplashScreenTheme(if (quer) R.style.Theme_MeuPlayer_T_Profundo else android.content.res.Resources.ID_NULL)
+            p.edit().putBoolean("abertura_profundo", quer).apply()
+        }
     }
 
     override fun onTrimMemory(level: Int) {

@@ -1145,6 +1145,23 @@ class PlaylistService : MediaSessionService() {
         Progresso.posicao(this, id, p.currentPosition, dur)
     }
 
+    /**
+     * A tela do player fechou e pediu para encerrar (ou o serviço já acabou). O Media3 monta a notificação por trás:
+     * uma atrasada ainda pedia o 1º plano depois disso, o Android abria outro serviço só para ela, ninguém mostrava a
+     * notificação, e dez segundos depois ele derrubava o app (abrir uma aula e voltar antes de ela carregar).
+     */
+    @Volatile internal var encerrando = false
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        encerrando = false
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    @androidx.annotation.RequiresApi(26)
+    override fun startForegroundService(service: Intent?): android.content.ComponentName? =
+        if (encerrando && service?.component?.className == PlaylistService::class.java.name) null
+        else super.startForegroundService(service)
+
     override fun onGetSession(info: MediaSession.ControllerInfo): MediaSession? = sessao
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -1156,6 +1173,7 @@ class PlaylistService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        encerrando = true
         instancia = null
         recuperando = false
         runCatching { travaRecuperacao?.takeIf { it.isHeld }?.release() }

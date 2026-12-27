@@ -298,7 +298,7 @@ class SaudeActivity : AppCompatActivity() {
         val k = if (rodando) cor(R.color.mp_destaque) else corDe(estado)
         resumoIcone.text = if (rodando) "…" else sinal(estado)
         resumoIcone.setTextColor(k)
-        resumoIcone.background = Ui.fundo((k and 0x00FFFFFF) or 0x26000000, dp(28).toFloat())
+        resumoIcone.background = Ui.rebaixo(this, (k and 0x00FFFFFF) or 0x26000000, dp(28).toFloat())
         botaoTestar.isEnabled = !rodando
         botaoTestar.text = if (rodando) "Testando…" else if (rs.isEmpty()) "Testar agora" else "Testar tudo de novo"
         barra.visibility = if (rodando) View.VISIBLE else View.GONE

@@ -1166,7 +1166,7 @@ class PlaylistsActivity : AppCompatActivity() {
         val alvoAnel = if (completo) 100 else if (feitos > 0) pct.coerceAtLeast(3) else 0
         if (VidroProfundo.ligado) anel.addView(AnelVidro(this, cor = cor(if (completo) R.color.mp_ok else R.color.mp_destaque)).apply {
             definir(alvoAnel / 100f, !animouEntrada, 260)
-        }, FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER))
+        }, FrameLayout.LayoutParams(-1, -1))
         else anel.addView(CircularProgressIndicator(this).apply {
             isIndeterminate = false; max = 100
             // na primeira vez, os anéis enchem junto com a entrada da tela
@@ -1181,7 +1181,7 @@ class PlaylistsActivity : AppCompatActivity() {
         else anel.addView(Ui.texto(this, if (feitos > 0) "$pct%" else "$n", if (feitos > 0) 11.5f else 15f,
             if (feitos > 0) R.color.mp_texto else if (VidroProfundo.ligado) R.color.mp_texto2 else R.color.mp_destaque, true).apply { gravity = Gravity.CENTER },
             FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        c.addView(anel, LinearLayout.LayoutParams(dp(46), dp(46)))
+        c.addView(anel, Ui.lugarAnel(this, 46f))
 
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
         t.addView(Ui.texto(this, cap.nome, 16f, if (completo) R.color.mp_texto2 else R.color.mp_texto, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })

@@ -443,7 +443,7 @@ object PainelNuvem {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setSingleLine()
         }
-        caixa.addView(com.google.android.material.textfield.TextInputLayout(a).apply { addView(campo) }, LinearLayout.LayoutParams(-1, -2))
+        caixa.addView(com.google.android.material.textfield.TextInputLayout(a).apply { addView(Ui.emMoldura(campo)) }, LinearLayout.LayoutParams(-1, -2))
         caixa.addView(Ui.texto(a, "Quem pode ver", 13f, R.color.mp_texto2).apply { setPadding(0, dp(a, 14), 0, dp(a, 2)) })
         val grupo = android.widget.RadioGroup(a).apply { orientation = android.widget.RadioGroup.HORIZONTAL }
         val idsPrivacidade = PRIVACIDADES.map { View.generateViewId() }

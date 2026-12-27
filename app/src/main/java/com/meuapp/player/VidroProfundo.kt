@@ -181,7 +181,7 @@ internal object VidroProfundo {
 
     private fun assar(k: Chave): Camada? = try {
         val forno = ContasVidro.Forno(k.rc, k.w, k.h, k.dens)
-        (if (k.cima) forno.face() else forno.porBaixo())?.let { f -> Camada(imagem(f.w, f.h, f.px), f) }
+        (if (k.cima) forno.face() else forno.porBaixo())?.let { f -> Camada(imagem(f.w, f.h, f.px), f.semPontos()) }
     } catch (e: OutOfMemoryError) { prontas.evictAll(); null }
 
     /** Pontos já multiplicados pelo alfa, na ordem de bytes do Bitmap. */

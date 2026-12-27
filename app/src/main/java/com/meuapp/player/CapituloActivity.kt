@@ -354,7 +354,7 @@ class CapituloActivity : AppCompatActivity() {
         val alvoAnel = if (terminou) 100 else pct.coerceAtLeast(if (feitos > 0) 2 else 0)
         if (VidroProfundo.ligado) anel.addView(AnelVidro(this, 8f, 5.5f, cor(if (terminou) R.color.mp_ok else R.color.mp_destaque)).apply {
             definir(alvoAnel / 100f, animarAnel, 180)
-        }, FrameLayout.LayoutParams(dp(66), dp(66), Gravity.CENTER))
+        }, FrameLayout.LayoutParams(-1, -1))
         else anel.addView(com.google.android.material.progressindicator.CircularProgressIndicator(this).apply {
             isIndeterminate = false; max = 100
             // na primeira vez, o anel enche até o progresso
@@ -368,7 +368,7 @@ class CapituloActivity : AppCompatActivity() {
         }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER))
         else anel.addView(Ui.texto(this, "$pct%", 15f, R.color.mp_texto, true).apply { gravity = Gravity.CENTER },
             FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        heroi.addView(anel, LinearLayout.LayoutParams(dp(66), dp(66)))
+        heroi.addView(anel, Ui.lugarAnel(this, 66f))
         val nomes = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
         nomes.addView(Ui.texto(this, c?.nome ?: "Capítulo", 22f, R.color.mp_texto, true).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END })
         // descrição que é só "7 vídeos" repete o quadro de números: no lugar, quantos já foram vistos
@@ -586,10 +586,11 @@ class CapituloActivity : AppCompatActivity() {
         }
         val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val tudo = baixados == total
-        linha.addView(ImageView(this).apply {
+        val ic = ImageView(this).apply {
             setImageResource(if (tudo) R.drawable.ms_check_circulo else R.drawable.ms_baixar)
             imageTintList = ColorStateList.valueOf(cor(if (tudo) R.color.mp_ok else if (falhas > 0 && fila == 0) R.color.mp_alerta else R.color.mp_destaque))
-        }, LinearLayout.LayoutParams(dp(24), dp(24)))
+        }
+        linha.addView(ic, Ui.casaIcone(linha, ic, LinearLayout.LayoutParams(dp(24), dp(24)), folga = false))
         val textos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
         val esperandoWifi = est.count { it.item?.status == Downloads.AGUARDANDO_WIFI }
         val (titulo, detalhe) = when {

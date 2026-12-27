@@ -90,6 +90,22 @@ class ContasVidroTest {
             assertTrue("emenda na coluna $x", Math.abs(a(f.px[y1 * f.w + x]) - a(f.px[y2 * f.w + x])) <= 4)
     }
 
+    @Test fun `a luz da beirada não faz degrau na divisa dos cantos`() {
+        // cartão baixo (a imagem é do tamanho exato): em volta da linha em que o canto termina, a luz muda aos poucos
+        val rc = Receita(Tipo.PLACA, 20f, 4f)
+        val w = dp(140f); val h = dp(64f)
+        val f = Forno(rc, w, h, dens).face()
+        assertEquals("altura exata", 0, f.meioY)
+        val larg = f.w; val fim = dp(20f)
+        // médias de um trecho, para o grão do vidro não contar
+        fun linha(y: Int) = (larg - fim + dp(3f) until larg - dp(4f)).map { g(f.px[y * larg + it]) }.average()
+        fun coluna(x: Int) = (h - fim + dp(3f) until h - dp(4f)).map { g(f.px[it * larg + x]) }.average()
+        for (d in -4..4) {
+            assertTrue("degrau na direita, linha ${fim + d}", Math.abs(linha(fim + d + 1) - linha(fim + d)) < 0.9)
+            assertTrue("degrau embaixo, coluna ${fim + d}", Math.abs(coluna(fim + d + 1) - coluna(fim + d)) < 0.9)
+        }
+    }
+
     @Test fun `peças de tamanhos parecidos usam a mesma imagem`() {
         val canto = 95; val meio = ContasVidro.MEIO_PLACA
         assertEquals(ContasVidro.tamanhoBase(990, canto, meio, 96), ContasVidro.tamanhoBase(1000, canto, meio, 96))

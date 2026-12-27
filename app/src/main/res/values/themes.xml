@@ -443,6 +443,8 @@
         <item name="materialSwitchStyle">@style/Profundo.Interruptor</item>
         <item name="sliderStyle">@style/Profundo.Barra</item>
         <item name="textInputStyle">@style/Profundo.Campo</item>
+        <item name="android:editTextStyle">@style/Profundo.Texto</item>
+        <item name="editTextStyle">@style/Profundo.Texto</item>
         <item name="linearProgressIndicatorStyle">@style/Profundo.Progresso</item>
         <item name="android:popupMenuStyle">@style/Profundo.Menu</item>
         <item name="popupMenuStyle">@style/Profundo.Menu</item>
@@ -538,6 +540,32 @@
         <item name="boxCornerRadiusTopEnd">14dp</item>
         <item name="boxCornerRadiusBottomStart">14dp</item>
         <item name="boxCornerRadiusBottomEnd">14dp</item>
+    </style>
+
+    <!-- campo de texto solto (renomear, colar um link): casa cavada no vidro -->
+    <style name="Profundo.Texto" parent="Widget.AppCompat.EditText">
+        <item name="android:background">@drawable/vidro_campo</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+
+    <!-- nomes da barra de baixo: sem espaço extra entre as letras, para caberem inteiros na peça branca -->
+    <style name="Profundo.Nav.Rotulo" parent="VidroEscuro.Nav.Rotulo">
+        <item name="android:letterSpacing">0</item>
+        <item name="fontFamily">@font/figtree_medium</item>
+        <item name="android:fontFamily">@font/figtree_medium</item>
+    </style>
+    <style name="Profundo.Nav.Rotulo.Estreito">
+        <item name="android:textSize">10.5sp</item>
+    </style>
+    <style name="Profundo.Nav.Ativo" parent="VidroEscuro.Nav.Rotulo.Ativo">
+        <item name="android:letterSpacing">0</item>
+    </style>
+    <style name="Profundo.Nav.Ativo.Estreito">
+        <item name="android:textSize">10.5sp</item>
     </style>
 
     <style name="Profundo.Menu" parent="Widget.Material3.PopupMenu">

@@ -136,7 +136,7 @@ internal class RenomearVk(
         }
         val linhaNumero = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(TextInputLayout(act).apply { hint = "Nº"; addView(campoNumero) }, LinearLayout.LayoutParams(dp(92), -2))
+            addView(TextInputLayout(act).apply { hint = "Nº"; addView(Ui.emMoldura(campoNumero)) }, LinearLayout.LayoutParams(dp(92), -2))
             addView(usarPosicao, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         }
         linhaFaltam = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -148,7 +148,7 @@ internal class RenomearVk(
             setHorizontallyScrolling(false); maxLines = 4   // nome comprido aparece inteiro, e "Concluir" continua no teclado
             setOnEditorActionListener { _, a, _ -> if (a == EditorInfo.IME_ACTION_DONE) { salvar(false); true } else false }
         }
-        moldura = TextInputLayout(act).apply { hint = "Assunto"; addView(campo) }
+        moldura = TextInputLayout(act).apply { hint = "Assunto"; addView(Ui.emMoldura(campo)) }
         previa = Ui.texto(act, "", 12.5f, R.color.mp_texto2).apply { setPadding(dp(4), dp(8), dp(4), 0); maxLines = 3; ellipsize = TextUtils.TruncateAt.END }
         alerta = Ui.texto(act, "", 13f, R.color.mp_alerta).apply {
             setPadding(dp(4), dp(6), dp(4), 0); visibility = View.GONE

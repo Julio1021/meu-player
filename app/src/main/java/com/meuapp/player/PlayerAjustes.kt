@@ -151,6 +151,7 @@ internal fun PlaylistPlayerActivity.escolherVelocidade() {
     }
     val rolagemAtalhos = android.widget.HorizontalScrollView(this).apply {
         isHorizontalScrollBarEnabled = false; addView(atalhosL)
+        if (VidroProfundo.ligado) { isHorizontalFadingEdgeEnabled = true; setFadingEdgeLength(dp(24)) }
     }
     caixa.addView(rolagemAtalhos, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 

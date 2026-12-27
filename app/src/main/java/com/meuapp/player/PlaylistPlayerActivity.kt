@@ -879,7 +879,10 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         }
         // saiu do player com a aula pausada: encerra o serviço (a posição já está salva)
         if (isFinishing) Despertar.ativo = false
-        if (isFinishing && controle?.isPlaying != true) runCatching { stopService(Intent(this, PlaylistService::class.java)) }
+        if (isFinishing && controle?.isPlaying != true) runCatching {
+            PlaylistService.instancia?.encerrando = true
+            stopService(Intent(this, PlaylistService::class.java))
+        }
         vista.player = null
         futuro?.let { MediaController.releaseFuture(it) }
         futuro = null

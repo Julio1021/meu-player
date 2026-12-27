@@ -142,7 +142,7 @@ class DownloadsActivity : AppCompatActivity() {
             hint = if (n == 1) "Novo nome" else "Nome do 1º vídeo"
             helperText = if (n == 1) null else "Ex.: 005 - Organização Administrativa - Parte 01"
             endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_CLEAR_TEXT
-            addView(campo)
+            addView(Ui.emMoldura(campo))
         }
         /** Nomes trocados à mão na prévia (posição → nome). */
         val trocados = HashMap<Int, String>()
@@ -177,7 +177,7 @@ class DownloadsActivity : AppCompatActivity() {
                         setOnClickListener {
                             val ed = com.google.android.material.textfield.TextInputEditText(this@DownloadsActivity).apply { setText(nomes[i]); isSingleLine = true; setSelection(text?.length ?: 0) }
                             val m = com.google.android.material.textfield.TextInputLayout(this@DownloadsActivity).apply {
-                                hint = "Nome deste vídeo"; setPadding(dp(20), dp(8), dp(20), 0); addView(ed)
+                                hint = "Nome deste vídeo"; setPadding(dp(20), dp(8), dp(20), 0); addView(Ui.emMoldura(ed))
                             }
                             Janela(this@DownloadsActivity)
                                 .setTitle(PcloudCurso.limpar(a.nome)).setView(m)
@@ -428,7 +428,7 @@ class DownloadsActivity : AppCompatActivity() {
             }
         }, if (profundo) LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(8) } else LinearLayout.LayoutParams(dp(40), dp(44)).apply { marginStart = dp(2) })
         conteudo.addView(cab)
-        conteudo.addView(avisoFalhas, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(2), dp(16), dp(6)) })
+        conteudo.addView(avisoFalhas, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(if (VidroProfundo.ligado) 10 else 2), dp(16), Ui.vao(this@DownloadsActivity, 6f)) })
         // esperando o Wi-Fi ("Baixar só no Wi-Fi"): faixa própria, com "agora pelos dados"
         avisoWifi = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -453,7 +453,7 @@ class DownloadsActivity : AppCompatActivity() {
             }
         }
         avisoWifi.addView(botaoWifi, LinearLayout.LayoutParams(-2, -2))
-        conteudo.addView(avisoWifi, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(2), dp(16), dp(6)) })
+        conteudo.addView(avisoWifi, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(if (VidroProfundo.ligado) 10 else 2), dp(16), Ui.vao(this@DownloadsActivity, 6f)) })
 
         // ---- para onde vão as aulas: um cartão só — chave geral do envio automático + os três destinos
         val nuvem = LinearLayout(this).apply {

@@ -72,8 +72,10 @@ internal class AnelVidro(ctx: Context, private val traco: Float = 6f, private va
     override fun onDetachedFromWindow() { animador?.end(); super.onDetachedFromWindow() }
 
     override fun onDraw(c: Canvas) {
-        val t = min(width, height)
+        val f = folga(dens)
+        val t = min(width, height) - 2 * f
         if (t <= 0) return
+        c.translate(f.toFloat(), f.toFloat())
         VidroProfundo.anel(t, traco, dens)?.let { c.drawBitmap(it, 0f, 0f, VidroProfundo.copia) }
         if (fracao <= 0f) return
         val r = t / 2f - traco * dens / 2f - 1f
@@ -97,7 +99,11 @@ internal class AnelVidro(ctx: Context, private val traco: Float = 6f, private va
         c.drawArc(arco, ini, varre, false, tinta)
     }
 
-    private companion object { const val FIOS = 7 }
+    companion object {
+        private const val FIOS = 7
+        /** Espaço em volta do anel, dentro da vista: o brilho do gel passa um pouco da faixa (ver [Ui.lugarAnel]). */
+        internal fun folga(dens: Float) = (3f * dens).roundToInt()
+    }
 }
 
 /** Barra de progresso: tubo cavado no vidro com o gel dentro. */
@@ -201,7 +207,7 @@ private const val NEVOA = 20f
 
 /**
  * Barra de baixo e menu lateral: a mesma placa, um pouco translúcida, com o que está atrás desfocado (Android 12+;
- * nos outros, quase opaca) e a aba aberta numa peça branca que sobe da barra.
+ * nos outros, inteira) e a aba aberta numa peça branca que sobe da barra.
  */
 internal class PlacaViva(private val dono: View, raiz: ViewGroup, private val raio: Float, permitirDesfoque: Boolean) : VidroVivo(
     dono, raiz, FloatArray(8) { raio }, tinta = NADA, tintaSemDesfoque = NADA, bordaAlto = 0, bordaBaixo = 0, reflexo = 0,
@@ -210,7 +216,7 @@ internal class PlacaViva(private val dono: View, raiz: ViewGroup, private val ra
     private val dens = dono.resources.displayMetrics.density
     private val face = FacePlaca(dens)
     private val lugar = Lugar()
-    private val aba = PecaVidro(dens, Tipo.GEMA, 40f, VidroProfundo.BRANCO, 3f, 7f, 0.8f)
+    private val aba = PecaVidro(dens, Tipo.GEMA, 24f, VidroProfundo.BRANCO, 3f, 7f, 0.8f)
 
     override fun draw(c: Canvas) {
         val b = bounds
@@ -221,7 +227,7 @@ internal class PlacaViva(private val dono: View, raiz: ViewGroup, private val ra
         VidroProfundo.camada(rc, false, b.width(), b.height(), dens)?.let { VidroProfundo.copiar(c, it, b.left, b.top, b.right, b.bottom, VidroProfundo.copia, false) }
         val vivo = desenharDesfoque(c)
         val p = VidroProfundo.lugar(v)
-        face.pintar(c, r, rr, p[0].toFloat(), p[1].toFloat(), v, alfa = if (vivo) 172 else 247)
+        face.pintar(c, r, rr, p[0].toFloat(), p[1].toFloat(), v, alfa = if (vivo) 172 else 255)
         VidroProfundo.camada(rc, true, b.width(), b.height(), dens)?.let { VidroProfundo.copiar(c, it, b.left, b.top, b.right, b.bottom, VidroProfundo.copiaSoma, false) }
         if (pilula.isEmpty) return
         aba.setBounds(pilula.left.roundToInt(), pilula.top.roundToInt(), pilula.right.roundToInt(), pilula.bottom.roundToInt())
@@ -277,6 +283,14 @@ internal abstract class TeclaVidro(tipo: Tipo, raio: Float, cor: Int, esp: Float
     override fun jumpToCurrentState() { super.jumpToCurrentState(); animador?.end() }
 
     companion object { const val DESCE = 2f }
+}
+
+/** Campo de texto solto (renomear, colar um link…): casa cavada no vidro. */
+internal class CampoVidro : PecaVidro(Resources.getSystem().displayMetrics.density, Tipo.POCO, 14f, 0, 0f, 7f, 1f) {
+    override fun inflate(r: Resources, parser: XmlPullParser, attrs: AttributeSet, theme: Resources.Theme?) {
+        super.inflate(r, parser, attrs, theme)
+        definirDensidade(r.displayMetrics.density)
+    }
 }
 
 /** Botão principal: peça branca. */
@@ -375,13 +389,14 @@ internal class PlacaMenuVidro : Drawable() {
 
     private fun dp(v: Float) = (v * dens).roundToInt()
 
-    override fun getPadding(p: Rect): Boolean { p.set(dp(16f), dp(12f), dp(16f), dp(30f)); return true }
+    // o que sobra em volta é da sombra, que some antes da beirada da janelinha
+    override fun getPadding(p: Rect): Boolean { p.set(dp(24f), dp(12f), dp(16f), dp(46f)); return true }
 
     override fun draw(c: Canvas) {
         val b = bounds
         if (b.isEmpty) return
         val p = placa ?: PlacaVidro(dens, 16f * dens, 4f).also { placa = it }
-        p.setBounds(b.left + dp(16f), b.top + dp(6f), b.right - dp(16f), b.bottom - dp(24f))
+        p.setBounds(b.left + dp(24f), b.top + dp(6f), b.right - dp(16f), b.bottom - dp(40f))
         p.draw(c)
     }
 

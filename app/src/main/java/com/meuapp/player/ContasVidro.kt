@@ -54,7 +54,11 @@ internal object ContasVidro {
         val w: Int, val h: Int, val px: IntArray,
         val foraE: Int, val foraC: Int, val foraD: Int, val foraB: Int,
         val cantoX: Int, val cantoY: Int, val meioX: Int, val meioY: Int
-    )
+    ) {
+        /** Só as medidas: com a imagem já pronta, os pontos não precisam continuar na memória. */
+        fun semPontos() = Fatias(w, h, NENHUM, foraE, foraC, foraD, foraB, cantoX, cantoY, meioX, meioY)
+        private companion object { val NENHUM = IntArray(0) }
+    }
 
     /**
      * Largura (ou altura) para guardar uma imagem que estica: peças de tamanhos parecidos usam a mesma.
@@ -270,12 +274,13 @@ internal object ContasVidro {
             val b2 = if (x > 0f) potencia(max(nx * x * REFLEXO[0] + ny * x * REFLEXO[1] + nz * REFLEXO[2], 0f), 70) * x * 0.18f * rc.forca else 0f
             val fio = exp(-quad((e - 0.55f * px) / (0.85f * px)))
             val topo = max(-ny, 0f) * (0.55f + 0.45f * exp(-quad((u - 0.30f) / 0.36f)))
-            // a luz espalhada dos dois lados se encontra sem marca (nos cantos vale a direção de verdade)
+            // a luz espalhada dos dois lados se encontra sem marca, e nos cantos acompanha também a curva: vale
+            // sempre a maior das duas contas (trocar de uma para a outra deixaria um degrau na divisa)
             val canto = abs(px0) > bx - raio && abs(py0) > by - raio
-            val espalha = LUZ_ESPALHADA * (if (canto) some(e, 13f) * claro
-                else max(-PARA_Y * some(py0 + by, 13f), -PARA_X * some(px0 + bx, 13f)))
-            val verde = 0.060f * s * (if (canto) some(e, 10f) * oposto
-                else max(-PARA_Y * some(by - py0, 10f), -PARA_X * some(bx - px0, 10f)))
+            val espalha = LUZ_ESPALHADA * max(max(-PARA_Y * some(py0 + by, 13f), -PARA_X * some(px0 + bx, 13f)),
+                if (canto) some(e, 13f) * claro else 0f)
+            val verde = 0.060f * s * max(max(-PARA_Y * some(by - py0, 10f), -PARA_X * some(bx - px0, 10f)),
+                if (canto) some(e, 10f) * oposto else 0f)
             val quina = quad(x * x) * (0.05f + 0.20f * claro)
             val linha = fio * (0.10f + 0.34f * topo)
             r += 0.80f * espalha + 0.35f * verde + b1 + 0.62f * b2 + 0.85f * quina + linha

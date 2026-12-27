@@ -155,3 +155,16 @@ no claro, é um tubo de gel verde.
 gradle testDebugUnitTest  # testes da extração, sem emulador
 gradle assembleDebug      # APK em app/build/outputs/apk/debug/
 ```
+
+## Login do pCloud em navegador interno antigo (v17.4)
+
+No WebView 91 (Qin 3 Ultra) a página de login ficava só com o logotipo: um
+arquivo do site usa o bloco `static { }` das classes (Chrome 94), erro de
+escrita que invalida o arquivo inteiro. Antes do 94, `CompatSite.jsTraduzido`
+baixa os `.js` do pCloud e entrega com esse bloco traduzido (`JsCompat`),
+junto com `complementos.js`. Em navegador atualizado nada muda.
+
+Se a página ainda ficar vazia, o app anota o motivo no relatório e oferece
+"Entrar pelo navegador": a volta (`pace-pcloud://oauth`) entra por
+`PcloudVoltaActivity`, que só aceita o login pedido há pouco por este app
+(`state`, de uso único).

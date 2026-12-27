@@ -23,6 +23,25 @@ object Pcloud {
     fun urlLogin(): String = "https://my.pcloud.com/oauth2/authorize?client_id=$CLIENT_ID" +
         "&response_type=token&redirect_uri=" + URLEncoder.encode(RETORNO, "UTF-8")
 
+    /** Endereço do login para abrir fora do app: leva uma senha de uso único, conferida na volta ([voltaValida]). */
+    fun urlLoginFora(ctx: Context): String {
+        val estado = java.util.UUID.randomUUID().toString().replace("-", "")
+        prefs(ctx).edit().putString("estado", estado).putLong("estado_em", System.currentTimeMillis()).apply()
+        return urlLogin() + "&state=" + estado
+    }
+
+    /** A volta do navegador é de um login que este app pediu há pouco (e só vale uma vez): outro app não conecta outra conta. */
+    fun voltaValida(ctx: Context, link: String): Boolean {
+        val p = prefs(ctx)
+        val estado = p.getString("estado", null) ?: return false
+        val valida = System.currentTimeMillis() - p.getLong("estado_em", 0) in 0..3_600_000L && estadoDoLink(link) == estado
+        if (valida) p.edit().remove("estado").remove("estado_em").apply()
+        return valida
+    }
+
+    internal fun estadoDoLink(link: String): String? =
+        if (!link.startsWith(RETORNO)) null else Regex("[#?&]state=([^&#]+)").find(link)?.groupValues?.get(1)
+
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("pcloud", Context.MODE_PRIVATE)
 
     fun conectado(ctx: Context) = prefs(ctx).getString("token", null) != null

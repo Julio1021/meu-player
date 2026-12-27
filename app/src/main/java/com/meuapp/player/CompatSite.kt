@@ -48,6 +48,30 @@ object CompatSite {
     /** O navegador interno é antigo demais para o visual dos sites atuais. */
     fun precisa(ctx: Context) = versaoNavegador(ctx) in 1 until VERSAO_MODERNA
 
+    /**
+     * Arquivo de JavaScript traduzido por [JsCompat], para navegador anterior ao 94 (o bloco static das classes invalida
+     * o arquivo todo). Só para os servidores de [dominio]. null = o navegador busca o original, como sempre.
+     * Chamado fora da thread principal (shouldInterceptRequest).
+     */
+    fun jsTraduzido(ctx: Context, req: WebResourceRequest?, dominio: String): WebResourceResponse? {
+        val u = req?.url ?: return null
+        val host = u.host ?: return null
+        if (versaoNavegador(ctx) !in 1 until 94 || req.method != "GET" || u.scheme != "https") return null
+        if ((host != dominio && !host.endsWith(".$dominio")) || u.lastPathSegment?.endsWith(".js") != true) return null
+        return runCatching {
+            val c = URL(u.toString()).openConnection() as HttpURLConnection
+            try {
+                c.connectTimeout = 15_000; c.readTimeout = 30_000
+                req.requestHeaders?.forEach { (k, v) -> if (k.equals("User-Agent", true) || k.equals("Referer", true)) c.setRequestProperty(k, v) }
+                if (c.responseCode != 200) return null
+                // um byte por letra: nada do original muda fora do trecho traduzido, seja qual for o alfabeto
+                val js = String(c.inputStream.use { it.readBytes() }, Charsets.ISO_8859_1)
+                WebResourceResponse("application/javascript", "utf-8", 200, "OK", mapOf("Access-Control-Allow-Origin" to "*"),
+                    ByteArrayInputStream(JsCompat.converter(js).toByteArray(Charsets.ISO_8859_1)))
+            } finally { c.disconnect() }
+        }.getOrNull()
+    }
+
     fun ligado(ctx: Context) = precisa(ctx) && ctx.getSharedPreferences("site", Context.MODE_PRIVATE).getBoolean("compat2", false)
 
     // ------------------------------------------------------------ proteção contra recarregar sem parar

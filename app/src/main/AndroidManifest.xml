@@ -143,6 +143,21 @@
             android:name=".PcloudLoginActivity"
             android:exported="false" />
 
+        <!-- volta do login do pCloud feito no navegador ("Entrar pelo navegador"): só repassa para a tela de login -->
+        <activity
+            android:name=".PcloudVoltaActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="pace-pcloud" android:host="oauth" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".OfflinePlayerActivity"
             android:exported="false"

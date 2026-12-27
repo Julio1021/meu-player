@@ -227,12 +227,15 @@ internal class PlacaViva(private val dono: View, raiz: ViewGroup, private val ra
 internal abstract class TeclaVidro(tipo: Tipo, raio: Float, cor: Int, esp: Float, bisel: Float, forca: Float) :
     PecaVidro(Resources.getSystem().displayMetrics.density, tipo, raio, cor, esp, bisel, forca) {
 
+    private var pontosPorDp = Resources.getSystem().displayMetrics.density
+
     private var apertada = false
     private var animador: ValueAnimator? = null
 
     override fun inflate(r: Resources, parser: XmlPullParser, attrs: AttributeSet, theme: Resources.Theme?) {
         super.inflate(r, parser, attrs, theme)
-        definirDensidade(r.displayMetrics.density)
+        pontosPorDp = r.displayMetrics.density
+        definirDensidade(pontosPorDp)
         recuo = (3f * r.displayMetrics.density).roundToInt()
     }
 
@@ -245,7 +248,7 @@ internal abstract class TeclaVidro(tipo: Tipo, raio: Float, cor: Int, esp: Float
         if (p == apertada) return true
         apertada = p
         animador?.cancel()
-        animador = ValueAnimator.ofFloat(desce, if (p) DESCE * density() else 0f).apply {
+        animador = ValueAnimator.ofFloat(desce, if (p) DESCE * pontosPorDp else 0f).apply {
             // o mesmo tempo e o mesmo jeito de animator/vidro_tecla.xml, que move o texto
             duration = if (p) 90 else 320
             interpolator = if (p) DecelerateInterpolator() else OvershootInterpolator(2.4f)

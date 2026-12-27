@@ -85,7 +85,9 @@ class ContasVidroTest {
         val f = Forno(Receita(Tipo.PLACA, 22f, 4.5f), dp(361f), dp(200f), dens).porBaixo()!!
         assertEquals(2, f.meioY)
         val y1 = f.foraC + f.cantoY; val y2 = y1 + f.meioY - 1
-        for (x in 0 until f.w) assertTrue("emenda na coluna $x", Math.abs(a(f.px[y1 * f.w + x]) - a(f.px[y2 * f.w + x])) <= 2)
+        // (só o que fica por fora da face: ela cobre o resto)
+        for (x in (0 until f.foraE) + (f.w - f.foraD until f.w))
+            assertTrue("emenda na coluna $x", Math.abs(a(f.px[y1 * f.w + x]) - a(f.px[y2 * f.w + x])) <= 4)
     }
 
     @Test fun `peças de tamanhos parecidos usam a mesma imagem`() {

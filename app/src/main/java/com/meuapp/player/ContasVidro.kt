@@ -445,8 +445,12 @@ internal object ContasVidro {
     /** Poço mais alto que isto (dp) estica também na altura. */
     const val ALTO_POCO = 170f
 
-    /** Canto fixo da camada de baixo, em pontos. */
-    fun cantoBaixo(rc: Receita, dens: Float) = (max(rc.raio, if (rc.tipo == Tipo.PLACA) 24f else if (rc.tipo == Tipo.BOTAO) 20f else 12f) * dens).roundToInt() + 1
+    /** Canto fixo da camada de baixo, em pontos (na placa, com folga para a curva da grossura, que é mais baixa). */
+    fun cantoBaixo(rc: Receita, dens: Float) = (when (rc.tipo) {
+        Tipo.PLACA -> max(rc.raio, 20f) + rc.esp + 2f
+        Tipo.BOTAO -> max(rc.raio, 20f)
+        else -> max(rc.raio, 12f)
+    } * dens).roundToInt() + 1
 
     /** Canto fixo da camada de cima, em pontos. */
     fun cantoFace(rc: Receita, dens: Float) = (max(rc.raio, when (rc.tipo) {

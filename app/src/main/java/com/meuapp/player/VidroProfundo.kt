@@ -44,19 +44,40 @@ import kotlin.math.roundToInt
  * A grossura e a sombra das peças são desenhadas FORA dos limites da vista. [Palco.entrar] solta o corte dos
  * pais dela (até quem rola a lista, que continua cortando por fora).
  *
- * Só este tema passa por aqui: nos outros, [ligado] é falso e as telas usam as peças de sempre.
+ * São dois temas, o escuro e o [claro]; cada peça guarda, ao nascer, de qual deles ela é. Só eles passam por aqui: nos
+ * outros, [ligado] é falso e as telas usam as peças de sempre.
  */
 internal object VidroProfundo {
 
-    /** O tema em uso é este? As telas perguntam antes de trocar uma peça comum por uma de vidro. */
+    /** O tema em uso é este (escuro ou claro)? As telas perguntam antes de trocar uma peça comum por uma de vidro. */
     val ligado: Boolean get() = App.brilho.profundo
+    /** O tema em uso é o claro: vidro branco de beirada verde, com o botão principal preto. */
+    val claro: Boolean get() = App.brilho.let { it.profundo && !it.escuro }
 
     const val LIMAO = 0xFFC2F23C.toInt()
     const val BRANCO = 0xFFF4F4F5.toInt()
+    const val PRETO = 0xFF1B1C20.toInt()
     /** O que vai escrito sobre o branco e sobre o limão. */
     const val TINTA = 0xFF131416.toInt()
+    /** O botão principal, o filtro escolhido e a alça do menu: branco no escuro, preto no claro. */
+    val PRINCIPAL: Int get() = if (claro) PRETO else BRANCO
+    /** O que vai escrito sobre uma peça de cor [cor]. */
+    fun sobre(cor: Int) = if (cor == PRETO) Color.WHITE else TINTA
+
     /** Tinta do vidro dos botões redondos e das pílulas. */
-    private const val VIDRO_BOTAO = 0x8C2E3036.toInt()
+    internal fun vidroBotao(claro: Boolean) = if (claro) 0xE6FFFFFF.toInt() else 0x8C2E3036.toInt()
+
+    /**
+     * No claro, as cores do texto são escuras para se ler bem no branco. Nas peças que acendem (o gel dos anéis e das
+     * barras) elas voltam a brilhar. No escuro, a cor é a mesma.
+     */
+    fun gel(cor: Int): Int = if (!claro) cor else when (cor or 0xFF000000.toInt()) {
+        LIMAO, 0xFF4D7C0F.toInt() -> 0xFF86C21F.toInt()
+        0xFF15803D.toInt() -> 0xFF2FB362.toInt()
+        0xFFB45309.toInt() -> 0xFFEE9A26.toInt()
+        0xFFDC2626.toInt() -> 0xFFF0524F.toInt()
+        else -> cor
+    }
 
     /** Soma a cor da fonte à do fundo (luz). */
     internal val SOMA = PorterDuffXfermode(PorterDuff.Mode.ADD)
@@ -66,23 +87,37 @@ internal object VidroProfundo {
     private fun dens(ctx: Context) = ctx.resources.displayMetrics.density
 
     /** Cartão. [raio] em pontos (como nos outros temas; a placa arredonda um pouco mais). */
-    fun placa(ctx: Context, raio: Float, esp: Float = 4.5f): PlacaVidro = PlacaVidro(dens(ctx), raio, esp)
+    fun placa(ctx: Context, raio: Float, esp: Float = grossura(claro)): PlacaVidro = PlacaVidro(dens(ctx), raio, esp)
+
+    /** Grossura dos cartões, em dp. */
+    internal fun grossura(claro: Boolean) = if (claro) 5f else 4.5f
 
     /** Rebaixo: quadro de número, campo, casa de ícone. */
     fun poco(ctx: Context, raio: Float, forca: Int = 255): PecaVidro =
         PecaVidro(dens(ctx), Tipo.POCO, raio / dens(ctx), 0, 0f, 7f, 1f).apply { alpha = forca }
 
-    /** Peça cheia: o botão principal ([BRANCO]) e o que está ligado ([LIMAO]). */
+    /** O que vai por cima de uma imagem encaixada no cartão: a sombra da beirada e, no claro, o reflexo do vidro. */
+    fun encaixe(ctx: Context, raio: Float): Drawable = if (claro) ImagemSobVidro(dens(ctx), raio)
+        else PecaVidro(dens(ctx), Tipo.POCO, raio / dens(ctx), 0, 0f, 7f, 1f).apply { alpha = 150 }
+
+    /** Peça cheia: o botão principal ([PRINCIPAL]) e o que está ligado ([LIMAO]). */
     fun gema(ctx: Context, cor: Int, raio: Float, esp: Float = 3f): PecaVidro =
-        PecaVidro(dens(ctx), Tipo.GEMA, raio / dens(ctx), cor or 0xFF000000.toInt(), esp, 7f, if (cor == BRANCO) 0.8f else 1f)
+        PecaVidro(dens(ctx), Tipo.GEMA, raio / dens(ctx), cor or 0xFF000000.toInt(), esp, 7f, if (cor == BRANCO || cor == PRETO) 0.8f else 1f)
 
     /** Lâmina pequena de vidro: botões redondos e pílulas secundárias. */
     fun botao(ctx: Context, raio: Float, esp: Float = 2.5f): PecaVidro =
-        PecaVidro(dens(ctx), Tipo.BOTAO, raio / dens(ctx), VIDRO_BOTAO, esp, 5f, 0.7f)
+        PecaVidro(dens(ctx), Tipo.BOTAO, raio / dens(ctx), vidroBotao(claro), esp, 5f, 0.7f)
 
-    /** Onda de toque de um cartão de cantos [raio] (em pontos, como foi pedido para o cartão). */
-    fun onda(ctx: Context, raio: Float, sobreClaro: Boolean = false): Drawable = android.graphics.drawable.RippleDrawable(
-        android.content.res.ColorStateList.valueOf(if (sobreClaro) 0x1F000000 else 0x1CFFFFFF), null,
+    /**
+     * A aba aberta, no menu de baixo e no lateral: bolha de vidro, como no menu do app Carteira. No claro ela é branca;
+     * no escuro, um vidro fumê. Nunca uma peça preta ou branca inteira: quem diz a aba é o ícone na cor do tema.
+     */
+    fun bolha(ctx: Context, raio: Float): PecaVidro = PecaVidro(dens(ctx), Tipo.BOTAO, raio / dens(ctx),
+        if (claro) 0xE6FFFFFF.toInt() else 0xCC4A4E56.toInt(), 2.5f, 5f, 0.9f, luzFixa = true)
+
+    /** Onda de toque de um cartão de cantos [raio] (em pontos, como foi pedido para o cartão). [sobreClaro]: a peça é clara, a onda escurece. */
+    fun onda(ctx: Context, raio: Float, sobreClaro: Boolean = claro): Drawable = android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(if (claro) (if (sobreClaro) 0x17000000 else 0x33FFFFFF) else if (sobreClaro) 0x1F000000 else 0x1CFFFFFF), null,
         Ui.fundo(Color.WHITE, raio + PlacaVidro.MAIS_RAIO * dens(ctx)))
 
     // ------------------------------------------------------------------ o toque
@@ -118,7 +153,7 @@ internal object VidroProfundo {
         if (!ligado) return
         toque(v)
         when (val b = v.background) {
-            is PlacaVidro -> v.foreground = onda(v.context, b.cornerRadius - PlacaVidro.MAIS_RAIO * dens(v.context))
+            is PlacaVidro -> v.foreground = onda(v.context, b.cornerRadius - PlacaVidro.MAIS_RAIO * dens(v.context), sobreClaro = b.claro)
             is PecaVidro -> v.foreground = onda(v.context, b.raioPx - PlacaVidro.MAIS_RAIO * dens(v.context), sobreClaro = b.clara)
         }
     }
@@ -165,7 +200,7 @@ internal object VidroProfundo {
         if (w <= 0 || h <= 0 || (!cima && rc.tipo == Tipo.POCO)) return null
         val canto = if (cima) ContasVidro.cantoFace(rc, dens) else ContasVidro.cantoBaixo(rc, dens)
         val placa = rc.tipo == Tipo.PLACA
-        val bw = ContasVidro.tamanhoBase(w, canto, ContasVidro.meioLargura(rc.tipo), if (placa || rc.tipo == Tipo.BOTAO) 96 else 0)
+        val bw = ContasVidro.tamanhoBase(w, canto, ContasVidro.meioLargura(rc), if (rc.temSaida) 96 else 0)
         val bh = when {
             placa -> ContasVidro.tamanhoBase(h, canto, 2, 0)
             rc.tipo == Tipo.POCO && h > ContasVidro.ALTO_POCO * dens -> ContasVidro.tamanhoBase(h, canto, ContasVidro.MEIO_POCO, 96)
@@ -203,8 +238,8 @@ internal object VidroProfundo {
     }
 
     /** O mesmo para um círculo de progresso. */
-    internal fun vaiPrecisarAnel(lado: Int, traco: Float, gel: Float, dens: Float, cor: Int) {
-        if (lado > 0) principal.postDelayed({ forja.execute { runCatching { anel(lado, traco, dens); anelGel(lado, traco, gel, dens, cor) } } }, 120)
+    internal fun vaiPrecisarAnel(lado: Int, traco: Float, gel: Float, dens: Float, cor: Int, claro: Boolean) {
+        if (lado > 0) principal.postDelayed({ forja.execute { runCatching { anel(lado, traco, dens, claro); anelGel(lado, traco, gel, dens, cor, claro) } } }, 120)
     }
 
     private fun assar(k: Chave): Camada? = try {
@@ -226,14 +261,14 @@ internal object VidroProfundo {
     private val anelPronto = LruCache<String, Bitmap>(12)
 
     /** O trilho de um círculo de progresso de [lado] pontos, com a faixa de [traco] dp. */
-    internal fun anel(lado: Int, traco: Float, dens: Float) = anelGel(lado, traco, 0f, dens, 0)
+    internal fun anel(lado: Int, traco: Float, dens: Float, claro: Boolean) = anelGel(lado, traco, 0f, dens, 0, claro)
 
     /** O gel inteiro na cor [cor], de [gel] dp, no meio do trilho de [traco] dp (gel 0 = o próprio trilho). */
-    internal fun anelGel(lado: Int, traco: Float, gel: Float, dens: Float, cor: Int): Bitmap? {
+    internal fun anelGel(lado: Int, traco: Float, gel: Float, dens: Float, cor: Int, claro: Boolean): Bitmap? {
         if (lado <= 0) return null
-        val k = "$lado|$traco|$gel|$cor"
+        val k = "$lado|$traco|$gel|$cor|$claro"
         return anelPronto.get(k) ?: imagem(lado, lado,
-            ContasVidro.Forno(Receita(Tipo.GEMA, 0f, 0f, 7f, cor), lado, lado, dens).anel(traco, gel)).also { anelPronto.put(k, it) }
+            ContasVidro.Forno(Receita(Tipo.GEMA, 0f, 0f, 7f, cor, 1f, claro), lado, lado, dens).anel(traco, gel)).also { anelPronto.put(k, it) }
     }
 
     /**
@@ -243,17 +278,18 @@ internal object VidroProfundo {
     fun aquecer(ctx: Context) {
         val d = dens(ctx); val dm = ctx.resources.displayMetrics
         val larg = min(dm.widthPixels, dm.heightPixels)
+        val cl = claro; val corGel = gel(LIMAO)
         fun dp(v: Float) = Ui.dp(ctx, v)
-        cenaDaTela(dm.widthPixels, dm.heightPixels)
+        cenaDaTela(dm.widthPixels, dm.heightPixels, cl)
         // cartões da tela inteira (o raio já somado do que a placa arredonda a mais) e as peças redondas
         for (r in floatArrayOf(30f, 24f, 22f, 20f)) forja.execute {
-            val rc = PlacaVidro.receita(r, 4.5f, 0)
+            val rc = PlacaVidro.receita(r, grossura(cl), 0, cl)
             camada(rc, false, larg - dp(32f), dp(300f), d); camada(rc, true, larg - dp(32f), dp(300f), d)
         }
         forja.execute {
-            val rb = Receita(Tipo.BOTAO, 23f, 2.5f, 5f, VIDRO_BOTAO, 0.7f)
+            val rb = Receita(Tipo.BOTAO, 23f, 2.5f, 5f, vidroBotao(cl), 0.7f, cl)
             camada(rb, false, dp(46f), dp(46f), d); camada(rb, true, dp(46f), dp(46f), d)
-            anel(dp(46f), 6f, d); anelGel(dp(46f), 6f, 4f, d, LIMAO)
+            anel(dp(46f), 6f, d, cl); anelGel(dp(46f), 6f, 4f, d, corGel, cl)
         }
     }
 
@@ -295,9 +331,9 @@ internal object VidroProfundo {
     /** Tamanho da janela do app (as luzes são presas a ela). */
     @Volatile private var telaW = 0
     @Volatile private var telaH = 0
-    @Volatile private var cenaW = 0
-    @Volatile private var cenaH = 0
-    @Volatile private var cena: Bitmap? = null
+    private class Cena { @Volatile var w = 0; @Volatile var h = 0; @Volatile var bmp: Bitmap? = null }
+    private val cenaEscura = Cena()
+    private val cenaClara = Cena()
 
     internal val larguraTela get() = max(telaW, 1)
     internal val alturaTela get() = max(telaH, 1)
@@ -311,20 +347,39 @@ internal object VidroProfundo {
     internal var luzY = 0f
 
     /** A imagem das luzes para uma tela de [w]×[h] (refeita se a proporção mudar, ex.: girou). */
-    internal fun cenaDaTela(w: Int, h: Int): Bitmap {
+    internal fun cenaDaTela(w: Int, h: Int, claro: Boolean): Bitmap {
+        val c = if (claro) cenaClara else cenaEscura
         val cw = 90; val ch = (cw * h.toFloat() / max(w, 1)).roundToInt().coerceIn(40, 260)
-        cena?.let { if (cenaW == cw && cenaH == ch && telaW == w && telaH == h) return it }
+        c.bmp?.let { if (c.w == cw && c.h == ch && telaW == w && telaH == h) return it }
         synchronized(this) {
-            if (cena == null || cenaW != cw || cenaH != ch) { cena = imagem(cw, ch, ContasVidro.cena(cw, ch)); cenaW = cw; cenaH = ch }
+            val b = c.bmp?.takeIf { c.w == cw && c.h == ch } ?: imagem(cw, ch, ContasVidro.cena(cw, ch, claro)).also { c.bmp = it; c.w = cw; c.h = ch }
             telaW = w; telaH = h; versaoCena++
-            return cena!!
+            return b
         }
     }
 
-    internal fun garantirCena(v: View?): Bitmap {
-        cena?.let { if (telaW > 0) return it }
+    internal fun garantirCena(v: View?, claro: Boolean): Bitmap {
+        (if (claro) cenaClara else cenaEscura).bmp?.let { if (telaW > 0) return it }
         val dm = (v?.resources ?: android.content.res.Resources.getSystem()).displayMetrics
-        return cenaDaTela(dm.widthPixels, dm.heightPixels)
+        return if (telaW > 0) cenaDaTela(telaW, telaH, claro) else cenaDaTela(dm.widthPixels, dm.heightPixels, claro)
+    }
+
+    /** Quanto o reflexo de janela dos cartões está fora do lugar, em dp (ver [passarReflexo]). */
+    internal var reflexo = 0f
+        private set
+
+    /**
+     * Ao abrir uma tela no claro, o reflexo atravessa os cartões e para no lugar dele, como quando se inclina um vidro.
+     * (Com "remover animações" ligado no Android, ele já aparece parado.)
+     */
+    fun passarReflexo() {
+        if (!claro) return
+        android.animation.ValueAnimator.ofFloat(-230f, 0f).apply {
+            duration = 1150; startDelay = 120
+            interpolator = android.view.animation.DecelerateInterpolator(1.7f)
+            addUpdateListener { reflexo = it.animatedValue as Float; Palco.redesenharTudo() }
+            start()
+        }
     }
 
     // ------------------------------------------------------------------ onde a peça está
@@ -398,11 +453,13 @@ internal class Palco private constructor(private val raiz: View) : ViewTreeObser
         /** Redesenha todas as janelas (uma placa ficou pronta ou a luz acompanhou o celular). */
         fun redesenharTudo() { todos.removeAll { it.get() == null }; todos.forEach { it.get()?.redesenhar() } }
 
-        /** A peça desenhada em [v] entrou em cena: solta o corte dos pais e, se [luz], acompanha a rolagem. */
-        fun entrar(v: View, luz: Boolean) {
-            soltar(v)
-            // a sombra passa dos limites: com transparência, o Android recortaria a peça num retângulo
-            v.forceHasOverlappingRendering(false)
+        /** A peça desenhada em [v] entrou em cena: solta o corte dos pais ([solta]) e, se [luz], acompanha a rolagem. */
+        fun entrar(v: View, luz: Boolean, solta: Boolean = true) {
+            if (solta) {
+                soltar(v)
+                // a sombra passa dos limites: com transparência, o Android recortaria a peça num retângulo
+                v.forceHasOverlappingRendering(false)
+            }
             if (!luz || !v.isAttachedToWindow) return
             val r = v.rootView
             val p = r.getTag(R.id.palco_vidro) as? Palco ?: Palco(r).also {
@@ -417,12 +474,13 @@ internal class Palco private constructor(private val raiz: View) : ViewTreeObser
 
         /**
          * Os pais de [v] deixam de cortar o que passa dos limites dela, até quem rola a lista. Quem rola passa a
-         * se cortar sozinho: o conteúdo não aparece por cima do cabeçalho nem dos vizinhos.
+         * se cortar sozinho: o conteúdo não aparece por cima do cabeçalho nem dos vizinhos. [ateAJanela]: também os de
+         * fora da tela do app, para o que fica solto por cima dela (o aviso de rodapé).
          */
-        fun soltar(v: View) {
+        fun soltar(v: View, ateAJanela: Boolean = false) {
             var p: ViewParent? = v.parent
             while (p is ViewGroup) {
-                if (p.id == android.R.id.content) return
+                if (p.id == android.R.id.content && !ateAJanela) return
                 if (p.clipChildren) {
                     p.clipChildren = false
                     for (i in 0 until p.childCount) p.getChildAt(i).let { if (rolaNaVertical(it) || it is android.widget.HorizontalScrollView) segurar(it) }
@@ -457,12 +515,13 @@ internal interface Afunda {
 internal class Lugar {
     private var vista: WeakReference<View>? = null
     private var pai: WeakReference<ViewParent>? = null
-    fun conferir(d: Drawable, luz: Boolean): View? = conferir(VidroProfundo.vistaDe(d), luz)
-    fun conferir(v: View?, luz: Boolean): View? {
+    fun conferir(d: Drawable, luz: Boolean, solta: Boolean = true): View? = conferir(VidroProfundo.vistaDe(d), luz, solta)
+    /** [solta] = a peça passa dos limites da vista (sombra, grossura): os pais dela não podem cortar. */
+    fun conferir(v: View?, luz: Boolean, solta: Boolean = true): View? {
         v ?: return null
         val p = v.parent
         if (vista?.get() !== v || pai?.get() !== p || (luz && !entrou && v.isAttachedToWindow)) {
-            Palco.entrar(v, luz)
+            Palco.entrar(v, luz, solta)
             entrou = v.isAttachedToWindow
             vista = WeakReference(v); pai = p?.let { WeakReference(it) }
         }
@@ -472,19 +531,20 @@ internal class Lugar {
 }
 
 /**
- * A face de uma placa: o corpo escuro (mais claro no alto), a luz da cena e o reflexo de janela em diagonal.
- * A luz e o reflexo são presos à tela: por isso precisa saber onde a placa está.
+ * A face de uma placa: o corpo (mais claro no alto), a luz da cena e o reflexo de janela em diagonal.
+ * A luz e o reflexo são presos à tela: por isso precisa saber onde a placa está. No escuro eles somam luz; no [claro],
+ * a luz é uma tinta sobre o branco e o reflexo, um véu branco.
  */
-internal class FacePlaca(private val dens: Float) {
+internal class FacePlaca(private val dens: Float, private val claro: Boolean) {
     private val corpo = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
-    private val luz = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG).apply { xfermode = VidroProfundo.SOMA }
-    private val faixa = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { xfermode = VidroProfundo.SOMA; alpha = 7 }
+    private val luz = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG).apply { if (!claro) xfermode = VidroProfundo.SOMA }
+    private val faixa = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { if (!claro) xfermode = VidroProfundo.SOMA }
     private val veu = Paint(Paint.ANTI_ALIAS_FLAG)
     private val m = Matrix()
     private var versao = -1
 
     init {
-        corpo.shader = LinearGradient(0f, 0f, 0f, 1f, CORES, PARADAS, Shader.TileMode.CLAMP)
+        corpo.shader = LinearGradient(0f, 0f, 0f, 1f, if (claro) CORES_CLARAS else CORES, PARADAS, Shader.TileMode.CLAMP)
         val nx = 0.87f / dens; val ny = 0.50f / dens; val n2 = nx * nx + ny * ny
         faixa.shader = LinearGradient(nx * FAIXA_DE / n2, ny * FAIXA_DE / n2, nx * FAIXA_ATE / n2, ny * FAIXA_ATE / n2,
             FAIXA_CORES, FAIXA_PARADAS, Shader.TileMode.CLAMP)
@@ -500,20 +560,27 @@ internal class FacePlaca(private val dens: Float) {
         corpo.alpha = alfa
         c.drawRoundRect(r, raio, raio, corpo)
         if (cor != 0) { veu.color = cor; c.drawRoundRect(r, raio, raio, veu) }
-        luzDaCena(c, r, raio, tx, ty, v, LUZ)
+        // (no claro, um corpo que deixa ver através leva a luz e o reflexo na mesma medida)
+        luzDaCena(c, r, raio, tx, ty, v, if (claro) LUZ_CLARA * alfa / 255f else LUZ)
+        refletir(c, r, raio, tx, ty, if (claro) REFLEXO_CLARO * alfa / 255 else REFLEXO)
+    }
+
+    /** O reflexo de janela em [r], com a força [alfa] (0 a 255). */
+    fun refletir(c: Canvas, r: RectF, raio: Float, tx: Float, ty: Float, alfa: Int) {
+        faixa.alpha = alfa
         // uma faixa fina e, logo depois, uma larga que começa seca e some devagar; de um cartão para o do lado ela continua
         val w = VidroProfundo.larguraTela / dens
         val s0 = 0.87f * tx / dens - 0.50f * r.top / dens -
-            (w * 0.42f + VidroProfundo.luzX / dens + ((ty + r.top) / VidroProfundo.alturaTela - 0.4f) * 130f)
+            (w * 0.42f + VidroProfundo.luzX / dens + (if (claro) VidroProfundo.reflexo else 0f) + ((ty + r.top) / VidroProfundo.alturaTela - 0.4f) * 130f)
         val nx = 0.87f / dens; val ny = 0.50f / dens; val n2 = nx * nx + ny * ny
         m.setTranslate(-nx * s0 / n2, -ny * s0 / n2)
         faixa.shader.setLocalMatrix(m)
         c.drawRoundRect(r, raio, raio, faixa)
     }
 
-    /** Só a luz da cena, somada ao que já está pintado em [r]. */
+    /** Só a luz da cena, sobre o que já está pintado em [r]. */
     fun luzDaCena(c: Canvas, r: RectF, raio: Float, tx: Float, ty: Float, v: View?, forca: Float) {
-        val b = VidroProfundo.garantirCena(v)
+        val b = VidroProfundo.garantirCena(v, claro)
         if (versao != VidroProfundo.versaoCena) { luz.shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP); versao = VidroProfundo.versaoCena }
         m.setScale(VidroProfundo.larguraTela / b.width.toFloat(), VidroProfundo.alturaTela / b.height.toFloat())
         m.postTranslate(VidroProfundo.luzX - tx, VidroProfundo.luzY - ty)
@@ -524,13 +591,19 @@ internal class FacePlaca(private val dens: Float) {
 
     companion object {
         private val PARADAS = floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f)
-        private val CORES = IntArray(5) { i ->
+        private fun cores(alto: FloatArray, baixo: FloatArray) = IntArray(5) { i ->
             val t = ContasVidro.suave(0f, 1f, PARADAS[i])
-            fun k(n: Int) = ((ContasVidro.CORPO_ALTO[n] + (ContasVidro.CORPO_BAIXO[n] - ContasVidro.CORPO_ALTO[n]) * t) * 255f).roundToInt()
+            fun k(n: Int) = ((alto[n] + (baixo[n] - alto[n]) * t) * 255f).roundToInt()
             Color.rgb(k(0), k(1), k(2))
         }
+        private val CORES = cores(ContasVidro.CORPO_ALTO, ContasVidro.CORPO_BAIXO)
+        private val CORES_CLARAS = cores(ContasVidro.CLARO_ALTO, ContasVidro.CLARO_BAIXO)
         /** Força da luz da cena nas placas: aparece ao rolar, sem tirar o grafite do vidro. */
         private const val LUZ = 0.70f
+        internal const val LUZ_CLARA = 1.05f
+        /** Força do reflexo de janela, de 0 a 255: na placa escura (soma luz) e na clara (véu branco). */
+        private const val REFLEXO = 7
+        private const val REFLEXO_CLARO = 128
         // o reflexo de janela, atravessado: posição em dp e quanto brilha
         private const val FAIXA_DE = -26f
         private const val FAIXA_ATE = 130f
@@ -550,12 +623,15 @@ internal class PlacaVidro(private val dens: Float, raio: Float, private val esp:
                  /** Folha que sobe de baixo: só os cantos de cima aparecem e não há grossura. */
                  private val folha: Boolean = false) : GradientDrawable(), Afunda {
 
-    private val face = FacePlaca(dens)
+    /** Vidro do tema claro. */
+    val claro = VidroProfundo.claro
+    private val face = FacePlaca(dens, claro)
     private val lugar = Lugar()
     private val r = RectF()
     private val tintaContorno = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    /** Cor do contorno firme pedido pela tela (0 = nenhum). */
+    /** Cor do contorno firme pedido pela tela (0 = nenhum): a da borda do vidro e a do fio em volta da face. */
     private var acesa = 0
+    private var fio = 0
     /** Cor misturada ao corpo (0 = nenhuma): avisos. */
     var veu = 0
         set(v) { field = v; invalidateSelf() }
@@ -569,7 +645,10 @@ internal class PlacaVidro(private val dens: Float, raio: Float, private val esp:
     override fun setCornerRadius(radius: Float) = super.setCornerRadius(radius + MAIS_RAIO * dens)
 
     override fun setStroke(width: Int, color: Int) {
-        val c = if (color ushr 24 >= 0xB0) color or 0xFF000000.toInt() else 0
+        val pedida = if (color ushr 24 >= 0xB0) color or 0xFF000000.toInt() else 0
+        // no claro a cor pedida é a dos textos, escura: o vidro aceso leva o tom vivo dela, e o fio fica no meio do caminho
+        val c = if (!claro || pedida == 0) pedida else if (pedida == 0xFF4D7C0F.toInt()) 0xFFB4E632.toInt() else VidroProfundo.gel(pedida)
+        fio = if (claro) androidx.core.graphics.ColorUtils.blendARGB(c, pedida, 0.35f) else c
         if (c != acesa) { acesa = c; invalidateSelf() }
     }
     override fun setStroke(width: Int, colorStateList: android.content.res.ColorStateList?) = setStroke(width, colorStateList?.defaultColor ?: 0)
@@ -579,7 +658,7 @@ internal class PlacaVidro(private val dens: Float, raio: Float, private val esp:
     // na folha, os cantos de baixo ficam para fora da tela
     private fun fim(b: Rect) = if (folha) b.bottom + (cornerRadius + 8f * dens).roundToInt() else b.bottom
     private fun raioDe(w: Int, alto: Int) = min(cornerRadius, min(w, alto) / 2f)
-    private fun receitaDe(w: Int, alto: Int) = receita(raioDe(w, alto) / dens, if (folha) 0f else esp, acesa)
+    private fun receitaDe(w: Int, alto: Int) = receita(raioDe(w, alto) / dens, if (folha) 0f else esp, acesa, claro)
 
     override fun onBoundsChange(b: Rect) {
         super.onBoundsChange(b)
@@ -600,11 +679,12 @@ internal class PlacaVidro(private val dens: Float, raio: Float, private val esp:
         if (!folha) VidroProfundo.camada(rc, false, w, alto, dens)?.let { VidroProfundo.copiar(c, it, b.left, b.top - d, b.right, baixo - d, VidroProfundo.copia, false) }
         r.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), baixo.toFloat())
         val p = VidroProfundo.lugar(v)
-        face.pintar(c, r, raio, p[0].toFloat(), p[1].toFloat(), v, cor = if (veu != 0) veu else if (acesa != 0) (acesa and 0x00FFFFFF) or 0x0D000000 else 0)
-        VidroProfundo.camada(rc, true, w, alto, dens)?.let { VidroProfundo.copiar(c, it, b.left, b.top, b.right, baixo, VidroProfundo.copiaSoma, false) }
+        face.pintar(c, r, raio, p[0].toFloat(), p[1].toFloat(), v,
+            cor = if (veu != 0) veu else if (acesa != 0) (acesa and 0x00FFFFFF) or (if (claro) 0x21000000 else 0x0D000000) else 0)
+        VidroProfundo.camada(rc, true, w, alto, dens)?.let { VidroProfundo.copiar(c, it, b.left, b.top, b.right, baixo, if (claro) VidroProfundo.copia else VidroProfundo.copiaSoma, false) }
         if (acesa != 0) {
             val t = 1.5f * dens
-            tintaContorno.strokeWidth = t; tintaContorno.color = (acesa and 0x00FFFFFF) or 0x9E000000.toInt()
+            tintaContorno.strokeWidth = t; tintaContorno.color = (fio and 0x00FFFFFF) or (if (claro) 0xDC000000.toInt() else 0x9E000000.toInt())
             r.inset(t / 2f, t / 2f)
             c.drawRoundRect(r, raio - t / 2f, raio - t / 2f, tintaContorno)
         }
@@ -620,8 +700,8 @@ internal class PlacaVidro(private val dens: Float, raio: Float, private val esp:
 
     companion object {
         const val MAIS_RAIO = 4f
-        internal fun receita(raio: Float, esp: Float, acesa: Int) =
-            Receita(Tipo.PLACA, (raio * 2f).roundToInt() / 2f, esp, 7f, if (acesa != 0) (acesa and 0x00FFFFFF) or 0x99000000.toInt() else 0, 1f)
+        internal fun receita(raio: Float, esp: Float, acesa: Int, claro: Boolean) =
+            Receita(Tipo.PLACA, (raio * 2f).roundToInt() / 2f, esp, 7f, if (acesa != 0) (acesa and 0x00FFFFFF) or 0x99000000.toInt() else 0, 1f, claro)
     }
 }
 
@@ -630,13 +710,21 @@ internal class PlacaVidro(private val dens: Float, raio: Float, private val esp:
  * dos limites em cima e embaixo, em pontos (os botões do Material têm essa folga).
  */
 internal open class PecaVidro(private var dens: Float, private val tipo: Tipo, private val raio: Float, private val cor: Int,
-                     private val esp: Float, private val bisel: Float, private val forca: Float) : Drawable(), Afunda {
+                     private val esp: Float, private val bisel: Float, private val forca: Float,
+                     /** Vidro do tema claro. */
+                     private val claro: Boolean = VidroProfundo.claro,
+                     /** A luz é sempre a do meio da tela, onde quer que a peça esteja: a bolha da aba aberta (só muda para os lados). */
+                     private val luzFixa: Boolean = false,
+                     /** Rebaixo sobre uma imagem: só a sombra da beirada (ver [Receita.semChao]). */
+                     private val semChao: Boolean = false) : Drawable(), Afunda {
 
     protected var recuo = 0
     /** Raio dos cantos em pontos. */
     val raioPx get() = raio * dens
-    /** Peça de cor clara (branca ou limão): a onda de toque vai escura. */
-    val clara get() = tipo == Tipo.GEMA
+    /** Peça de cor clara (branca, limão ou vidro do tema claro): a onda de toque vai escura. */
+    val clara get() = if (tipo == Tipo.GEMA) cor != VidroProfundo.PRETO else claro
+    /** Onde a peça está na largura da tela, quando quem desenha sabe melhor que a vista. */
+    internal var naTela = Float.NaN
     private val lugar = Lugar()
     private val tinta = Paint(Paint.FILTER_BITMAP_FLAG)
     private var luz: FacePlaca? = null
@@ -649,7 +737,7 @@ internal open class PecaVidro(private var dens: Float, private val tipo: Tipo, p
     protected fun definirDensidade(d: Float) { dens = d }
 
     private fun raioDe(w: Int, h: Int) = min(raio * dens, min(w, h) / 2f)
-    private fun receitaDe(w: Int, h: Int) = Receita(tipo, (raioDe(w, h) / dens * 2f).roundToInt() / 2f, esp, bisel, cor, forca)
+    private fun receitaDe(w: Int, h: Int) = Receita(tipo, (raioDe(w, h) / dens * 2f).roundToInt() / 2f, esp, bisel, cor, forca, claro, semChao)
 
     override fun onBoundsChange(b: Rect) {
         super.onBoundsChange(b)
@@ -673,7 +761,9 @@ internal open class PecaVidro(private var dens: Float, private val tipo: Tipo, p
         if (tp == Tipo.BOTAO) {
             val p = VidroProfundo.lugar(v)
             r.set(b.left.toFloat(), t.toFloat(), b.right.toFloat(), baixo.toFloat())
-            (luz ?: FacePlaca(dens).also { luz = it }).luzDaCena(c, r, rp, p[0].toFloat(), p[1].toFloat(), v, 0.7f * tinta.alpha / 255f)
+            val x = if (naTela.isNaN()) p[0].toFloat() else naTela
+            val y = if (luzFixa) VidroProfundo.alturaTela * 0.45f - r.top else p[1].toFloat()
+            (luz ?: FacePlaca(dens, claro).also { luz = it }).luzDaCena(c, r, rp, x, y, v, forca * (if (claro) FacePlaca.LUZ_CLARA else 1f) * tinta.alpha / 255f)
         }
     }
 
@@ -691,18 +781,51 @@ internal open class PecaVidro(private var dens: Float, private val tipo: Tipo, p
 }
 
 /**
- * O ambiente atrás do vidro: grafite com luzes verdes suaves, fixas na tela. É o fundo das janelas (e do painel de
- * endereço do Site, que mostra o pedaço dele que cairia naquele lugar da tela).
+ * Imagem encaixada num cartão claro: ela fica EMBAIXO da lâmina. A beirada do vidro faz sombra nela e o reflexo de janela
+ * do cartão continua por cima, no mesmo lugar da tela. A imagem não é escurecida.
+ */
+internal class ImagemSobVidro(private val dens: Float, private val raio: Float) : Drawable() {
+    private val beirada = PecaVidro(dens, Tipo.POCO, raio / dens, 0, 0f, 7f, 1f, claro = false, semChao = true).apply { alpha = 190 }
+    private val face = FacePlaca(dens, true)
+    private val lugar = Lugar()
+    private val r = RectF()
+
+    override fun draw(c: Canvas) {
+        val b = bounds
+        if (b.isEmpty) return
+        // a imagem é cortada nos próprios limites: não mexe no corte dos pais, só acompanha a rolagem
+        val p = VidroProfundo.lugar(lugar.conferir(this, luz = true, solta = false))
+        r.set(b)
+        face.refletir(c, r, raio, p[0].toFloat(), p[1].toFloat(), REFLEXO)
+        beirada.bounds = b; beirada.draw(c)
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(colorFilter: ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+
+    private companion object { const val REFLEXO = 40 }
+}
+
+/**
+ * O ambiente atrás do vidro: grafite (no claro, um cinza bem clarinho) com luzes verdes suaves, fixas na tela. É o fundo
+ * das janelas (e do painel de endereço do Site, que mostra o pedaço dele que cairia naquele lugar da tela).
  */
 internal class CenaVidro(ctx: Context) : Drawable() {
+    private val claro = VidroProfundo.claro
     private val base = Paint(Paint.DITHER_FLAG).apply {
-        shader = LinearGradient(0f, 0f, 0f, 1f, 0xFF141518.toInt(), 0xFF0C0D0F.toInt(), Shader.TileMode.CLAMP)
+        shader = if (claro) LinearGradient(0f, 0f, 0f, 1f, 0xFFF0F1F2.toInt(), 0xFFE5E8E9.toInt(), Shader.TileMode.CLAMP)
+            else LinearGradient(0f, 0f, 0f, 1f, 0xFF141518.toInt(), 0xFF0C0D0F.toInt(), Shader.TileMode.CLAMP)
     }
-    private val luz = Paint(Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG).apply { xfermode = VidroProfundo.SOMA; alpha = (ContasVidro.PESO_CENA * 0.70f * 255f).roundToInt() }
+    private val luz = Paint(Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        if (!claro) xfermode = VidroProfundo.SOMA
+        alpha = (ContasVidro.PESO_CENA * (if (claro) 1.15f else 0.70f) * 255f).roundToInt()
+    }
     private val m = Matrix()
     private var versao = -1
 
-    init { VidroProfundo.cenaDaTela(ctx.resources.displayMetrics.widthPixels, ctx.resources.displayMetrics.heightPixels) }
+    init { VidroProfundo.cenaDaTela(ctx.resources.displayMetrics.widthPixels, ctx.resources.displayMetrics.heightPixels, claro) }
 
     override fun draw(c: Canvas) {
         val b = bounds
@@ -710,7 +833,7 @@ internal class CenaVidro(ctx: Context) : Drawable() {
         val v = VidroProfundo.vistaDe(this)
         val janela = v == null || v === v.rootView
         // o fundo da janela inteira é quem diz o tamanho da tela para todas as peças
-        val cena = if (janela) VidroProfundo.cenaDaTela(b.width(), b.height()) else VidroProfundo.garantirCena(v)
+        val cena = if (janela) VidroProfundo.cenaDaTela(b.width(), b.height(), claro) else VidroProfundo.garantirCena(v, claro)
         var x = 0f; var y = 0f
         if (!janela) { val p = VidroProfundo.lugar(v); x = p[0].toFloat(); y = p[1].toFloat() }
         val w = VidroProfundo.larguraTela.toFloat(); val h = VidroProfundo.alturaTela.toFloat()
@@ -731,13 +854,14 @@ internal class CenaVidro(ctx: Context) : Drawable() {
 
 /** Divisão entre as linhas de um cartão: um sulco fino no vidro (sombra em cima, luz embaixo). [margem] em pontos. */
 internal class SulcoVidro(private val margem: Int) : Drawable() {
+    private val claro = VidroProfundo.claro
     private val p = Paint()
     override fun draw(c: Canvas) {
         val b = bounds
         if (b.width() <= 2 * margem || b.height() <= 0) return
         val meio = b.top + max(1, b.height() / 2)
-        p.color = 0x5C000000; c.drawRect((b.left + margem).toFloat(), b.top.toFloat(), (b.right - margem).toFloat(), meio.toFloat(), p)
-        p.color = 0x17FFFFFF; c.drawRect((b.left + margem).toFloat(), meio.toFloat(), (b.right - margem).toFloat(), max(b.bottom, meio + 1).toFloat(), p)
+        p.color = if (claro) 0x1C0B2A1C else 0x5C000000; c.drawRect((b.left + margem).toFloat(), b.top.toFloat(), (b.right - margem).toFloat(), meio.toFloat(), p)
+        p.color = if (claro) 0xD9FFFFFF.toInt() else 0x17FFFFFF; c.drawRect((b.left + margem).toFloat(), meio.toFloat(), (b.right - margem).toFloat(), max(b.bottom, meio + 1).toFloat(), p)
     }
     override fun setAlpha(alpha: Int) {}
     override fun setColorFilter(colorFilter: ColorFilter?) {}
@@ -745,11 +869,27 @@ internal class SulcoVidro(private val margem: Int) : Drawable() {
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
-/** A linha escolhida de uma lista (o que está tocando, o tema em uso): véu e contorno limão, por dentro do cartão. */
+/**
+ * A linha escolhida de uma lista (o que está tocando, o tema em uso): véu e contorno limão, por dentro do cartão. No claro
+ * é uma lâmina de vidro limão encaixada nele: mais cheia embaixo, com o fio de luz branca na quina de dentro.
+ */
 internal class LinhaAcesa(private val dens: Float, private val margem: Float = 6f, private val raio: Float = 15f) : Drawable() {
+    private val claro = VidroProfundo.claro
     private val veu = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1AC2F23C }
     private val fio = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xBFC2F23C.toInt(); strokeWidth = 1.3f * dens }
+    private val luz = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.2f * dens }
     private val r = RectF()
+
+    override fun onBoundsChange(b: Rect) {
+        super.onBoundsChange(b)
+        if (!claro || b.isEmpty) return
+        val t = b.top.toFloat(); val e = b.bottom.toFloat()
+        veu.color = Color.WHITE; fio.color = Color.WHITE; luz.color = Color.WHITE
+        veu.shader = LinearGradient(0f, t, 0f, e, 0x47C9F04F, 0x70BCEB3A, Shader.TileMode.CLAMP)
+        fio.shader = LinearGradient(0f, t, 0f, e, 0xD9A3D33A.toInt(), 0xF07DB51B.toInt(), Shader.TileMode.CLAMP)
+        luz.shader = LinearGradient(0f, t, 0f, e, intArrayOf(0xD9FFFFFF.toInt(), 0x26FFFFFF, 0x99FFFFFF.toInt()), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+    }
+
     override fun draw(c: Canvas) {
         val m = margem * dens
         r.set(bounds); r.inset(m, min(m, 3f * dens))
@@ -758,6 +898,9 @@ internal class LinhaAcesa(private val dens: Float, private val margem: Float = 6
         c.drawRoundRect(r, rr, rr, veu)
         val t = fio.strokeWidth / 2f
         r.inset(t, t); c.drawRoundRect(r, rr - t, rr - t, fio)
+        if (!claro) return
+        val d = (fio.strokeWidth + luz.strokeWidth) / 2f
+        r.inset(d, d); c.drawRoundRect(r, rr - t - d, rr - t - d, luz)
     }
     override fun setAlpha(alpha: Int) {}
     override fun setColorFilter(colorFilter: ColorFilter?) {}

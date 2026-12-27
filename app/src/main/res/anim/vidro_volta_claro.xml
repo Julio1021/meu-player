@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vidro Profundo Claro: a tela de trás volta para o lugar -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:interpolator="@anim/vidro_suave" android:duration="340">
+    <translate android:fromXDelta="-26%" android:toXDelta="0" />
+    <alpha android:fromAlpha="0.86" android:toAlpha="1" />
+</set>

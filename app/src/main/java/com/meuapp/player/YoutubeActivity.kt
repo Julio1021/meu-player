@@ -70,7 +70,7 @@ class YoutubeActivity : AppCompatActivity() {
         conteudo.addView(dica)
         carregando = LinearProgressIndicator(this).apply {
             isIndeterminate = true; trackThickness = dp(3); trackCornerRadius = dp(2)
-            setIndicatorColor(cor(R.color.mp_destaque)); trackColor = 0
+            setIndicatorColor(Ui.corBarra(this@YoutubeActivity)); trackColor = 0
             visibility = View.INVISIBLE
         }
         conteudo.addView(carregando, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(20), dp(4), dp(20), 0) })
@@ -376,7 +376,7 @@ class YoutubeActivity : AppCompatActivity() {
             textos.addView(Ui.texto(ctx, "", 12.5f, R.color.mp_destaque).apply { tag = "seguir"; maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
             textos.addView(LinearProgressIndicator(ctx).apply {
                 tag = "prog"; max = 1000; trackThickness = dp(4); trackCornerRadius = dp(2)
-                setIndicatorColor(cor(R.color.mp_destaque)); trackColor = Ui.trilho(ctx)
+                setIndicatorColor(Ui.corBarra(ctx)); trackColor = Ui.trilho(ctx)
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
             cartao.addView(textos, LinearLayout.LayoutParams(0, -2, 1f))
             cartao.addView(ImageButton(ctx).apply {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vidro Profundo Claro: a folha sobe inteira, sem deixar ver o que está atrás no meio do caminho -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:interpolator="@anim/vidro_suave" android:duration="380">
+    <translate android:fromYDelta="40%" android:toYDelta="0" />
+    <alpha android:fromAlpha="0" android:toAlpha="1" android:duration="70" />
+</set>

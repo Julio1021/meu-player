@@ -166,9 +166,11 @@ internal fun MainActivity.mostrarCapitulo(r: Capitulo.Resultado, siteCap: Int, p
     }
 
     val dlg = android.app.Dialog(this, R.style.Theme_MeuPlayer)
+    // no Vidro Profundo o cenário é o fundo da janela inteira: continua por trás do relógio e dos botões do sistema
+    if (VidroProfundo.ligado) dlg.window?.setBackgroundDrawable(CenaVidro(this))
     val raiz = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.VERTICAL
-        if (VidroProfundo.ligado) background = CenaVidro(context) else setBackgroundColor(corFundo)
+        if (!VidroProfundo.ligado) setBackgroundColor(corFundo)
     }
     ViewCompat.setOnApplyWindowInsetsListener(raiz) { v, ins ->
         val b = ins.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -334,13 +336,13 @@ internal fun MainActivity.mostrarCapitulo(r: Capitulo.Resultado, siteCap: Int, p
         }
     }
     conteudo.addView(cartaoLista)
-    raiz.addView(android.widget.ScrollView(this).apply { addView(conteudo) },
+    raiz.addView(RolagemVidro(this).apply { addView(conteudo) },
         android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
 
     // ---- rodapé
     val rodape = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.HORIZONTAL
-        setBackgroundColor(corCartao)
+        if (!VidroProfundo.ligado) setBackgroundColor(corCartao)
         setPadding(dp(16), dp(12), dp(16), dp(12))
     }
     val porSecao = texto("Um por seção", 15f, corTexto, true).apply {
@@ -357,7 +359,7 @@ internal fun MainActivity.mostrarCapitulo(r: Capitulo.Resultado, siteCap: Int, p
     }
     rodape.addView(porSecao, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
     rodape.addView(umArquivo, android.widget.LinearLayout.LayoutParams(0, -2, 1.3f).apply { leftMargin = dp(10) })
-    raiz.addView(View(this).apply { setBackgroundColor(corLinha) }, android.widget.LinearLayout.LayoutParams(-1, 1))
+    if (!VidroProfundo.ligado) raiz.addView(View(this).apply { setBackgroundColor(corLinha) }, android.widget.LinearLayout.LayoutParams(-1, 1))
     raiz.addView(rodape)
 
     fun selecionados() = caixas.filter { it.first.isChecked }.map { it.second }

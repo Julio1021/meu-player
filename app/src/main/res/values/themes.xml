@@ -438,6 +438,8 @@
         <item name="android:textColorHighlight">#59C2F23C</item>
         <item name="android:windowSplashScreenBackground" tools:targetApi="31">#101113</item>
         <item name="android:windowAnimationStyle">@style/Animacao.Profundo</item>
+        <!-- o cenário continua por trás dos botões do sistema, sem a tarja que o Android põe ali -->
+        <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
         <item name="materialAlertDialogTheme">@style/Profundo.Dialogo</item>
         <item name="bottomSheetDialogTheme">@style/Profundo.Folha</item>
         <item name="materialButtonStyle">@style/Profundo.Botao</item>
@@ -457,6 +459,55 @@
         <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
     </style>
 
+    <!-- ===== Vidro Profundo Claro: o mesmo vidro, branco e polido. As peças são as do escuro (cada uma pergunta de que
+         tema ela é); aqui mudam as cores. Botão principal preto com texto branco, contorno em lâmina branca com texto
+         escuro, gel verde vivo nas barras e nos interruptores -->
+    <style name="Theme.MeuPlayer.T.ProfundoClaro" parent="Theme.MeuPlayer.T.Profundo">
+        <item name="colorPrimary">#4D7C0F</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#E3EDE8</item>
+        <item name="colorOnPrimaryContainer">#121316</item>
+        <item name="colorSecondary">#4D7C0F</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#DDF0B4</item>
+        <item name="colorOnSecondaryContainer">#2C4A05</item>
+        <item name="colorTertiary">#4D7C0F</item>
+        <item name="colorSurface">#F8FBFA</item>
+        <item name="colorOnSurface">#121316</item>
+        <item name="colorOnSurfaceVariant">#5F636C</item>
+        <item name="colorSurfaceContainer">#F8FBFA</item>
+        <item name="colorSurfaceContainerLow">#F8FBFA</item>
+        <item name="colorSurfaceContainerLowest">#FFFFFF</item>
+        <item name="colorSurfaceContainerHigh">#F3F7F5</item>
+        <item name="colorSurfaceContainerHighest">#E3EAE7</item>
+        <item name="colorSurfaceVariant">#E3EAE7</item>
+        <item name="colorOutline">#470B2A1C</item>
+        <item name="colorOutlineVariant">#1F0B2A1C</item>
+        <item name="colorError">#DC2626</item>
+        <item name="android:colorBackground">#EBEEEE</item>
+        <item name="android:windowBackground">#EBEEEE</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="android:textColorHighlight">#597DB51B</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">#EBEEEE</item>
+        <item name="android:windowAnimationStyle">@style/Animacao.ProfundoClaro</item>
+        <item name="materialAlertDialogTheme">@style/ProfundoClaro.Dialogo</item>
+        <item name="bottomSheetDialogTheme">@style/ProfundoClaro.Folha</item>
+        <item name="materialButtonStyle">@style/ProfundoClaro.Botao</item>
+        <item name="materialButtonOutlinedStyle">@style/ProfundoClaro.Contorno</item>
+        <item name="sliderStyle">@style/ProfundoClaro.Barra</item>
+        <item name="textInputStyle">@style/ProfundoClaro.Campo</item>
+        <item name="linearProgressIndicatorStyle">@style/ProfundoClaro.Progresso</item>
+        <item name="radioButtonStyle">@style/ProfundoClaro.Escolha</item>
+        <item name="checkboxStyle">@style/ProfundoClaro.Caixinha</item>
+        <item name="android:checkboxStyle">@style/ProfundoClaro.CaixinhaSimples</item>
+    </style>
+    <style name="Theme.MeuPlayer.T.ProfundoClaro.Video" parent="Theme.MeuPlayer.T.ProfundoClaro">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+    </style>
+
     <!-- telas em profundidade: a nova desliza por cima e a de trás recua e escurece -->
     <style name="Animacao.Profundo" parent="@android:style/Animation.Activity">
         <item name="android:activityOpenEnterAnimation">@anim/vidro_entra</item>
@@ -464,10 +515,21 @@
         <item name="android:activityCloseEnterAnimation">@anim/vidro_volta</item>
         <item name="android:activityCloseExitAnimation">@anim/vidro_sai</item>
     </style>
+    <style name="Animacao.ProfundoClaro" parent="Animacao.Profundo">
+        <item name="android:activityOpenExitAnimation">@anim/vidro_recua_claro</item>
+        <item name="android:activityCloseEnterAnimation">@anim/vidro_volta_claro</item>
+    </style>
 
     <style name="Profundo.Dialogo" parent="ThemeOverlay.Material3.MaterialAlertDialog">
         <item name="android:backgroundDimAmount">0.52</item>
         <item name="android:windowAnimationStyle">@style/Profundo.Dialogo.Movimento</item>
+        <item name="alertDialogStyle">@style/Profundo.Dialogo.Corpo</item>
+        <item name="textColorAlertDialogListItem">?attr/colorOnSurface</item>
+    </style>
+    <style name="Profundo.Dialogo.Corpo" parent="MaterialAlertDialog.Material3">
+        <item name="listItemLayout">@layout/vidro_opcao</item>
+        <item name="singleChoiceItemLayout">@layout/vidro_opcao_unica</item>
+        <item name="multiChoiceItemLayout">@layout/vidro_opcao_varias</item>
     </style>
     <style name="Profundo.Dialogo.Movimento" parent="">
         <item name="android:windowEnterAnimation">@anim/vidro_dialogo_abre</item>
@@ -475,6 +537,8 @@
     </style>
     <style name="Profundo.Folha" parent="ThemeOverlay.Material3.BottomSheetDialog">
         <item name="android:backgroundDimAmount">0.52</item>
+        <!-- (a lista da folha passa por trás dos botões do sistema: ali a tarja fica) -->
+        <item name="android:enforceNavigationBarContrast" tools:targetApi="29">true</item>
         <item name="bottomSheetStyle">@style/Profundo.Folha.Corpo</item>
     </style>
     <!-- sem fundo do Material: a placa é posta por Folha (VidroJanelas.kt) -->
@@ -573,6 +637,59 @@
     <style name="Profundo.Menu" parent="Widget.Material3.PopupMenu">
         <item name="android:popupBackground">@drawable/vidro_menu</item>
         <item name="android:popupElevation">0dp</item>
+    </style>
+
+    <!-- as mesmas peças no Vidro Profundo Claro: só as cores mudam -->
+    <style name="ProfundoClaro.Dialogo" parent="Profundo.Dialogo">
+        <item name="android:backgroundDimAmount">0.34</item>
+        <item name="android:listChoiceIndicatorSingle">@drawable/vidro_escolha</item>
+        <item name="android:listChoiceIndicatorMultiple">@drawable/vidro_caixinha</item>
+    </style>
+    <style name="ProfundoClaro.Folha" parent="Profundo.Folha">
+        <item name="android:backgroundDimAmount">0.34</item>
+        <item name="android:windowAnimationStyle">@style/ProfundoClaro.Folha.Movimento</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+    </style>
+    <style name="ProfundoClaro.Folha.Movimento" parent="">
+        <item name="android:windowEnterAnimation">@anim/vidro_folha_abre</item>
+        <item name="android:windowExitAnimation">@anim/vidro_folha_fecha</item>
+    </style>
+    <style name="ProfundoClaro.Botao" parent="Profundo.Botao">
+        <item name="android:textColor">@color/vidro_sobre_preto</item>
+        <item name="iconTint">@color/vidro_sobre_preto</item>
+    </style>
+    <style name="ProfundoClaro.Contorno" parent="Profundo.Contorno">
+        <item name="android:textColor">@color/vidro_sobre_branco</item>
+        <item name="iconTint">@color/vidro_sobre_branco</item>
+    </style>
+    <style name="ProfundoClaro.Barra" parent="Profundo.Barra">
+        <item name="trackColorActive">#86C21F</item>
+        <item name="trackColorInactive">#2614281E</item>
+        <item name="thumbColor">#FFFFFF</item>
+        <item name="haloColor">#2E7DB51B</item>
+    </style>
+    <style name="ProfundoClaro.Progresso" parent="Profundo.Progresso">
+        <item name="trackColor">#2414281E</item>
+    </style>
+    <!-- as marcas de escolher, soltas numa tela ou janela: os mesmos furos com a conta verde das listas de opções -->
+    <style name="ProfundoClaro.Escolha" parent="Widget.Material3.CompoundButton.RadioButton">
+        <item name="android:button">@drawable/vidro_escolha</item>
+        <item name="buttonCompat">@null</item>
+        <item name="buttonTint">@null</item>
+        <item name="useMaterialThemeColors">false</item>
+    </style>
+    <style name="ProfundoClaro.Caixinha" parent="Widget.Material3.CompoundButton.CheckBox">
+        <item name="android:button">@drawable/vidro_caixinha</item>
+        <item name="buttonCompat">@null</item>
+        <item name="buttonIcon">@null</item>
+        <item name="buttonTint">@null</item>
+        <item name="useMaterialThemeColors">false</item>
+    </style>
+    <style name="ProfundoClaro.CaixinhaSimples" parent="@android:style/Widget.Material.Light.CompoundButton.CheckBox">
+        <item name="android:button">@drawable/vidro_caixinha</item>
+    </style>
+    <style name="ProfundoClaro.Campo" parent="Profundo.Campo">
+        <item name="boxBackgroundColor">#120B2A1C</item>
     </style>
     <!-- Vidro Premium: vidro lapidado sobre azul-petróleo. Botão principal branco-gelo com
          texto azul-noite; menta só no progresso, no que está ligado e nos interruptores;

@@ -152,16 +152,14 @@ internal fun PlaylistPlayerActivity.montarLinhas(destino: LinearLayout, aoTocar:
             background = if (atual) Ui.linhaAtual(this@montarLinhas) else fundoToque(false)
         }
         val marca = ImageButton(this).apply {
-            setImageResource(if (e.concluido) R.drawable.ms_check_circulo else R.drawable.ms_circulo)
-            imageTintList = ColorStateList.valueOf(cor(if (e.concluido) R.color.mp_ok else R.color.mp_texto2))
+            Ui.marcar(this, e.concluido)
             background = fundoToque(true)
             setPadding(dp(8), dp(8), dp(8), dp(8))
             contentDescription = "Concluída"
             setOnClickListener {
                 val ok = !Progresso.de(context, item.mediaId).concluido
                 Progresso.marcar(context, item.mediaId, ok)
-                setImageResource(if (ok) R.drawable.ms_check_circulo else R.drawable.ms_circulo)
-                imageTintList = ColorStateList.valueOf(cor(if (ok) R.color.mp_ok else R.color.mp_texto2))
+                Ui.marcar(this, ok)
                 if (atual) { atualizarTopo() }
             }
         }
@@ -366,7 +364,7 @@ internal fun PlaylistPlayerActivity.montarListaInline() {
     if (ids.isNotEmpty()) cabLista.addView(com.google.android.material.progressindicator.LinearProgressIndicator(this).apply {
         max = ids.size; progress = feitos
         trackThickness = dp(4); trackCornerRadius = dp(2)
-        setIndicatorColor(cor(if (tudo) R.color.mp_ok else R.color.mp_destaque)); trackColor = Ui.trilho(this@montarListaInline)
+        setIndicatorColor(Ui.corBarra(this@montarListaInline, if (tudo) R.color.mp_ok else R.color.mp_destaque)); trackColor = Ui.trilho(this@montarListaInline)
     }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
     listaInline.addView(cabLista)
     val atual = montarLinhas(listaInline) { }

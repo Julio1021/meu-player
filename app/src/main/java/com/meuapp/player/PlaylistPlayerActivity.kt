@@ -557,7 +557,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         conteudo.addView(avisoNotif, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(10), dp(14), 0) })
         listaInline = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, 0) }
         conteudo.addView(listaInline)
-        painel = ScrollView(this).apply { addView(conteudo); isFillViewport = true }
+        painel = RolagemVidro(this, alto = false).apply { addView(conteudo); isFillViewport = true }
         raiz.addView(painel, LinearLayout.LayoutParams(-1, 0, 1f))
 
         ViewCompat.setOnApplyWindowInsetsListener(raiz) { _, ins ->
@@ -602,6 +602,8 @@ class PlaylistPlayerActivity : AppCompatActivity() {
             ctl.show(WindowInsetsCompat.Type.systemBars())
             ctl.isAppearanceLightStatusBars = false
         }
+        // vidro claro: em pé, os botões do sistema ficam sobre a lista branca; em tela cheia, sobre o vídeo
+        if (VidroProfundo.claro) ctl.isAppearanceLightNavigationBars = !cheia
         raiz.setPadding(0, if (cheia) 0 else insetTopo, 0, 0)
         val largura = resources.displayMetrics.widthPixels
         areaVideo.layoutParams = (areaVideo.layoutParams as LinearLayout.LayoutParams).apply {

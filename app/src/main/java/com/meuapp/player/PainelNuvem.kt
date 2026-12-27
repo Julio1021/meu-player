@@ -377,7 +377,7 @@ object PainelNuvem {
                 addView(Ui.texto(a, "Os marcados entram em \"$nome\" e a lista é posta em ordem pelo número.", 13f, R.color.mp_texto2).apply { setPadding(0, dp(a, 8), 0, 0) })
             }
             Janela(a).setTitle("Pôr de volta na lista?")
-                .setView(ScrollView(a).apply { addView(caixa) })
+                .setView(RolagemVidro(a).apply { addView(caixa) })
                 .setPositiveButton("Pôr e ordenar") { _, _ ->
                     val escolhidos = b.achados.filterIndexed { i, _ -> marcas[i].isChecked }.map { it.video }
                     if (escolhidos.isEmpty()) Ui.aviso(a, "Nenhum vídeo marcado")

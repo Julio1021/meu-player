@@ -116,7 +116,7 @@ internal fun MainActivity.mostrarQualidades(
 internal fun MainActivity.janelaCarregando(titulo: String, sub: String): androidx.appcompat.app.AlertDialog {
     val corpo = android.widget.LinearLayout(this).apply {
         orientation = android.widget.LinearLayout.VERTICAL
-        setPadding(Ui.dp(context, 24f), Ui.dp(context, 8f), Ui.dp(context, 24f), Ui.dp(context, 8f))
+        setPadding(Ui.dp(context, 24f), Ui.dp(context, 8f), Ui.dp(context, 24f), Ui.dp(context, if (VidroProfundo.ligado) 26f else 8f))
     }
     corpo.addView(Ui.texto(this, sub, 14f, R.color.mp_texto2))
     corpo.addView(com.google.android.material.progressindicator.LinearProgressIndicator(this).apply {

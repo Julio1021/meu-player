@@ -117,10 +117,10 @@ segue em vermelho. Os outros temas não mudam.
 Tema escuro em Ajustes > Aparência > Tema, com o vidro do app Carteira:
 placas com grossura (borda verde embaixo), luz no alto e sombra; casas,
 campos e barras de progresso cavados na placa; botões com relevo, que
-afundam no toque. Limão (`#C2F23C`) só no que está ligado; a aba aberta
-é branca. O fundo é grafite com luzes verdes paradas na tela, e o brilho
-dos cartões muda ao rolar. A tela de trás recua quando uma folha ou
-janela abre. "A luz acompanha o celular" (Ajustes) vem desligada.
+afundam no toque. Limão (`#C2F23C`) só no que está ligado. O fundo é
+grafite com luzes verdes paradas na tela, e o brilho dos cartões muda ao
+rolar. A tela de trás recua quando uma folha ou janela abre. "A luz
+acompanha o celular" (Ajustes) vem desligada.
 
 - `ContasVidro.kt`: a conta da luz de cada peça, em Kotlin puro (sem
   shader: funciona igual do Android 7 em diante), testada em
@@ -132,6 +132,24 @@ janela abre. "A luz acompanha o celular" (Ajustes) vem desligada.
 
 Nos outros temas nada disso é usado: as telas passam por `Ui.rebaixo`,
 `Ui.cheio`, `Ui.lamina`…, que devolvem o fundo liso de sempre.
+
+### Claro, e a bolha da aba (v17.3)
+
+"Vidro Profundo Claro": as mesmas peças em vidro branco polido, sobre um
+cinza bem claro com luzes verdes. O branco não tem para onde brilhar mais,
+então a forma vem do que escurece em volta: beirada esverdeada, quina do
+chanfro, sombra em três distâncias e, do lado oposto à luz, a faixa branca
+onde ela se junta (contas à parte em `ContasVidro.kt`, `Receita.claro`).
+Botão principal preto; texto em destaque no verde-escuro `#4D7C0F`, que nas
+peças acesas vira o verde vivo `#86C21F` (`VidroProfundo.gel`). Só nele: a
+marca de aula concluída é uma conta de vidro (`MarcaVidro`), a capa fica
+embaixo da lâmina (`ImagemSobVidro`) e as trocas de tela não passam pelo preto.
+
+Regra dos menus, nos dois temas: a aba aberta é uma **bolha de vidro**
+(`VidroProfundo.bolha`), com o ícone na cor do tema, como no app Carteira.
+Nunca uma peça preta ou branca inteira. No menu de baixo ela corre de uma
+aba à outra como uma gota (`PlacaViva.moverPilula`). A alça do menu lateral,
+no claro, é um tubo de gel verde.
 
 ```bash
 gradle testDebugUnitTest  # testes da extração, sem emulador

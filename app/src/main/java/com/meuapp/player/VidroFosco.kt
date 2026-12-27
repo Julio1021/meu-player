@@ -208,7 +208,7 @@ open class VidroVivo(
     fun atualizar() = invalidateSelf()
 
     /** Move a pílula de vidro para [alvo] (coordenadas do [dono]). */
-    fun moverPilula(alvo: RectF, animar: Boolean) {
+    open fun moverPilula(alvo: RectF, animar: Boolean) {
         animador?.cancel()
         if (!animar || pilula.isEmpty) { pilula.set(alvo); invalidateSelf(); return }
         pilulaDe.set(pilula); pilulaPara.set(alvo)

@@ -29,6 +29,9 @@ import kotlin.math.sqrt
  * cima da camada de baixo, que fica parada. Na placa, a camada de cima traz só os brilhos da beirada, para
  * serem somados; a face mesmo é pintada na hora, porque a luz dela depende do lugar na tela.
  *
+ * O tema claro ([Receita.claro]) tem contas próprias, mais adiante: ali o vidro é branco, e o que lhe dá forma são as
+ * sombras e o verde da beirada. As camadas dele cobrem o que está embaixo, em vez de somar luz.
+ *
  * Medidas em dp; [Forno.dens] = pontos por dp. As cores saem já multiplicadas pelo alfa, na ordem de bytes
  * do Bitmap do Android (vermelho, verde, azul, alfa).
  */
@@ -42,8 +45,15 @@ internal object ContasVidro {
      */
     data class Receita(
         val tipo: Tipo, val raio: Float, val esp: Float = 0f, val bisel: Float = 7f,
-        val cor: Int = 0, val forca: Float = 1f
-    )
+        val cor: Int = 0, val forca: Float = 1f, val claro: Boolean = false,
+        /** Rebaixo com uma imagem dentro: fica só a sombra da beirada, sem escurecer o meio dela. */
+        val semChao: Boolean = false
+    ) {
+        /** O gel de um trilho: peça cheia sem grossura. A largura dele muda com o progresso, e a imagem serve para todas. */
+        val gel get() = tipo == Tipo.GEMA && esp <= 0f
+        /** A luz muda ao longo da largura desta peça (mais forte a 62%): a imagem vale para larguras parecidas. */
+        val temSaida get() = tipo == Tipo.PLACA || tipo == Tipo.BOTAO || (claro && tipo == Tipo.GEMA && !gel)
+    }
 
     /**
      * Imagem em fatias. A face da peça começa em ([foraE], [foraC]); o que está fora dela é sombra, luz e
@@ -89,6 +99,8 @@ internal object ContasVidro {
     private fun lim(v: Float, a: Float, b: Float) = if (v < a) a else if (v > b) b else v
     private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
     private fun quad(x: Float) = x * x
+    /** Curva em sino: 1 em zero, some depois de 2. */
+    private fun sino(x: Float) = exp(-x * x)
     private fun maior(a: Float, b: Float, c: Float) = max(a, max(b, c))
     private fun potencia(base: Float, e: Int): Float {
         var r = 1f; var x = base; var n = e
@@ -244,7 +256,7 @@ internal object ContasVidro {
         /** A camada de baixo: o que aparece por fora da face (a face cobre o resto). Poço não tem. */
         fun porBaixo(): Fatias? = when (rc.tipo) {
             Tipo.PLACA -> placaPorBaixo()
-            Tipo.GEMA -> gemaPorBaixo()
+            Tipo.GEMA -> if (!rc.claro) gemaPorBaixo() else if (rc.gel) gelClaroPorBaixo() else gemaClaraPorBaixo()
             Tipo.BOTAO -> botaoPorBaixo()
             Tipo.POCO -> null
         }
@@ -252,14 +264,14 @@ internal object ContasVidro {
         /** A camada de cima. Na placa, só os brilhos da beirada (para somar à face pintada na hora). */
         fun face(): Fatias = when (rc.tipo) {
             Tipo.PLACA -> placaPorCima()
-            Tipo.GEMA -> gema()
+            Tipo.GEMA -> if (rc.claro && !rc.gel) gemaClara() else gema()
             Tipo.BOTAO -> botao()
-            Tipo.POCO -> poco()
+            Tipo.POCO -> if (rc.claro) pocoClaro() else poco()
         }
 
         private fun placaPorBaixo(): Fatias = varrer(26f, 9f, 26f, rc.esp + 46f, cantoBaixo(rc, dens), MEIO_PLACA, 2) { x, y, u, _, ix, iy ->
             val dist = distancia(x, y, bx, by, raio)
-            if (dist <= -2.5f * px) 0 else { porFora(x, y, dist, u, false); guardar(ix, iy) }
+            if (dist <= -2.5f * px) 0 else { if (rc.claro) porForaClaro(x, y, dist, u, false) else porFora(x, y, dist, u, false); guardar(ix, iy) }
         }
 
         // ---------------------------------------------------------------- os brilhos da beirada
@@ -294,7 +306,8 @@ internal object ContasVidro {
             if (dentro <= 0f || dist < -46f) 0 else {
                 normal(x, y)
                 r = 0f; g = 0f; b = 0f; a = 0f
-                beirada(x, y, max(-dist, 0f), u, saida(u))
+                if (rc.claro) { beiradaClara(max(-dist, 0f), u, saida(u), false); a *= dentro }
+                else beirada(x, y, max(-dist, 0f), u, saida(u))
                 r *= dentro; g *= dentro; b *= dentro
                 guardar(ix, iy)
             }
@@ -311,7 +324,7 @@ internal object ContasVidro {
                 normal(x, y)
                 val cima = max(-ny, 0f); val baixo = max(ny, 0f); val lados = abs(nx)
                 val funda = 0.42f * exp(-e / 5f) * (cima + 0.35f * lados) + 0.22f * exp(-e / 1.6f) * (cima + 0.5f * lados)
-                val esc = lim(mix(0.30f, 0.20f, lim(v, 0f, 1f)) + funda, 0f, 0.85f)
+                val esc = lim((if (rc.semChao) 0f else mix(0.30f, 0.20f, lim(v, 0f, 1f))) + funda, 0f, 0.85f)
                 val labio = exp(-quad((e - 0.6f * px) / (0.9f * px))) * (0.20f * baixo + 0.05f * lados)
                 r = (tr * ta * (1f - esc) + 0.92f * labio) * dentro
                 g = (tg * ta * (1f - esc) + labio) * dentro
@@ -385,7 +398,7 @@ internal object ContasVidro {
 
         private fun botaoPorBaixo(): Fatias = varrer(18f, 8f, 18f, 24f + rc.esp, cantoBaixo(rc, dens), MEIO_BOTAO, 0) { x, y, u, _, ix, iy ->
             val dist = distancia(x, y, bx, by, raio)
-            if (dist <= -1.5f * px) 0 else { porFora(x, y, dist, u, true); guardar(ix, iy) }
+            if (dist <= -1.5f * px) 0 else { if (rc.claro) porForaClaro(x, y, dist, u, true) else porFora(x, y, dist, u, true); guardar(ix, iy) }
         }
 
         /** Lâmina pequena de vidro (a luz da cena entra depois, somada). */
@@ -394,12 +407,17 @@ internal object ContasVidro {
             val dentro = lim(0.5f - dist / px, 0f, 1f)
             if (dentro <= 0f) 0 else {
                 val desce = suave(0f, 1f, v)
-                val k = mix(1.08f, 0.86f, desce)
-                r = mix(mix(CORPO_ALTO[0], CORPO_BAIXO[0], desce), tr * k, ta)
-                g = mix(mix(CORPO_ALTO[1], CORPO_BAIXO[1], desce), tg * k, ta)
-                b = mix(mix(CORPO_ALTO[2], CORPO_BAIXO[2], desce), tb * k, ta)
+                val k = if (rc.claro) mix(1.03f, 0.96f, desce) else mix(1.08f, 0.86f, desce)
+                val alto = if (rc.claro) CLARO_ALTO else CORPO_ALTO; val baixo = if (rc.claro) CLARO_BAIXO else CORPO_BAIXO
+                r = mix(mix(alto[0], baixo[0], desce), min(tr * k, 1f), ta)
+                g = mix(mix(alto[1], baixo[1], desce), min(tg * k, 1f), ta)
+                b = mix(mix(alto[2], baixo[2], desce), min(tb * k, 1f), ta)
                 normal(x, y)
-                beirada(x, y, max(-dist, 0f), u, saida(u))
+                if (rc.claro) {
+                    val r0 = r; val g0 = g; val b0 = b
+                    beiradaClara(max(-dist, 0f), u, saida(u), true)
+                    r += r0 * (1f - a); g += g0 * (1f - a); b += b0 * (1f - a)
+                } else beirada(x, y, max(-dist, 0f), u, saida(u))
                 r = min(r, 1f) * dentro; g = min(g, 1f) * dentro; b = min(b, 1f) * dentro; a = dentro
                 guardar(ix, iy)
             }
@@ -427,7 +445,8 @@ internal object ContasVidro {
                 val sinal = if (q < 0f) -1f else 1f
                 nx = x / raioP * sinal; ny = y / raioP * sinal
                 val e = max(-dist, 0f)
-                if (!gel) {
+                if (rc.claro) anelClaro(gel, q, y / raioP, espGel, e, dentro)
+                else if (!gel) {
                     val cima = max(-ny, 0f); val baixo = max(ny, 0f); val lados = abs(nx)
                     a = lim(0.30f + 0.40f * exp(-e / 4.5f) * (cima + 0.35f * lados) + 0.22f * exp(-e / 1.6f) * (cima + 0.5f * lados), 0f, 0.85f)
                     val labio = exp(-quad((e - 0.6f * px) / (0.9f * px))) * (0.20f * baixo + 0.05f * lados)
@@ -447,6 +466,195 @@ internal object ContasVidro {
         }
 
         private fun gelo(f0: Float, refl: Float, fio: Float): Float { val f = f0 + (1f - f0) * refl; return f + (1f - f) * fio }
+
+        // ================================================================ vidro claro
+        //
+        // O branco do vidro já é o ponto mais claro da tela: não há para onde somar luz. Quem dá forma a ele é o pouco que
+        // escurece em volta, como numa lâmina de vidro polido sobre a mesa: a beirada esverdeada em toda a volta, a quina de
+        // dentro do chanfro e, do lado oposto à luz, a faixa branca onde a luz que atravessou se junta (com as cores um
+        // tantinho separadas, como num prisma). A sombra cai em três distâncias e, dentro dela, aparece a claridade verde
+        // que passou pelo vidro.
+
+        /** Cor de uma parte da parede do vidro: [alto] junto da face, [baixo] no pé, com o fio de luz e a claridade que sai embaixo. */
+        private fun parede(alto: Float, baixo: Float, claro: Float, saindo: Float, c: Float, t: Float, s: Float, fio: Float, pe: Float): Float {
+            val vidro = mix(mix(mix(alto, baixo, t) + 0.10f * (s - 0.35f), claro, 0.62f * fio), saindo, 0.38f * pe)
+            return if (viva <= 0f) vidro else mix(vidro, mix(mix(c, 1f, 0.14f) * mix(0.96f, 0.68f, t), 1f, 0.5f * fio + 0.25f * pe), viva)
+        }
+
+        /** Embaixo de uma lâmina clara: sombra em três distâncias, a claridade que atravessou e a parede de vidro. */
+        private fun porForaClaro(x: Float, y: Float, dist: Float, u: Float, pequeno: Boolean) {
+            val s = saida(u); val esp = rc.esp
+            val dT = distancia(x, y - esp, bx, by, raio)
+            val longe = if (pequeno) suave(15f, -12f, distancia(x, y - esp - 5.5f, bx - 2f, by - 2f, raio))
+                else suave(32f, -14f, distancia(x, y - esp - 16f, bx - 6f, by - 5f, raio))
+            val medio = if (pequeno) suave(6f, -3f, distancia(x, y - esp - 2.5f, bx - 1f, by - 1f, raio))
+                else suave(12f, -5f, distancia(x, y - esp - 5f, bx - 1.5f, by - 1.5f, raio))
+            val perto = suave(2.6f, -1.2f, distancia(x, y - esp - 1f, bx - 0.4f, by - 0.4f, raio))
+            val sombra = (if (pequeno) 0.15f else 0.175f) * longe * sqrt(longe) + 0.085f * medio + 0.10f * perto
+            normal(x, y - esp)
+            val luz = (if (pequeno) 0.30f * exp(-max(dT - 1f, 0f) / 4f) * suave(23f, 10f, dT) else 0.42f * exp(-max(dT - 1f, 0f) / 6.5f) * suave(45f, 24f, dT)) *
+                suave(-0.1f, 1f, ny) * s * rc.forca
+            val so = sombra * (1f - luz)
+            r = 0.05f * so + mix(0.80f, tr / max(cMax, 1e-3f), viva) * luz
+            g = 0.13f * so + mix(1.00f, tg / max(cMax, 1e-3f), viva) * luz
+            b = 0.10f * so + mix(0.84f, tb / max(cMax, 1e-3f), viva) * luz
+            a = so + luz
+            val tras = lim(0.5f - dT / px, 0f, 1f)
+            if (tras <= 0f) return
+            val t = exp(0.9f * ln(max(lim(dist / max(dist - dT, 1e-3f), 0f, 1f), 1e-4f)))
+            val fio = sino((dist - 0.55f) / 0.55f) * (0.35f + 0.65f * s)
+            val pe = sino((dT + 0.55f) / 0.5f) * s * (if (esp > 3f) 1f else 0.5f)
+            r = mix(r, parede(0.70f, 0.36f, 0.93f, 0.86f, tr, t, s, fio, pe), tras)
+            g = mix(g, parede(0.90f, 0.64f, 1.00f, 1.00f, tg, t, s, fio, pe), tras)
+            b = mix(b, parede(0.72f, 0.46f, 0.93f, 0.86f, tb, t, s, fio, pe), tras)
+            a = mix(a, 1f, tras)
+        }
+
+        /**
+         * A beirada polida de uma lâmina clara, a [e] dp da borda: sai como uma camada que cobre a face (o que escurece
+         * vira um véu esverdeado; o que acende, branco).
+         */
+        private fun beiradaClara(e: Float, u: Float, s: Float, pequeno: Boolean) {
+            val x = 1f - lim(e / rc.bisel, 0f, 1f)
+            val nz = sqrt(max(1f - x * x, 0f))
+            val paraLuz = nx * PARA_X + ny * PARA_Y
+            val aLuz = max(paraLuz, 0f); val oposto = max(-paraLuz, 0f)
+            val b1 = if (x > 0f) potencia(max(nx * x * BRILHO[0] + ny * x * BRILHO[1] + nz * BRILHO[2], 0f), 90) * x else 0f
+            val b2 = if (x > 0f) potencia(max(nx * x * REFLEXO[0] + ny * x * REFLEXO[1] + nz * REFLEXO[2], 0f), 60) * x else 0f
+            val topo = max(-ny, 0f) * (0.55f + 0.45f * sino((u - 0.30f) / 0.36f))
+            val brancas = 0.95f * b1 + 0.45f * b2 * s + sino((e - 0.55f * px) / (0.85f * px)) * (0.40f + 0.60f * topo)
+            // onde a luz que atravessou se junta: o vermelho mais perto da borda, o azul mais para dentro
+            val junta = oposto * (0.45f + 0.55f * s)
+            val wr = lim(brancas + junta * sino((e - 2.95f) / 1.2f), 0f, 1f)
+            val wg = lim(brancas + junta * sino((e - 3.20f) / 1.2f), 0f, 1f)
+            val wb = lim(brancas + junta * sino((e - 3.45f) / 1.2f), 0f, 1f)
+            val aro = 0.80f * exp(-e / 3.2f) * (1f - exp(-e / 0.35f))
+            val quina = (0.35f + 0.65f * aLuz) * (if (pequeno) 0.21f * sino((e - 4.46f) / 0.88f) else 0.34f * sino((e - 6.2f) / 1.1f))
+            val longe = 0.50f * some(e, 5.5f) * oposto
+            val verde = (aro + quina) * suave(33f, 20f, e)
+            val dr = (0.200f * verde + 0.135f * longe) * (1f - wr)
+            val dg = (0.060f * verde + 0.062f * longe) * (1f - wg)
+            val db = (0.130f * verde + 0.100f * longe) * (1f - wb)
+            a = min(min(wr, min(wg, wb)) + maior(dr, dg, db), 1f)
+            r = max(a - dr, 0f); g = max(a - dg, 0f); b = max(a - db, 0f)
+        }
+
+        /** Rebaixo no vidro claro: a beirada de cima faz sombra lá dentro e a de baixo pega um fio branco. */
+        private fun pocoClaro(): Fatias = varrer(0f, 0f, 0f, 0f, cantoFace(rc, dens), MEIO, if (hPx > ALTO_POCO * dens) MEIO_POCO else 0) { x, y, _, v, ix, iy ->
+            val dist = distancia(x, y, bx, by, raio)
+            val dentro = lim(0.5f - dist / px, 0f, 1f)
+            if (dentro <= 0f) 0 else {
+                val e = max(-dist, 0f)
+                normal(x, y)
+                cavado(mix(0.062f, 0.048f, lim(v, 0f, 1f)), e, 5.5f, 1.5f, dentro)
+                guardar(ix, iy)
+            }
+        }
+
+        /** Cor da vez para um ponto dentro de um rebaixo claro: [chao] = quanto o fundo escurece; [d1] e [d2] = alcance das sombras. */
+        private fun cavado(chao: Float, e: Float, d1: Float, d2: Float, dentro: Float) {
+            val cima = max(-ny, 0f); val baixo = max(ny, 0f); val lados = abs(nx)
+            val esc = lim(chao + 0.15f * exp(-e / d1) * (cima + 0.38f * lados) + 0.13f * exp(-e / d2) * (cima + 0.45f * lados) + 0.018f * exp(-e / 2f) * baixo, 0f, 0.85f)
+            val labio = lim(sino((e - 0.55f * px) / (0.9f * px)) * (0.95f * baixo + 0.32f * lados) + 0.22f * exp(-max(e - 1.2f * px, 0f) / (d1 * 0.58f)) * baixo, 0f, 1f)
+            val t = ta * (1f - esc)
+            r = mix(0.040f * esc + tr * t, 1f, labio) * dentro
+            g = mix(0.100f * esc + tg * t, 1f, labio) * dentro
+            b = mix(0.085f * esc + tb * t, 1f, labio) * dentro
+            a = mix(esc + t, 1f, labio) * dentro
+        }
+
+        /** Quanto a cor da peça é viva (0 = cinza): a luz que atravessa vidro colorido cai colorida. */
+        private val cromo = cMax - cMin
+        /** Peça branca: porcelana clara, que quase não escurece na beirada nem na grossura. */
+        private val branca = suave(0.80f, 0.95f, cMin)
+
+        /** Embaixo de uma peça de vidro colorido no claro: sombra curta, a luz da própria cor e a grossura. */
+        private fun gemaClaraPorBaixo(): Fatias = varrer(20f, 10f, 20f, 28f + rc.esp, cantoBaixo(rc, dens), MEIO_BOTAO, 0) { x, y, u, _, ix, iy ->
+            val dist = distancia(x, y, bx, by, raio)
+            if (dist <= -1.5f * px) 0 else {
+                val s = saida(u); val dT = distancia(x, y - rc.esp, bx, by, raio)
+                val f3 = min(3f, by * 0.4f); val f6 = min(6f, by * 0.6f)
+                val curta = suave(13f, -6f, distancia(x, y - rc.esp - 5f, bx - f3, by - f3, max(raio - f3, 0f)))
+                val perto = suave(3f, -1.2f, distancia(x, y - rc.esp - 1f, bx - 0.4f, by - 0.4f, raio))
+                val ha = suave(17f, -7f, distancia(x, y - rc.esp - 6.5f, bx - f6, by - f6, max(raio - f6, 0f)))
+                normal(x, y - rc.esp)
+                val luz = lim(cromo * (0.55f * ha * sqrt(ha) * rc.forca + 0.30f * exp(-max(dT - 0.6f, 0f) / 4.5f) * suave(0f, 1f, ny) * s * suave(26f, 12f, dT)), 0f, 0.9f)
+                val so = 0.62f * (0.30f * exp(1.4f * ln(max(curta, 1e-5f))) + 0.12f * perto) * (1f - luz)
+                r = 0.05f * so + mix(tr, 1f, 0.12f) * luz; g = 0.09f * so + mix(tg, 1f, 0.12f) * luz; b = 0.07f * so + mix(tb, 1f, 0.12f) * luz
+                a = so + luz
+                val tras = lim(0.5f - dT / px, 0f, 1f)
+                if (tras > 0f) {
+                    val k = mix(mix(0.80f, 0.50f, lim(dist / max(dist - dT, 1e-3f), 0f, 1f)), 0.80f, 0.6f * branca)
+                    val clara = 0.55f * sino((dist - 0.5f) / 0.5f) * (0.3f + 0.7f * s) + 0.28f * sino((dT + 0.5f) / 0.45f) * s
+                    r = mix(r, mix(tr * k, mix(tr, 1f, 0.35f), clara), tras)
+                    g = mix(g, mix(tg * k, mix(tg, 1f, 0.35f), clara), tras)
+                    b = mix(b, mix(tb * k, mix(tb, 1f, 0.35f), clara), tras)
+                    a = mix(a, 1f, tras)
+                }
+                if (a < 0.002f) 0 else guardar(ix, iy)
+            }
+        }
+
+        /**
+         * Peça cheia de vidro colorido: mais funda perto da beirada, com o céu refletido na metade de cima, a luz que
+         * atravessou acesa do lado de baixo e um fio branco na quina.
+         */
+        private fun gemaClara(): Fatias = varrer(0f, 0f, 0f, 0f, cantoFace(rc, dens), MEIO_BOTAO, 0) { x, y, u, v, ix, iy ->
+            val dist = distancia(x, y, bx, by, raio)
+            val dentro = lim(0.5f - dist / px, 0f, 1f)
+            if (dentro <= 0f) 0 else {
+                val e = max(-dist, 0f)
+                normal(x, y)
+                val paraLuz = nx * PARA_X + ny * PARA_Y
+                val aLuz = max(paraLuz, 0f); val oposto = max(-paraLuz, 0f)
+                val desce = suave(0f, 0.80f, v)
+                val pe = 0.51f * exp(-(by - y) / (rc.bisel * 0.9f))
+                val funda = 0.30f * (1f - 0.55f * branca) * exp(-e / 1.8f) * (1f - exp(-e / 0.3f))
+                // o horizonte do reflexo desce um pouco nas pontas
+                val ponta = quad(lim(1f - (bx - abs(x)) / max(raio, 12f), 0f, 1f))
+                val ceu = (1f - suave(-1.2f, 1.2f, y + by - by * (0.88f + 0.14f * ponta))) * suave(1.2f, 3.2f, e) *
+                    0.10f * max(1.15f - 1.1f * v, 0f) * (0.6f + 0.4f * cromo)
+                val junta = 0.62f * sino((e - 3f) / 1.3f) * oposto * (0.40f + 0.60f * saida(u)) * (0.45f + 0.55f * (0.30f * tr + 0.59f * tg + 0.11f * tb))
+                val fio = sino((e - 0.7f * px) / px) * (0.63f * aLuz * aLuz + 0.05f)
+                r = colorida(tr, desce, pe, funda, ceu, junta, fio) * dentro
+                g = colorida(tg, desce, pe, funda, ceu, junta, fio) * dentro
+                b = colorida(tb, desce, pe, funda, ceu, junta, fio) * dentro
+                a = dentro
+                guardar(ix, iy)
+            }
+        }
+
+        private fun colorida(c: Float, desce: Float, pe: Float, funda: Float, ceu: Float, junta: Float, fio: Float): Float {
+            var f = mix(c + (1f - c) * 0.22f, c * (0.94f + 0.035f * branca), desce)
+            f += (c * 0.45f + 0.08f) * pe * (1f - c * 0.6f)
+            f *= 1f - funda * (1f - 0.5f * c)
+            f = mix(min(f, 1f), 1f, ceu)
+            f = mix(f, mix(c, 1f, 0.70f), junta)
+            return mix(f, 1f, min(fio, 1f))
+        }
+
+        /** Em volta do gel de um trilho claro: um resto de sombra e a cor dele, sem sair da canaleta. */
+        private fun gelClaroPorBaixo(): Fatias = varrer(9f, 6f, 9f, 14f, cantoBaixo(rc, dens), MEIO, 0) { x, y, _, _, ix, iy ->
+            if (distancia(x, y, bx, by, raio) <= -1.5f * px) 0 else {
+                val ha = suave(8f, -4f, distancia(x, y - 2f, bx, by, raio))
+                val luz = 0.26f * ha * sqrt(ha) * rc.forca * (0.35f + 0.65f * cromo)
+                val so = 0.12f * suave(5f, -3f, distancia(x, y - 1.5f, bx, by, raio)) * (1f - luz)
+                r = 0.04f * so + tr * luz; g = 0.10f * so + tg * luz; b = 0.08f * so + tb * luz
+                a = so + luz
+                if (a < 0.002f) 0 else guardar(ix, iy)
+            }
+        }
+
+        /** Um ponto do anel no claro: [q] = distância até a linha do meio da faixa; [paraBaixo] = quanto a direção aponta para baixo. */
+        private fun anelClaro(gel: Boolean, q: Float, paraBaixo: Float, espGel: Float, e: Float, dentro: Float) {
+            if (!gel) { cavado(0.062f, e, 2.8f, 1.1f, dentro); return }
+            val aLuz = max(nx * PARA_X + ny * PARA_Y, 0f)
+            val desce = suave(0f, 0.75f, lim(0.5f + q * paraBaixo / espGel, 0f, 1f))
+            val pe = 0.45f * exp(-e / 1.6f) * max(ny, 0f)
+            val fio = 0.55f * sino((e - 0.75f * px) / px) * aLuz * aLuz
+            val macio = 0.14f * exp(-e / 1.3f) * aLuz
+            r = cheia(tr, desce, pe, fio, macio); g = cheia(tg, desce, pe, fio, macio); b = cheia(tb, desce, pe, fio, macio); a = 1f
+        }
     }
 
     /** Claridade espalhada por dentro, junto das beiradas que olham para a luz. */
@@ -464,7 +672,8 @@ internal object ContasVidro {
 
     /** Canto fixo da camada de baixo, em pontos (na placa, com folga para a curva da grossura, que é mais baixa). */
     fun cantoBaixo(rc: Receita, dens: Float) = (when (rc.tipo) {
-        Tipo.PLACA -> max(rc.raio, 20f) + rc.esp + 2f
+        // (no claro a sombra é mais recolhida nos lados: a curva dela entra um pouco mais)
+        Tipo.PLACA -> max(rc.raio, 20f) + (if (rc.claro) max(rc.esp, 5f) + 3f else rc.esp + 2f)
         Tipo.BOTAO -> max(rc.raio, 20f)
         else -> max(rc.raio, 12f)
     } * dens).roundToInt() + 1
@@ -474,11 +683,14 @@ internal object ContasVidro {
         Tipo.PLACA -> 34f; Tipo.POCO -> 18f; Tipo.BOTAO -> 20f; Tipo.GEMA -> 12f
     }) * dens).roundToInt() + 1
 
-    fun meioLargura(t: Tipo) = when (t) { Tipo.PLACA -> MEIO_PLACA; Tipo.BOTAO -> MEIO_BOTAO; else -> MEIO }
+    fun meioLargura(rc: Receita) = if (!rc.temSaida) MEIO else if (rc.tipo == Tipo.PLACA) MEIO_PLACA else MEIO_BOTAO
 
     /** Cor da face do vidro, no alto e embaixo. */
     internal val CORPO_ALTO = floatArrayOf(0.142f, 0.147f, 0.162f)
     internal val CORPO_BAIXO = floatArrayOf(0.094f, 0.097f, 0.108f)
+    /** O mesmo no claro: quase branco, com uma folga para os reflexos ainda aparecerem. */
+    internal val CLARO_ALTO = floatArrayOf(0.994f, 1f, 0.999f)
+    internal val CLARO_BAIXO = floatArrayOf(0.958f, 0.972f, 0.968f)
 
     // ------------------------------------------------------------------ as luzes da cena
 
@@ -488,9 +700,10 @@ internal object ContasVidro {
     /**
      * As luzes atrás de tudo, paradas na tela: verdes suaves à direita no alto e à esquerda no meio, uma
      * azulada embaixo e uma claridade no alto. Imagem pequena de [w]×[h] pontos para a tela inteira, já
-     * dividida por [PESO_CENA].
+     * dividida por [PESO_CENA]. No escuro ela é somada; no [claro] é uma tinta que cobre: tira do branco o que não
+     * é da cor da luz (o alfa é a diferença entre a cor mais forte e a mais fraca dela).
      */
-    fun cena(w: Int, h: Int): IntArray {
+    fun cena(w: Int, h: Int, claro: Boolean = false): IntArray {
         val alturaRel = h.toFloat() / w
         val saiu = IntArray(w * h)
         fun mancha(x: Float, y: Float, cx: Float, cy: Float, s: Float) = exp(-(quad(x - cx) + quad(y - cy)) / (2f * s * s))
@@ -504,7 +717,8 @@ internal object ContasVidro {
             val g = 0.62f * m1 + 0.56f * m2 + 0.44f * m3 + 0.68f * m4
             val b = 0.30f * m1 + 0.40f * m2 + 0.48f * m3 + 0.80f * m4
             val k = grao(ix, iy)
-            val ir = nivel(r / PESO_CENA + k); val ig = nivel(g / PESO_CENA + k); val ib = nivel(b / PESO_CENA + k)
+            val m = if (claro) min(r, min(g, b)) else 0f
+            val ir = nivel((r - m) / PESO_CENA + k); val ig = nivel((g - m) / PESO_CENA + k); val ib = nivel((b - m) / PESO_CENA + k)
             saiu[iy * w + ix] = (max(ir, max(ig, ib)) shl 24) or (ib shl 16) or (ig shl 8) or ir
         }
         return saiu

@@ -182,7 +182,7 @@ class AjustesActivity : AppCompatActivity() {
                 }
                 Janela(this)
                     .setTitle("Relatório do app")
-                    .setView(ScrollView(this).apply { addView(corpo) })
+                    .setView(RolagemVidro(this).apply { addView(corpo) })
                     .setPositiveButton("Copiar") { _, _ ->
                         getSystemService(android.content.ClipboardManager::class.java)
                             .setPrimaryClip(android.content.ClipData.newPlainText("Relatório do Meu Player", txt))

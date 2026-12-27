@@ -28,10 +28,29 @@ internal class Janela(ctx: Context) : MaterialAlertDialogBuilder(ctx) {
     init { if (VidroProfundo.ligado) setBackground(VidroProfundo.placa(ctx, Ui.dp(ctx, 24f).toFloat())) }
 
     override fun create(): androidx.appcompat.app.AlertDialog = super.create().also {
+        it.window?.decorView?.let(::botoesInteiros)
         if (!VidroProfundo.ligado) return@also
         // o Android corta a janela no contorno do fundo: a grossura e a sombra da placa ficam fora dele
         it.window?.setClipToOutline(false)
         Recuo.ligarA(it.window, context)
+    }
+
+    /**
+     * Botões que não cabem lado a lado ficam um embaixo do outro e, com um conteúdo comprido, o Android mostra só o primeiro
+     * e um pedaço do segundo. Aqui eles aparecem inteiros: quem encolhe é o conteúdo, que rola.
+     */
+    private fun botoesInteiros(raiz: View) = raiz.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        val painel = raiz.findViewById<View>(androidx.appcompat.R.id.buttonPanel) as? ViewGroup ?: return@addOnLayoutChangeListener
+        val meio = listOf(androidx.appcompat.R.id.customPanel, androidx.appcompat.R.id.contentPanel)
+            .firstNotNullOfOrNull { id -> raiz.findViewById<View>(id)?.takeIf { v -> v.visibility == View.VISIBLE && v.height > 0 } }?.height ?: 0
+        val falta = (painel.getChildAt(0)?.height ?: 0) - painel.height
+        val alvo = when {
+            // sobrando pouco para o conteúdo (teclado aberto, celular deitado), fica como o Android faz
+            falta > 0 && meio - falta >= Ui.dp(context, 120f) -> painel.height + falta
+            falta <= 0 && painel.minimumHeight > 0 && meio < Ui.dp(context, 80f) -> 0
+            else -> return@addOnLayoutChangeListener
+        }
+        if (painel.minimumHeight != alvo) painel.post { painel.minimumHeight = alvo }
     }
 }
 
@@ -40,7 +59,11 @@ internal class Folha(ctx: Context) : BottomSheetDialog(ctx) {
 
     /** O conteúdo começa abaixo do puxador (o espaço vai nele: a folha refaz o próprio, por causa da barra de status). */
     override fun setContentView(view: View) {
-        if (VidroProfundo.ligado) view.setPadding(view.paddingLeft, view.paddingTop + Ui.dp(context, 18f), view.paddingRight, view.paddingBottom)
+        if (VidroProfundo.ligado) {
+            view.setPadding(view.paddingLeft, view.paddingTop + Ui.dp(context, 18f), view.paddingRight, view.paddingBottom)
+            // folha comprida: o que rola some aos poucos embaixo do puxador e no pé, em vez de um corte reto
+            if (view is android.widget.ScrollView) { view.isVerticalFadingEdgeEnabled = true; view.setFadingEdgeLength(Ui.dp(context, 20f)) }
+        }
         super.setContentView(view)
     }
 
@@ -58,7 +81,8 @@ internal class Folha(ctx: Context) : BottomSheetDialog(ctx) {
 
 /**
  * A tela de trás recua um pouco enquanto um diálogo ou uma folha está na frente. O cenário fica parado: quem recua são
- * os cartões. Nunca nas telas de vídeo nem no Site (página da web), que não devem ser redimensionados.
+ * os cartões, com o pé da tela preso no lugar (senão apareceria embaixo o corte de onde ela termina). Nunca nas telas de
+ * vídeo nem no Site (página da web), que não devem ser redimensionados.
  */
 internal object Recuo {
     private val abertas = WeakHashMap<Activity, Int>()
@@ -86,6 +110,7 @@ internal object Recuo {
         if ((antes == 0) == (agora == 0)) return
         val v = a.findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0) ?: return
         val e = if (agora > 0) 0.94f else 1f
+        v.pivotX = v.width / 2f; v.pivotY = v.height.toFloat()
         v.animate().scaleX(e).scaleY(e).setDuration(if (agora > 0) 340 else 260).setInterpolator(DecelerateInterpolator(1.8f)).start()
     }
 }

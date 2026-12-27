@@ -93,7 +93,8 @@ internal class RenomearVk(
             .setView(montar())
             // janela mais larga: os títulos do VK são compridos
             .setBackgroundInsetStart(dp(8)).setBackgroundInsetEnd(dp(8))
-            .setBackgroundInsetTop(dp(8)).setBackgroundInsetBottom(dp(8))
+            // (embaixo da placa de vidro sobra lugar para a sombra dela)
+            .setBackgroundInsetTop(dp(8)).setBackgroundInsetBottom(dp(if (VidroProfundo.ligado) 30 else 8))
             .create()
         janela.setCanceledOnTouchOutside(false)   // um toque fora não joga fora o que foi digitado
         janela.setOnDismissListener { aoFechar(salvos.size); avisar() }

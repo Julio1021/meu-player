@@ -103,10 +103,10 @@ internal fun PlaylistPlayerActivity.escolherVelocidade() {
     caixa.addView(topoL)
 
     // linha 2: −0,05  [barra com marcas]  +0,05
-    val barra = com.google.android.material.slider.Slider(this).apply {
+    val barra = (if (VidroProfundo.claro) DeslizanteVidro(this) else com.google.android.material.slider.Slider(this)).apply {
         valueFrom = VEL_MIN.toFloat(); valueTo = VEL_MAX.toFloat(); stepSize = 1f
         isTickVisible = false
-        if (VidroProfundo.ligado) setCustomThumbDrawable(cursorVidro(this@escolherVelocidade))
+        if (VidroProfundo.ligado && !VidroProfundo.claro) setCustomThumbDrawable(cursorVidro(this@escolherVelocidade))
         setLabelFormatter { nomeVelocidade(it / 20f) }
         contentDescription = "Velocidade"
     }
@@ -149,10 +149,7 @@ internal fun PlaylistPlayerActivity.escolherVelocidade() {
         contentDescription = if (fav) "Favorita, ${nomeVelocidade(v)}. Segure para tirar" else "${nomeVelocidade(v)}. Segure para guardar como favorita"
         if (VidroProfundo.ligado) VidroProfundo.toque(this)
     }
-    val rolagemAtalhos = android.widget.HorizontalScrollView(this).apply {
-        isHorizontalScrollBarEnabled = false; addView(atalhosL)
-        if (VidroProfundo.ligado) { isHorizontalFadingEdgeEnabled = true; setFadingEdgeLength(dp(24)) }
-    }
+    val rolagemAtalhos = FilaVidro(this).apply { addView(atalhosL) }
     caixa.addView(rolagemAtalhos, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
     // linha 4: só neste curso
@@ -195,7 +192,7 @@ internal fun PlaylistPlayerActivity.escolherVelocidade() {
         if (barra.value.toInt() != passo) barra.value = passo.toFloat()
         atalhos.forEach { t ->
             val sel = passos(t.tag as Float) == passo
-            t.setTextColor(if (sel) cor(R.color.mp_sobre_destaque) else cor(R.color.mp_texto))
+            t.setTextColor(if (!sel) cor(R.color.mp_texto) else if (VidroProfundo.ligado) VidroProfundo.TINTA else cor(R.color.mp_sobre_destaque))
             t.background = if (!VidroProfundo.ligado) Ui.fundo(if (sel) cor(R.color.mp_destaque) else cor(R.color.mp_superficie2), dp(16).toFloat())
                 else if (sel) VidroProfundo.gema(this, VidroProfundo.LIMAO, dp(17).toFloat()) else VidroProfundo.botao(this, dp(17).toFloat())
         }

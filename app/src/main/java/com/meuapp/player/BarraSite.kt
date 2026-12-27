@@ -85,7 +85,7 @@ class BarraSite(
     private val menu = botao(R.drawable.ms_mais_opcoes, "Menu do site") { abrirMenu() }
     private val progresso = LinearProgressIndicator(act).apply {
         max = 100; trackThickness = dp(2); trackCornerRadius = 0; isIndeterminate = false
-        setIndicatorColor(cor(R.color.mp_destaque)); trackColor = 0x00000000
+        setIndicatorColor(Ui.corBarra(act)); trackColor = 0x00000000
         visibility = View.INVISIBLE
     }
 

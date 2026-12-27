@@ -13,12 +13,12 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.button.MaterialButton
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -384,48 +384,64 @@ class InvestigacaoActivity : AppCompatActivity() {
             v.setPadding(b.left, b.top, b.right, b.bottom)
             ins
         }
+        val vidro = VidroProfundo.ligado
         val topo = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Ui.cor(this@InvestigacaoActivity, R.color.mp_superficie))
-            setPadding(dp(4), dp(4), dp(12), dp(4))
+            if (vidro) setPadding(dp(16), dp(10), dp(16), 0) else {
+                setBackgroundColor(Ui.cor(this@InvestigacaoActivity, R.color.mp_superficie))
+                setPadding(dp(4), dp(4), dp(12), dp(4))
+            }
         }
         topo.addView(ImageButton(this).apply {
-            setImageResource(R.drawable.ic_voltar)
+            setImageResource(if (vidro) R.drawable.ms_voltar else R.drawable.ic_voltar)
             imageTintList = android.content.res.ColorStateList.valueOf(Ui.cor(this@InvestigacaoActivity, R.color.mp_texto))
-            setBackgroundColor(Color.TRANSPARENT)
+            if (vidro) background = VidroProfundo.botao(context, dp(21).toFloat()) else setBackgroundColor(Color.TRANSPARENT)
+            contentDescription = "Voltar"
             setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        topo.addView(TextView(this).apply {
-            text = if (Investigacao.relatorio.startsWith("INVESTIGAÇÃO DO CURSO")) "Investigação do curso" else "Investigação do vídeo"
+            VidroProfundo.tocavel(this)
+        }, if (vidro) LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(12) } else LinearLayout.LayoutParams(dp(48), dp(48)))
+        val titulo = if (Investigacao.relatorio.startsWith("INVESTIGAÇÃO DO CURSO")) "Investigação do curso" else "Investigação do vídeo"
+        topo.addView(if (vidro) Ui.texto(this, titulo, 22f, R.color.mp_texto, true) else TextView(this).apply {
+            text = titulo
             setTextColor(Ui.cor(this@InvestigacaoActivity, R.color.mp_texto))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        topo.addView(Button(this).apply {
+        // no Vidro Profundo os botões são peças de vidro e ficam numa linha só deles, embaixo do título
+        val salvar = (if (vidro) MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle) else Button(this)).apply {
             text = "Salvar"
             setOnClickListener { salvarArquivos() }
-        })
-        topo.addView(Button(this).apply {
+        }
+        val copiar = (if (vidro) MaterialButton(this) else Button(this)).apply {
             text = "Copiar"
             setOnClickListener {
                 getSystemService(ClipboardManager::class.java)
                     .setPrimaryClip(ClipData.newPlainText("Investigação", Investigacao.relatorio))
                 Toast.makeText(this@InvestigacaoActivity, "Relatório copiado", Toast.LENGTH_SHORT).show()
             }
-        })
+        }
+        if (!vidro) { topo.addView(salvar); topo.addView(copiar) }
         raiz.addView(topo, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        if (vidro) raiz.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            addView(copiar, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
+            addView(salvar, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         val corpo = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(24))
         }
         Investigacao.encontrados.forEach { t ->
-            corpo.addView(Button(this).apply {
+            corpo.addView((if (vidro) MaterialButton(this) else Button(this)).apply {
                 text = "Baixar MP4 completo · ${if (t.altura > 0) "${t.altura}p · " else ""}${HlsCliente.tamanhoTexto(t.tamanho)}"
                 isAllCaps = false
-                setTextColor(Color.WHITE)
-                background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(Ui.cor(this@InvestigacaoActivity, R.color.mp_destaque)) }
+                if (!vidro) {
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(Ui.cor(this@InvestigacaoActivity, R.color.mp_destaque)) }
+                }
                 setOnClickListener {
                     val p = Investigacao.pedido ?: return@setOnClickListener
                     val ped = JSONObject(p.toString()).put("src", t.url).put("qualidade", "${t.altura}p MP4")
@@ -443,7 +459,7 @@ class InvestigacaoActivity : AppCompatActivity() {
             setTextIsSelectable(true)
             setLineSpacing(0f, 1.15f)
         })
-        raiz.addView(ScrollView(this).apply { addView(corpo) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        raiz.addView(RolagemVidro(this).apply { addView(corpo) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         setContentView(raiz)
     }
 }

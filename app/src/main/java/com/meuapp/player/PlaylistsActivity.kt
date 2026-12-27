@@ -707,10 +707,11 @@ class PlaylistsActivity : AppCompatActivity() {
                 }
             }
         }
-        val lista = androidx.recyclerview.widget.RecyclerView(this).apply {
+        val lista = ListaVidro(this).apply {
             layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this@PlaylistsActivity)
             adapter = adaptador
-            setPadding(dp(16), dp(4), dp(16), dp(4)); clipToPadding = false
+            // (no Vidro Profundo, embaixo do último fica o lugar da sombra dele)
+            setPadding(dp(16), dp(4), dp(16), dp(if (VidroProfundo.ligado) 26 else 4)); clipToPadding = false
         }
         toque = androidx.recyclerview.widget.ItemTouchHelper(object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
             androidx.recyclerview.widget.ItemTouchHelper.UP or androidx.recyclerview.widget.ItemTouchHelper.DOWN, 0) {
@@ -735,7 +736,8 @@ class PlaylistsActivity : AppCompatActivity() {
             addView(Ui.texto(this@PlaylistsActivity, "Arraste pelo ☰ ou segure um item. Fixadas e ocultas ficam de fora.", 13f, R.color.mp_texto2).apply {
                 setPadding(dp(22), dp(2), dp(22), dp(8))
             })
-            addView(lista, LinearLayout.LayoutParams(-1, altura))
+            // com o peso, a lista encolhe quando a janela não tem essa altura toda: senão os últimos ficam escondidos atrás dos botões
+            addView(lista, LinearLayout.LayoutParams(-1, altura, 1f))
         }
         Janela(this)
             .setTitle("Organizar capítulos")
@@ -749,7 +751,8 @@ class PlaylistsActivity : AppCompatActivity() {
                 Ui.aviso(this, "Ordem salva · Minha ordem")
                 montar()
             }
-            .setNeutralButton("Ordem do site") { _, _ ->
+            // em tela estreita o nome curto deixa os três botões numa linha só (empilhados, o "Cancelar" ficava cortado)
+            .setNeutralButton(if (resources.configuration.screenWidthDp < 400) "Original" else "Ordem do site") { _, _ ->
                 val c = OrdemCaps.ler(this, ind.slug)
                 c.manual.clear(); c.modo = OrdemCaps.ORIGINAL
                 OrdemCaps.salvar(this, ind.slug, c)
@@ -805,7 +808,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 else Ui.fundo(hc.quadro, dp(18).toFloat(), dp(1), hc.quadroBorda)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             addView(ImageView(this@PlaylistsActivity).apply {
-                setImageResource(icone); imageTintList = ColorStateList.valueOf(hc.icone)
+                setImageResource(icone); imageTintList = ColorStateList.valueOf(if (VidroProfundo.ligado) VidroProfundo.sobre(corIcone) else hc.icone)
                 background = if (VidroProfundo.ligado) VidroProfundo.gema(this@PlaylistsActivity, corIcone, dp(11).toFloat())
                     else Ui.fundo(corIcone, dp(16).toFloat())
                 setPadding(dp(7), dp(7), dp(7), dp(7))
@@ -908,7 +911,9 @@ class PlaylistsActivity : AppCompatActivity() {
         quadro.addView(ImageView(this).apply {
             setImageResource(R.drawable.ms_play)
             imageTintList = ColorStateList.valueOf(0xFF1C1C1E.toInt())
-            background = Ui.cheio(this@PlaylistsActivity, 0xF2FFFFFF.toInt(), dp(28).toFloat())
+            // sobre a imagem, sempre branco
+            background = if (VidroProfundo.ligado) VidroProfundo.gema(this@PlaylistsActivity, VidroProfundo.BRANCO, dp(28).toFloat())
+                else Ui.fundo(0xF2FFFFFF.toInt(), dp(28).toFloat())
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
         val restante = TextView(this).apply {
@@ -1404,7 +1409,7 @@ class PlaylistsActivity : AppCompatActivity() {
                     })
                     if (c.pct > 0) tx.addView(LinearProgressIndicator(this).apply {
                         max = 100; progress = c.pct; trackThickness = dp(4); trackCornerRadius = dp(2)
-                        setIndicatorColor(cor(R.color.mp_destaque)); trackColor = Ui.trilho(this@PlaylistsActivity)
+                        setIndicatorColor(Ui.corBarra(this@PlaylistsActivity)); trackColor = Ui.trilho(this@PlaylistsActivity)
                     }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
                     linha.addView(tx)
                     linha.setOnClickListener { selecionarCurso(c.slug) }
@@ -1507,7 +1512,7 @@ class PlaylistsActivity : AppCompatActivity() {
             background = Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(16).toFloat() }
             clipToOutline = !VidroProfundo.ligado
         }
-        val rolar = ScrollView(this).apply { addView(lista) }
+        val rolar = RolagemVidro(this).apply { addView(lista) }
         caixa.addView(rolar, LinearLayout.LayoutParams(-1, dp(340)).apply { topMargin = dp(10) })
         val info = Ui.texto(this, "", 13f, R.color.mp_texto2).apply { setPadding(dp(4), dp(10), dp(4), dp(6)) }
         caixa.addView(info)

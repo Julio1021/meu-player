@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Opção para marcar (uma só) numa janela do Vidro Profundo: veja vidro_opcao.xml -->
+<CheckedTextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/text1"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:drawableStart="?android:attr/listChoiceIndicatorSingle"
+    android:drawablePadding="12dp"
+    android:gravity="center_vertical"
+    android:letterSpacing="0"
+    android:minHeight="48dp"
+    android:paddingStart="18dp"
+    android:paddingTop="9dp"
+    android:paddingEnd="24dp"
+    android:paddingBottom="9dp"
+    android:textAppearance="?attr/textAppearanceBodyLarge"
+    android:textColor="?attr/textColorAlertDialogListItem" />

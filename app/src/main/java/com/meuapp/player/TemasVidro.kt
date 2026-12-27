@@ -801,8 +801,33 @@ object TemasVidro {
         vidroVivo = true, profundo = true
     )
 
+    /**
+     * Vidro Profundo Claro — o mesmo vidro, na versão clara do app Carteira e um pouco mais polido: lâminas brancas de
+     * beirada esverdeada sobre um cinza bem clarinho, com as luzes verdes e azuladas da cena. O botão principal é preto; o
+     * que está ligado, limão com o ícone escuro; nos textos, um verde mais fechado (o limão não se lê no branco).
+     */
+    val PROFUNDO_CLARO = TemaVidro(
+        escuro = false, estilo = R.style.Theme_MeuPlayer_T_ProfundoClaro, estiloVideo = R.style.Theme_MeuPlayer_T_ProfundoClaro_Video,
+        solido = c("EBEEEE"), superficieSolida = c("F8FBFA"),
+        cores = claro(c("4D7C0F"), c("121316"), c("5F636C"), 0x120B2A1C, 0x1A0B2A1C, c("E2EBE7"), c("24493A"), c("121B1C"), c("15803D"), c("DC2626"), c("B45309")) + mapOf(
+            R.color.mp_icone_fundo to 0x140B2A1C, R.color.mp_destaque_suave to 0x2E7DB51B
+        ),
+        // (o fundo e os cartões vêm de VidroProfundo; estas cores só valem se algo pedir o desenho comum)
+        base = intArrayOf(c("F0F1F2"), c("EBEEEE"), c("E5E8E9")), brilhos = emptyList(),
+        vidro = intArrayOf(c("FFFFFF"), c("FBFDFC"), c("F4F8F6")), bordaVidro = 0x1F0B2A1C,
+        destaque = intArrayOf(c("FFFFFF"), c("FBFDFC"), c("F4F8F6")), bordaDestaque = 0x1F0B2A1C,
+        heroi = Brilho.Heroi(
+            texto = c("121316"), texto2 = c("5F636C"), barra = c("4D7C0F"), trilho = 0x240B2A1C,
+            quadro = 0x120B2A1C, quadroBorda = 0x1A0B2A1C,
+            icone = c("131416"), iconeFundo1 = c("C2F23C"), iconeFundo2 = c("1B1C20")
+        ),
+        ativo = 0x3D8CC224, sobreAtivo = c("4D7C0F"),
+        vidroVivo = true, profundo = true
+    )
+
     fun de(id: Int): TemaVidro = when (id) {
         App.TEMA_PROFUNDO -> PROFUNDO
+        App.TEMA_PROFUNDO_CLARO -> PROFUNDO_CLARO
         App.TEMA_ROYAL -> ROYAL
         App.TEMA_PREMIUM -> PREMIUM
         App.TEMA_VIDRO_ESCURO -> VIDRO_FOSCO

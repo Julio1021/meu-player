@@ -270,6 +270,8 @@ class CapituloActivity : AppCompatActivity() {
             text = "Investigar os nomes dos vídeos"; isAllCaps = false; textSize = 13f
             setOnClickListener { investigarNomes() }
         }, LinearLayout.LayoutParams(-1, -2))
+        // no Vidro Profundo a cascata começa com a tela inteira montada: os materiais não aparecem antes do que está em cima
+        if (!animouEntrada && VidroProfundo.ligado) { animouEntrada = true; Ui.entrada(corpo, desde = 1) }
     }
 
     /** PDFs do capítulo (pasta do pCloud ou anexos das aulas do Focus): abrem no leitor de PDF do celular. */
@@ -488,9 +490,7 @@ class CapituloActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(4), dp(14), dp(2), dp(8))
             }
-            if (completa) cab.addView(ImageView(this).apply {
-                setImageResource(R.drawable.ms_check_circulo); imageTintList = ColorStateList.valueOf(cor(R.color.mp_ok))
-            }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(8) })
+            if (completa) cab.addView(ImageView(this).apply { Ui.marcar(this, true) }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(8) })
             cab.addView(Ui.texto(this, sec.titulo.trim(), 15f, if (completa) R.color.mp_texto2 else R.color.mp_texto, true).apply {
                 maxLines = 2; ellipsize = TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -552,7 +552,7 @@ class CapituloActivity : AppCompatActivity() {
         }
 
         // primeira vez com a lista: os blocos entram em cascata (a barra de cima fica parada)
-        if (!animouEntrada) { animouEntrada = true; Ui.entrada(corpo, desde = 1) }
+        if (!animouEntrada && !VidroProfundo.ligado) { animouEntrada = true; Ui.entrada(corpo, desde = 1) }
 
         // primeira vez: rola até a seção atual, se ela estiver lá embaixo
         if (!rolouParaAtual) {
@@ -610,7 +610,7 @@ class CapituloActivity : AppCompatActivity() {
             caixa.addView(LinearProgressIndicator(this).apply {
                 max = total * 100; progress = baixados * 100 + atual
                 trackThickness = dp(4); trackCornerRadius = dp(2)
-                setIndicatorColor(cor(R.color.mp_destaque)); trackColor = Ui.trilho(this@CapituloActivity)
+                setIndicatorColor(Ui.corBarra(this@CapituloActivity)); trackColor = Ui.trilho(this@CapituloActivity)
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         }
         Ui.afundar(caixa)
@@ -790,11 +790,7 @@ class CapituloActivity : AppCompatActivity() {
         linhas[v.id] = l
         // botão "aula concluída"
         val marca = ImageButton(this).apply {
-            fun pintar(ok: Boolean) {
-                setImageResource(if (ok) R.drawable.ms_check_circulo else R.drawable.ms_circulo)
-                imageTintList = ColorStateList.valueOf(cor(if (ok) R.color.mp_ok else R.color.mp_texto2))
-            }
-            pintar(e.concluido)
+            Ui.marcar(this, e.concluido)
             background = TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
             setPadding(dp(9), dp(9), dp(9), dp(9))
             contentDescription = "Aula concluída"
@@ -837,7 +833,7 @@ class CapituloActivity : AppCompatActivity() {
         if (!e.concluido && e.posicao > 5000 && v.duracao > 0) t.addView(LinearProgressIndicator(this).apply {
             max = v.duracao; progress = (e.posicao / 1000).toInt().coerceAtMost(v.duracao)
             trackThickness = dp(3); trackCornerRadius = dp(2)
-            setIndicatorColor(cor(R.color.mp_destaque)); trackColor = Ui.trilho(this@CapituloActivity)
+            setIndicatorColor(Ui.corBarra(this@CapituloActivity)); trackColor = Ui.trilho(this@CapituloActivity)
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         l.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
         // duração: sempre que conhecida (a do site, a descoberta ou a medida ao tocar)

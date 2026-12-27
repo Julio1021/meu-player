@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.appcompat.app.AlertDialog
 
 /**
  * Navegador Moderno: app separado (motor do Firefox), feito para os sites que o navegador interno
@@ -32,7 +31,7 @@ object NavegadorModerno {
             }.isSuccess
             if (ok) return
         }
-        AlertDialog.Builder(act).setTitle("Navegador Moderno")
+        Janela(act).setTitle("Navegador Moderno")
             .setMessage("Para abrir sites que o navegador deste celular não mostra direito, instale o app " +
                 "Navegador Moderno (motor do Firefox, uns 95 MB). Depois é só voltar aqui e tocar de novo.")
             .setPositiveButton("Baixar") { _, _ -> runCatching { act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(LINK))) } }

@@ -230,7 +230,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
         conteudo.addView(resumoAtivos, LinearLayout.LayoutParams(-1, -2))
         listaView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, 0) }
         conteudo.addView(listaView)
-        painel = ScrollView(this).apply { addView(conteudo); isFillViewport = true }
+        painel = RolagemVidro(this, alto = false).apply { addView(conteudo); isFillViewport = true }
         raiz.addView(painel, LinearLayout.LayoutParams(-1, 0, 1f))
 
         moldura.addView(raiz, FrameLayout.LayoutParams(-1, -1))
@@ -538,8 +538,7 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
             setOnClickListener { m.irPara(i) }
         }
         val marca = ImageButton(this).apply {
-            setImageResource(if (e.concluido) R.drawable.ms_check_circulo else R.drawable.ms_circulo)
-            imageTintList = ColorStateList.valueOf(cor(if (e.concluido) R.color.mp_ok else R.color.mp_texto2))
+            Ui.marcar(this, e.concluido)
             background = toque(true)
             setPadding(dp(8), dp(8), dp(8), dp(8))
             contentDescription = "Concluído"
@@ -608,6 +607,8 @@ class YtPlayerActivity : AppCompatActivity(), YtMotor.Tela {
             c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             c.hide(WindowInsetsCompat.Type.systemBars())
         } else c.show(WindowInsetsCompat.Type.systemBars())
+        // vidro claro: em pé, os botões do sistema ficam sobre a lista branca; em tela cheia, sobre o vídeo
+        if (VidroProfundo.claro) c.isAppearanceLightNavigationBars = !esconder
     }
 
     /** Deitado: o vídeo ocupa a tela; em pé: vídeo em cima e a lista embaixo. */

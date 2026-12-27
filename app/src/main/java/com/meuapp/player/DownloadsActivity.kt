@@ -873,7 +873,7 @@ class DownloadsActivity : AppCompatActivity() {
         val visto = LinearProgressIndicator(this@DownloadsActivity).apply {
             max = 1000
             trackThickness = dp(3)
-            setIndicatorColor(cor(R.color.mp_destaque))
+            setIndicatorColor(Ui.corBarra(this@DownloadsActivity))
             trackColor = Color.parseColor("#59000000")
         }
         val veu = View(this@DownloadsActivity).apply { setBackgroundColor(Color.parseColor("#99000000")) }

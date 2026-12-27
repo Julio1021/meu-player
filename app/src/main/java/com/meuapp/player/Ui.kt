@@ -168,15 +168,15 @@ object Ui {
     internal fun rebaixo(ctx: Context, cor: Int, raio: Float): android.graphics.drawable.Drawable =
         if (VidroProfundo.ligado) VidroProfundo.poco(ctx, raio) else fundo(cor, raio)
 
-    /** Botão principal (peça branca) ou algo ligado (peça limão). Por cima vai a cor mp_sobre_destaque. */
+    /** Botão principal (peça branca, ou preta no claro; por cima vai mp_sobre_destaque) ou algo ligado (peça limão; por cima, a tinta escura). */
     internal fun cheio(ctx: Context, cor: Int, raio: Float, ligado: Boolean = false): android.graphics.drawable.Drawable =
-        if (VidroProfundo.ligado) VidroProfundo.gema(ctx, if (ligado) VidroProfundo.LIMAO else VidroProfundo.BRANCO, raio) else fundo(cor, raio)
+        if (VidroProfundo.ligado) VidroProfundo.gema(ctx, if (ligado) VidroProfundo.LIMAO else VidroProfundo.PRINCIPAL, raio) else fundo(cor, raio)
 
     /** Botão redondo ou pílula secundária: lâmina de vidro. */
     internal fun lamina(ctx: Context, cor: Int, raio: Float): android.graphics.drawable.Drawable =
         if (VidroProfundo.ligado) VidroProfundo.botao(ctx, raio) else fundo(cor, raio)
 
-    /** Texto ou ícone sobre uma [lamina]: branco no Vidro Profundo (limão é só o que está ligado); senão, [corId]. */
+    /** Texto ou ícone sobre uma [lamina]: a cor do texto no Vidro Profundo (limão é só o que está ligado); senão, [corId]. */
     internal fun corLamina(ctx: Context, corId: Int): Int = cor(ctx, if (VidroProfundo.ligado) R.color.mp_texto else corId)
 
     /** Linha que separa itens de um cartão: sulco no vidro, ou a linha fina de sempre. [margemDp] só vale no sulco. */
@@ -194,7 +194,11 @@ object Ui {
         if (VidroProfundo.ligado) LinhaAcesa(ctx.resources.displayMetrics.density) else android.graphics.drawable.ColorDrawable(corAtivo(ctx))
 
     /** Trilho de uma barra de progresso fina: canaleta escura no Vidro Profundo; senão, [corId]. */
-    internal fun trilho(ctx: Context, corId: Int = R.color.mp_superficie2): Int = if (VidroProfundo.ligado) 0x80000000.toInt() else cor(ctx, corId)
+    internal fun trilho(ctx: Context, corId: Int = R.color.mp_superficie2): Int =
+        if (VidroProfundo.claro) 0x2414281E else if (VidroProfundo.ligado) 0x80000000.toInt() else cor(ctx, corId)
+
+    /** Cor de uma barra de progresso: a de [corId]; no Vidro Profundo claro, o tom vivo dela (a do texto é escura). */
+    internal fun corBarra(ctx: Context, corId: Int = R.color.mp_destaque): Int = VidroProfundo.gel(cor(ctx, corId))
 
     /** Espaço entre cartões: no Vidro Profundo eles têm grossura e sombra, e pedem um respiro maior. */
     internal fun vao(ctx: Context, dpNormal: Float) = dp(ctx, if (VidroProfundo.ligado) dpNormal + 3f else dpNormal)
@@ -226,7 +230,18 @@ object Ui {
 
     /** Miniatura encaixada na placa: a sombra da beirada do vidro por cima da imagem de [quadro] (só no Vidro Profundo). */
     internal fun encaixar(quadro: FrameLayout, raio: Float) {
-        if (VidroProfundo.ligado) quadro.addView(View(quadro.context).apply { background = VidroProfundo.poco(context, raio, forca = 150) }, FrameLayout.LayoutParams(-1, -1))
+        if (VidroProfundo.ligado) quadro.addView(View(quadro.context).apply { background = VidroProfundo.encaixe(context, raio) }, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    /** A marca "aula concluída" (ou por concluir) de uma linha: o círculo de sempre ou, no vidro claro, um furo com uma conta verde. */
+    internal fun marcar(iv: android.widget.ImageView, feita: Boolean) {
+        if (VidroProfundo.claro) {
+            iv.imageTintList = null
+            iv.setImageDrawable(MarcaVidro(iv.resources.displayMetrics.density, feita))
+        } else {
+            iv.setImageResource(if (feita) R.drawable.ms_check_circulo else R.drawable.ms_circulo)
+            iv.imageTintList = android.content.res.ColorStateList.valueOf(cor(iv.context, if (feita) R.color.mp_ok else R.color.mp_texto2))
+        }
     }
 
     /** Item apagado (concluído, oculto): no Vidro Profundo só o conteúdo apaga, a placa continua inteira. */
@@ -281,14 +296,16 @@ object Ui {
         val profundo = VidroProfundo.ligado
         val d = dp(grupo.context, if (profundo) 26f else 14f).toFloat()
         var n = 0
+        // no Vidro Profundo os blocos depois do último da cascata vêm junto com ele, em vez de aparecer antes dos de cima
+        val todos = if (profundo) maximo + 9 else maximo
         for (i in desde until grupo.childCount) {
-            if (n >= maximo) break
+            if (n >= todos) break
             val v = grupo.getChildAt(i) ?: continue
             if (v.visibility != View.VISIBLE) continue
             if (profundo) {
                 // as placas vêm do fundo: de mais longe (menores) até encostar no lugar
                 v.alpha = 0f; v.translationY = d; v.scaleX = 0.92f; v.scaleY = 0.92f
-                v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setStartDelay(55L * n).setDuration(420)
+                v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setStartDelay(55L * minOf(n, maximo - 1)).setDuration(420)
                     .setInterpolator(DecelerateInterpolator(2f)).start()
                 n++
                 continue
@@ -298,6 +315,7 @@ object Ui {
                 .setInterpolator(DecelerateInterpolator(1.6f)).start()
             n++
         }
+        VidroProfundo.passarReflexo()
     }
 
     /** Número que sobe de 0 até o valor (ex.: "0%" → "42%"), sem a linha pular de largura. */
@@ -371,7 +389,14 @@ object Ui {
 
     /** Fundo do aviso de rodapé: a superfície do tema, ou uma placa no Vidro Profundo. */
     internal fun vestirAviso(s: Snackbar) {
-        if (VidroProfundo.ligado) s.view.apply { background = VidroProfundo.placa(context, dp(context, 14f).toFloat(), 3.5f); elevation = 0f }
+        if (VidroProfundo.ligado) s.view.apply {
+            background = VidroProfundo.placa(context, dp(context, 14f).toFloat(), 3.5f); elevation = 0f
+            // ele fica solto por cima da tela: a grossura e a sombra passam dos limites de quem o segura
+            addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = Palco.soltar(v, ateAJanela = true)
+                override fun onViewDetachedFromWindow(v: View) {}
+            })
+        }
         else s.setBackgroundTint(App.brilho.superficieSolida)
     }
 
@@ -475,7 +500,7 @@ class BarraNavegacao(
     /** Vidro Escuro: fundo de vidro de verdade da barra (null nos outros temas). O site
      *  (página da web por trás) fica só com a tinta, sem desfoque. */
     private val vidro: VidroVivo? = if (!App.brilho.vidroVivo) null else if (VidroProfundo.ligado) {
-        PlacaViva(view, raiz, Ui.dp(act, 31f).toFloat(), permitirDesfoque = act !is MainActivity)
+        PlacaViva(view, raiz, Ui.dp(act, 36f).toFloat(), permitirDesfoque = act !is MainActivity)
     } else (App.brilho.coresVidroVivo ?: Brilho.GRAFITE).let { k ->
         VidroVivo(
             view, raiz, FloatArray(8) { Ui.dp(act, 28f).toFloat() },
@@ -488,6 +513,9 @@ class BarraNavegacao(
     }
     private var pilulaPosta = false
 
+    /** Vidro Profundo: o fim da lista some no cenário antes de passar por baixo da barra (null nos outros temas e onde só há a alça). */
+    private val nevoa: View? = if (VidroProfundo.ligado && fixa && !soAlca) NevoaVidro(act) else null
+
     /** Põe a pílula de vidro na aba [id] (a aberta, por padrão). */
     private fun posicionarPilula(animar: Boolean, id: Int = view.selectedItemId) {
         val v = vidro ?: return
@@ -498,11 +526,11 @@ class BarraNavegacao(
         var p = item.parent as? View
         while (p != null && p !== view) { x += p.left; y += p.top; p = p.parent as? View }
         if (VidroProfundo.ligado) {
-            // Vidro Profundo: a peça branca fica atrás do ícone e do nome, um pouco menor que a barra (embaixo
-            // sobra mais: é a grossura dela)
-            val meia = minOf(item.width / 2f - dp(if (item.width >= dp(74f)) 5f else 3f), dp(37f).toFloat())
+            // Vidro Profundo: a bolha ocupa o lugar inteiro da aba, um pouco mais baixa que a barra (embaixo sobra
+            // mais: é a grossura dela)
+            val meia = minOf(item.width / 2f, dp(44f).toFloat())
             val cx = x + item.width / 2f
-            v.moverPilula(android.graphics.RectF(cx - meia, dp(5f).toFloat(), cx + meia, view.height - dp(8f).toFloat()), animar && pilulaPosta)
+            v.moverPilula(android.graphics.RectF(cx - meia, dp(4f).toFloat(), cx + meia, view.height - dp(6f).toFloat()), animar && pilulaPosta)
             pilulaPosta = true
             return
         }
@@ -562,31 +590,40 @@ class BarraNavegacao(
         }
         // cores: ativo em destaque, inativos discretos
         val estados = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-        val cores = android.content.res.ColorStateList(estados, intArrayOf(
-            if (VidroProfundo.ligado) VidroProfundo.TINTA else Ui.cor(act, R.color.mp_destaque), Ui.cor(act, R.color.mp_texto2)))
+        val cores = android.content.res.ColorStateList(estados, intArrayOf(Ui.cor(act, R.color.mp_destaque), Ui.cor(act, R.color.mp_texto2)))
         view.itemIconTintList = cores
-        view.itemTextColor = cores
+        // na bolha de vidro, o ícone leva a cor do tema e o nome, a do texto
+        view.itemTextColor = if (!VidroProfundo.ligado) cores else
+            android.content.res.ColorStateList(estados, intArrayOf(Ui.cor(act, R.color.mp_texto), Ui.cor(act, R.color.mp_texto2)))
         view.itemIconSize = dp(22f)
         // mais baixa que o padrão (80dp)
         // nos temas de vidro o ícone desce um pouco: a pílula (32dp) cabe inteira dentro da barra
         runCatching {
-            if (VidroProfundo.ligado) { view.itemPaddingTop = dp(9f); view.itemPaddingBottom = dp(20f) }
+            if (VidroProfundo.ligado) { view.itemPaddingTop = dp(10f); view.itemPaddingBottom = dp(20f) }
             else if (vidro != null) { view.itemPaddingTop = dp(12f); view.itemPaddingBottom = dp(7f) }
             else { view.itemPaddingTop = dp(8f); view.itemPaddingBottom = dp(10f) }
         }
         val m = dp(12f)
-        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(if (VidroProfundo.ligado) 70f else 66f), Gravity.BOTTOM)
+        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(if (VidroProfundo.ligado) 72f else 66f), Gravity.BOTTOM)
             .apply { setMargins(m, 0, m, m) }
+        nevoa?.let { n ->
+            n.alpha = 0f
+            raiz.addView(n, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(NevoaVidro.ALTURA), Gravity.BOTTOM))
+        }
         raiz.addView(view, lp)
         if (soAlca) view.visibility = View.GONE
+        // (a bolha das abas das pontas não encosta na beirada da barra)
+        val lados = if (VidroProfundo.ligado) dp(5f) else 0
+        view.setPadding(lados, 0, lados, 0)
 
         // a barra fica acima da barra de gestos do sistema
         ViewCompat.setOnApplyWindowInsetsListener(view) { v, ins ->
             val b = ins.getInsets(WindowInsetsCompat.Type.systemBars())
             val base = if (considerarBarrasDoSistema) b.bottom else 0
             (v.layoutParams as FrameLayout.LayoutParams).bottomMargin = m + base
-            v.setPadding(0, 0, 0, 0)
+            v.setPadding(lados, 0, lados, 0)
             v.requestLayout()
+            nevoa?.let { n -> n.layoutParams.height = dp(NevoaVidro.ALTURA) + base; n.requestLayout() }
             posicionarAlca()
             ins
         }
@@ -642,10 +679,12 @@ class BarraNavegacao(
             view.animate().cancel()
             view.translationY = (view.height + dp(40f)).toFloat(); view.alpha = 0f
             view.visibility = View.GONE
+            nevoa?.let { n -> n.animate().cancel(); n.alpha = 0f; n.visibility = View.GONE }
             extra?.let { e -> e.animate().cancel(); e.alpha = 0f; e.visibility = View.INVISIBLE }
         } else {
             fecharPainel(false)
             view.visibility = View.VISIBLE
+            nevoa?.visibility = View.VISIBLE
             if (mudou || fixa) mostrar()
         }
         atualizarAlca()
@@ -661,13 +700,20 @@ class BarraNavegacao(
         val grande = MenuLateral.alcaGrande(act)
         val larg = if (grande) 16f else 10f
         val alt = if (grande) 84f else 72f
-        // no Vidro Profundo a alça é branca, como a aba aberta (o limão fica para o que está ligado)
-        val miolo0 = if (VidroProfundo.ligado) VidroProfundo.BRANCO else Ui.cor(act, R.color.mp_destaque)
+        // no Vidro Profundo escuro a alça é branca; no claro, um tubo de gel verde (nada do menu é preto)
+        val gel = VidroProfundo.claro
+        val miolo0 = if (gel) 0xFF9BD02F.toInt() else if (VidroProfundo.ligado) VidroProfundo.BRANCO else Ui.cor(act, R.color.mp_destaque)
         fun forma(cor: Int, raio: Float) = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = raio; setColor(cor) }
         val raio = dp(larg / 2f).toFloat()
         val aroClaro = dp(1.2f).coerceAtLeast(1)
         val aroEscuro = dp(1.2f).coerceAtLeast(1)
-        val camadas = android.graphics.drawable.LayerDrawable(arrayOf(
+        val camadas = android.graphics.drawable.LayerDrawable(if (gel) arrayOf(
+            forma(0xE6FFFFFF.toInt(), raio),
+            forma(0xFF4E7F12.toInt(), raio),
+            GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,                    // redondo como um tubo: a luz vem da esquerda
+                intArrayOf(0xFF7DB81B.toInt(), 0xFFA6DA38.toInt(), 0xFF8CC822.toInt(), 0xFF6CA315.toInt())).apply { cornerRadius = raio },
+            forma(0xB3FFFFFF.toInt(), raio)                                              // o brilho comprido
+        ) else arrayOf(
             forma(0xB3FFFFFF.toInt(), raio),                                             // aro claro (fundo escuro)
             forma(0xA6000000.toInt(), raio),                                             // aro escuro (fundo branco)
             forma(miolo0 or 0xFF000000.toInt(), raio)                                    // miolo, cor do tema
@@ -675,6 +721,10 @@ class BarraNavegacao(
         camadas.setLayerInset(1, aroClaro, aroClaro, aroClaro, aroClaro)
         val miolo = aroClaro + aroEscuro
         camadas.setLayerInset(2, miolo, miolo, miolo, miolo)
+        if (gel) {
+            val brilho = miolo + dp(0.9f).coerceAtLeast(1)
+            camadas.setLayerInset(3, brilho, miolo + dp(3f), dp(larg) - brilho - dp(1f).coerceAtLeast(1), miolo + dp(3f))
+        }
         traco.background = camadas
         traco.outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, raio) }
@@ -724,6 +774,7 @@ class BarraNavegacao(
         if (!visivel) {
             visivel = true
             view.animate().translationY(0f).alpha(1f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+            nevoa?.animate()?.alpha(1f)?.setDuration(260)?.start()
             extra?.let { e -> e.visibility = View.VISIBLE; e.animate().translationY(0f).alpha(1f).setDuration(220).start() }
         }
         handler.removeCallbacks(esconder)
@@ -735,8 +786,8 @@ class BarraNavegacao(
         if (!visivel && !imediato) return
         visivel = false
         val alvo = (view.height + dp(40f)).toFloat()
-        if (imediato) { view.translationY = alvo; view.alpha = 0f }
-        else view.animate().translationY(alvo).alpha(0f).setDuration(200).start()
+        if (imediato) { view.translationY = alvo; view.alpha = 0f; nevoa?.let { n -> n.animate().cancel(); n.alpha = 0f } }
+        else { view.animate().translationY(alvo).alpha(0f).setDuration(200).start(); nevoa?.animate()?.alpha(0f)?.setDuration(260)?.start() }
         extra?.let { e ->
             if (imediato) { e.alpha = 0f; e.visibility = View.INVISIBLE }
             else e.animate().alpha(0f).translationY(dp(24f).toFloat()).setDuration(180).withEndAction { if (!visivel) e.visibility = View.INVISIBLE }.start()
@@ -813,8 +864,9 @@ class BarraNavegacao(
         }
 
         // camada do menu aberto: fundo levemente escurecido; tocar fora fecha
-        camada.setBackgroundColor(if (App.brilho.escuro) 0x66000000 else 0x33000000)
+        camada.setBackgroundColor(veu)
         camada.alpha = 0f
+        if (VidroProfundo.ligado) camada.animate().setUpdateListener { velarFaixas() }
         camada.visibility = View.GONE
         camada.isClickable = true
         camada.setOnClickListener { fecharPainel(true) }
@@ -937,15 +989,15 @@ class BarraNavegacao(
 
     private fun item(icone: Int, titulo: String, ativo: Boolean, aoTocar: () -> Unit, aoSegurar: (() -> Unit)? = null): View {
         val profundo = VidroProfundo.ligado
-        val corItem = if (profundo && ativo) VidroProfundo.TINTA else Ui.cor(act, if (ativo) R.color.mp_destaque else R.color.mp_texto2)
+        val corItem = Ui.cor(act, if (ativo) R.color.mp_destaque else R.color.mp_texto2)
         val caixa = android.widget.LinearLayout(act).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(0, dp(6f), 0, dp(6f))
             isClickable = true; isFocusable = true
             contentDescription = titulo + if (ativo) ", aberta" else ""
-            // Vidro Profundo: a tela aberta é uma peça branca inteira (ícone e nome)
-            if (profundo) { if (ativo) background = VidroProfundo.gema(act, VidroProfundo.BRANCO, dp(20f).toFloat()); foreground = VidroProfundo.onda(act, dp(16f).toFloat(), ativo) }
+            // Vidro Profundo: a tela aberta fica numa bolha de vidro, como na barra de baixo
+            if (profundo) { if (ativo) background = VidroProfundo.bolha(act, dp(24f).toFloat()); foreground = VidroProfundo.onda(act, dp(20f).toFloat()) }
             else background = TypedValue().let { tv -> act.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true); ContextCompat.getDrawable(act, tv.resourceId) }
             setOnClickListener { aoTocar() }
             if (aoSegurar != null) setOnLongClickListener { aoSegurar(); true }
@@ -962,7 +1014,7 @@ class BarraNavegacao(
             gravity = Gravity.CENTER
             maxLines = 1
             setPadding(0, dp(3f), 0, 0)
-            if (profundo && ativo) { setTextColor(VidroProfundo.TINTA); setPadding(0, 0, 0, dp(1f)) }
+            if (profundo && ativo) { setTextColor(Ui.cor(act, R.color.mp_texto)); setPadding(0, 0, 0, dp(1f)) }
         })
         return caixa
     }
@@ -1020,10 +1072,26 @@ class BarraNavegacao(
         painel.addView(chave, android.widget.LinearLayout.LayoutParams(-2, -2))
     }
 
+    /** Quanto a tela escurece com o menu aberto. */
+    private val veu get() = if (App.brilho.escuro) 0x66000000 else 0x33000000
+    // as cores que as faixas do sistema tinham antes de o menu abrir
+    private var faixaDeCima = 0
+    private var faixaDeBaixo = 0
+
+    /** As faixas do relógio e dos gestos ficam fora da tela do app: com o menu aberto, escurecem junto com ela (só no Vidro Profundo). */
+    @Suppress("DEPRECATION")
+    private fun velarFaixas() {
+        val agora = ((veu ushr 24) * camada.alpha).toInt().coerceIn(0, 255) shl 24
+        act.window.statusBarColor = androidx.core.graphics.ColorUtils.compositeColors(agora, faixaDeCima)
+        act.window.navigationBarColor = androidx.core.graphics.ColorUtils.compositeColors(agora, faixaDeBaixo)
+    }
+
+    @Suppress("DEPRECATION")
     private fun abrirPainel() {
         if (aberto || bloqueada) return
         esconderDica()
         aberto = true
+        if (camada.visibility != View.VISIBLE) { faixaDeCima = act.window.statusBarColor; faixaDeBaixo = act.window.navigationBarColor }
         voltarFecha.isEnabled = true
         handler.removeCallbacks(reacender)
         montarPainel()
@@ -1050,7 +1118,7 @@ class BarraNavegacao(
         if (!aberto) return
         aberto = false
         voltarFecha.isEnabled = false
-        val fim = Runnable { camada.visibility = View.GONE; painel.translationX = 0f }
+        val fim = Runnable { camada.visibility = View.GONE; painel.translationX = 0f; if (VidroProfundo.ligado) velarFaixas() }
         if (animar) {
             painel.animate().translationX(-dp(FORA).toFloat()).setDuration(180).start()
             camada.animate().alpha(0f).setDuration(180).withEndAction(fim).start()
@@ -1073,8 +1141,10 @@ class BarraNavegacao(
             if (act is MainActivity && id == R.id.nav_baixar) { act.acaoBaixar(); return }
             destino.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             act.startActivity(destino)
+            // no vidro claro a aba nova aparece por cima da outra, que fica parada: as duas apagando juntas dariam uma piscada escura
             @Suppress("DEPRECATION")
-            act.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            if (VidroProfundo.claro) act.overridePendingTransition(R.anim.vidro_aba_entra, R.anim.vidro_aba_fica)
+            else act.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
         }
     }
 }

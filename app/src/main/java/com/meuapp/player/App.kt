@@ -88,17 +88,20 @@ class App : Application() {
     }
 
     /**
-     * Android 12+: a abertura do app (o ícone no meio, antes de a primeira tela aparecer) fica escura no Vidro Profundo,
-     * mesmo com o celular no modo claro. O Android guarda a escolha para as próximas vezes; nos outros temas, a de sempre.
+     * Android 12+: a abertura do app (o ícone no meio, antes de a primeira tela aparecer) tem o fundo do Vidro Profundo em uso,
+     * o escuro ou o claro, esteja o celular em que modo estiver. O Android guarda a escolha para as próximas vezes; nos
+     * outros temas, a de sempre.
      */
     private fun vestirAbertura(a: Activity) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val p = a.getSharedPreferences("ui", Context.MODE_PRIVATE)
-        val quer = brilho.profundo
-        if (p.getBoolean("abertura_profundo", false) == quer) return
+        // 0 = a de sempre, 1 = escura, 2 = clara (a 17.2 só tinha a escura e guardava sim ou não)
+        val quer = if (!brilho.profundo) 0 else if (brilho.escuro) 1 else 2
+        if (p.getInt("abertura_vidro", if (p.getBoolean("abertura_profundo", false)) 1 else 0) == quer) return
         runCatching {
-            a.splashScreen.setSplashScreenTheme(if (quer) R.style.Theme_MeuPlayer_T_Profundo else android.content.res.Resources.ID_NULL)
-            p.edit().putBoolean("abertura_profundo", quer).apply()
+            a.splashScreen.setSplashScreenTheme(when (quer) {
+                1 -> R.style.Theme_MeuPlayer_T_Profundo; 2 -> R.style.Theme_MeuPlayer_T_ProfundoClaro; else -> android.content.res.Resources.ID_NULL })
+            p.edit().putInt("abertura_vidro", quer).remove("abertura_profundo").apply()
         }
     }
 
@@ -140,6 +143,8 @@ class App : Application() {
         const val TEMA_ROYAL = 27
         // tema escuro novo: vidro com profundidade, do app Carteira
         const val TEMA_PROFUNDO = 28
+        // tema claro novo: o mesmo vidro com profundidade, na versão clara
+        const val TEMA_PROFUNDO_CLARO = 29
 
         @Volatile var temaAtual = TEMA_LAVANDA
             private set
@@ -156,7 +161,8 @@ class App : Application() {
         /** Converte os temas antigos (eram 15) para um dos atuais. */
         private fun normalizar(t: Int) = when (t) {
             TEMA_LAVANDA, TEMA_SAFIRA, TEMA_ESMERALDA, TEMA_ESTRATEGIA, TEMA_AZUL_CEU, TEMA_TURQUESA,
-            TEMA_CORUJA, TEMA_CORUJA_PRATA, TEMA_CORUJA_VERDE, TEMA_CONSTANCIA, TEMA_VIDRO_ESCURO, TEMA_PREMIUM, TEMA_ROYAL, TEMA_PROFUNDO -> t
+            TEMA_CORUJA, TEMA_CORUJA_PRATA, TEMA_CORUJA_VERDE, TEMA_CONSTANCIA, TEMA_VIDRO_ESCURO, TEMA_PREMIUM, TEMA_ROYAL, TEMA_PROFUNDO,
+            TEMA_PROFUNDO_CLARO -> t
             // temas retirados: vão para o mais parecido
             TEMA_CORUJA_PRADO -> TEMA_CORUJA_VERDE        // Coruja Prado → Coruja Floresta
             TEMA_VIDRO, 10, 13 -> TEMA_VIDRO_ESCURO       // Vidro (grafite e laranja), Café, Eclipse

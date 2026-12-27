@@ -1240,7 +1240,7 @@ object CursoApi {
         try {
             val vs = secoes(ctx, slug, cap, atualizar = true) { _, _ -> }.flatMap { it.videos }
             l((if (vs.isEmpty()) "❌ " else "✅ ") + "Vídeos de \"${cap.nome}\": ${vs.size}")
-            vs.take(5).forEach { v -> l("   ${v.titulo.take(80)} · ${v.duracao / 60} min · ${v.fontes.size.coerceAtLeast(1)} fontes · ${if (ehHls(v.url)) "em partes" else "arquivo"}") }
+            vs.take(5).forEach { v -> l("   ${v.nome.take(80)} · ${v.duracao / 60} min · ${v.fontes.size.coerceAtLeast(1)} fontes · ${if (ehHls(v.url)) "em partes" else "arquivo"}") }
             if (vs.isEmpty()) l(Registro.semSegredos(diagnostico.take(6000)))
         } catch (e: Throwable) { l("❌ Vídeos de \"${cap.nome}\": ${e.message ?: e.javaClass.simpleName}") }
         (itemId?.takeIf { id -> cap.itens.any { it.first == id } } ?: cap.itensComVideo.firstOrNull())?.let { id ->

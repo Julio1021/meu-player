@@ -51,8 +51,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 
 /**
  * Estratégia OAB: assim que o curso é visto, o app lê por trás a lista de capítulos e os vídeos do capítulo aberto,
- * direto do servidor (a página chega pronta e quase não faz pedidos que dê para aproveitar). A lista com mais de 12 h é
- * lida de novo. Só texto, sem baixar vídeo. Falhou (sem conta aberta, sem internet)? A próxima página tenta outra vez.
+ * direto do servidor (a página chega pronta e quase não faz pedidos que dê para aproveitar). A lista com mais de 12 h (ou
+ * 5 min, se veio capítulo sem aula) é lida de novo. Só texto, sem baixar vídeo. Falhou (sem conta aberta, sem internet)? A próxima página tenta outra vez.
  */
 private fun MainActivity.lerCursoOab(slug: String, url: String) {
     val rx = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -63,9 +63,16 @@ private fun MainActivity.lerCursoOab(slug: String, url: String) {
     Thread {
         try {
             val idade = CursoApi.idadeIndice(app, slug)
-            val ind = CursoApi.indice(app, slug, atualizar = idade == null || idade > 12 * 3_600_000L)
-            if (idade == null && ind.capitulos.isNotEmpty()) runOnUiThread {
-                if (!isDestroyed) Toast.makeText(app, "Curso do OAB nas Playlists: ${ind.capitulos.count { it.itensComVideo.isNotEmpty() }} capítulos com vídeo", Toast.LENGTH_SHORT).show()
+            fun comVideo(i: IndiceCurso) = i.capitulos.count { it.itensComVideo.isNotEmpty() }
+            val antes = if (idade == null) null else runCatching { CursoApi.indice(app, slug, atualizar = false) }.getOrNull()
+            // lista com capítulo sem aula: confere de novo a cada 5 min de uso (o site pode ter liberado o resto)
+            val falta = antes == null || antes.capitulos.any { it.itens.isEmpty() }
+            val ind = if (antes != null && idade != null && idade < (if (falta) 5 * 60_000L else 12 * 3_600_000L)) antes
+                else CursoApi.indice(app, slug, atualizar = true)
+            val n = comVideo(ind); val vazios = ind.capitulos.count { it.itens.isEmpty() }
+            if (ind.capitulos.isNotEmpty() && (antes == null || n > comVideo(antes))) runOnUiThread {
+                val resto = if (vazios > 0) "\n$vazios vieram do site sem nenhuma aula" else ""
+                if (!isDestroyed) Toast.makeText(app, "Curso do OAB nas Playlists: $n de ${ind.capitulos.size} capítulos com vídeo$resto", Toast.LENGTH_LONG).show()
             }
             val cap = vistos.firstNotNullOfOrNull { id -> ind.capitulos.firstOrNull { c -> c.chapterId.equals(id, true) || c.itens.any { it.first.equals(id, true) } } }
             if (cap != null && cap.itensComVideo.isNotEmpty() && lendoIndice.add("cap:$slug/${cap.chapterId}"))

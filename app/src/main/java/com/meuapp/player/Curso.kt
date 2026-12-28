@@ -565,7 +565,7 @@ object CursoApi {
         // OAB: o acesso guardado pode ter vencido com a conta ainda aberta no site: tenta só com a sessão dela
         if (!url.startsWith(API) || siteDoPedido(url) != SiteEstrategia.OAB) throw e
         val r = pedir(ctx, url) { it.equals("authorization", true) }
-        prefs(ctx).edit().putString(SiteEstrategia.OAB.chave, JSONObject().put("x-vertical", SiteEstrategia.OAB.vertical).put("x-requester-id", "front-student").toString()).apply()
+        usarSoSessaoOab(ctx)
         r
     }
 
@@ -626,12 +626,38 @@ object CursoApi {
 
     private fun indiceCj(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso = comCurso(slug) { lerIndiceCj(ctx, slug, atualizar) }
 
+    /** O que a última leitura da lista do OAB encontrou, de cada jeito (para o relatório). */
+    @Volatile private var leituraOab = ""
+
+    /**
+     * Lista de capítulos do OAB. O site abre o curso só com a sessão da conta; o acesso guardado pode enxergar menos.
+     * Veio capítulo sem nenhuma aula? Lê também só com a sessão e fica com a lista mais completa.
+     */
+    private fun tocOab(ctx: Context, slug: String): String {
+        val url = "$API/v3/mci/courses/slug/$slug/cached-toc"
+        val a = get(ctx, url)
+        val na = ListaOab.contar(a)
+        leituraOab = "acesso guardado: $na"
+        if (na.vazios == 0 || cabecalhosPara(ctx, url).keys.none { it.equals("authorization", true) }) return a
+        val b = try { pedir(ctx, url) { it.equals("authorization", true) } } catch (e: Exception) {
+            leituraOab += " · só a sessão da conta: ${Registro.semSegredos(e.message ?: e.javaClass.simpleName)}"; return a
+        }
+        val nb = ListaOab.contar(b)
+        leituraOab += " · só a sessão da conta: $nb"
+        if (nb.secoes <= na.secoes) return a
+        usarSoSessaoOab(ctx)   // os vídeos também passam a ser lidos com o acesso que enxerga mais
+        return b
+    }
+
+    private fun usarSoSessaoOab(ctx: Context) = prefs(ctx).edit().putString(SiteEstrategia.OAB.chave,
+        JSONObject().put("x-vertical", SiteEstrategia.OAB.vertical).put("x-requester-id", "front-student").toString()).apply()
+
     private fun lerIndiceCj(ctx: Context, slug: String, atualizar: Boolean): IndiceCurso {
         val fToc = File(pasta(ctx, slug), "indice.json")
         val fEst = File(pasta(ctx, slug), "estimativas.json")
         var toc = if (atualizar) null else ler(fToc)
         if (toc == null) {
-            toc = get(ctx, "$API/v3/mci/courses/slug/$slug/cached-toc")
+            toc = if (ehOab(slug)) tocOab(ctx, slug) else get(ctx, "$API/v3/mci/courses/slug/$slug/cached-toc")
             gravar(fToc, toc)
         }
         if (ehOab(slug)) anotarIdsOab(ctx, toc) else if (ehMil(slug)) anotarIdsMil(ctx, toc) else if (ehVest(slug)) anotarIdsVest(ctx, toc)
@@ -1281,7 +1307,10 @@ object CursoApi {
         ler(File(pasta(ctx, slug), "indice.json"))?.let { respostas += "$API/v3/mci/courses/slug/$slug/cached-toc" to it }
         l("✅ Lista de capítulos: \"${ind.nome}\" · ${ind.capitulos.size} capítulos · ${ind.capitulos.sumOf { it.itensComVideo.size }} seções com vídeo")
         val aberto = ind.capitulos.firstOrNull { c -> itemId != null && c.itens.any { it.first == itemId } }
-        val soTexto = ind.capitulos.filter { it.itensComVideo.isEmpty() }
+        if (ehOab(slug)) l("   Lida de cada jeito — $leituraOab")
+        val semAula = ind.capitulos.filter { it.itens.isEmpty() }
+        if (semAula.isNotEmpty()) l("⚠️ ${semAula.size} de ${ind.capitulos.size} capítulos vieram do site só com o nome, sem nenhuma aula: ${semAula.joinToString { "\"${it.nome}\"" }.take(700)}")
+        val soTexto = ind.capitulos.filter { it.itens.isNotEmpty() && it.itensComVideo.isEmpty() }
         if (soTexto.isNotEmpty()) l("   só texto, não aparecem nas Playlists: ${soTexto.joinToString { "\"${it.nome}\"" }.take(300)}")
         if (aberto != null && aberto.itensComVideo.isEmpty()) l("ℹ️ O capítulo aberto (\"${aberto.nome}\") não tem vídeo no site; testei outro.")
         val cap = aberto?.takeIf { it.itensComVideo.isNotEmpty() }

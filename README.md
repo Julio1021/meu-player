@@ -176,3 +176,7 @@ Se a página ainda ficar vazia, o app anota o motivo no relatório e oferece
 do servidor, por isso o app não espera os pedidos dela: ao ver o curso,
 `lerCursoOab` lê a lista e os vídeos do capítulo aberto. Se o acesso guardado
 venceu, o pedido é refeito só com a sessão da conta (cookie).
+
+Desde a 17.6, se a lista vem com capítulos sem nenhuma aula, ela é lida também
+só com a sessão da conta e vale a mais completa (`tocOab`). O que o servidor
+não entrega à conta nos dois jeitos não aparece nas Playlists.

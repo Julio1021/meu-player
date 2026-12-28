@@ -77,6 +77,12 @@ class SitesEstrategiaTest {
         assertEquals(MIL, oab("$api/courses/slug/afa/cached-toc", OAB))
     }
 
+    @Test fun contaOsCapitulosQueVieramSemAula() {
+        val toc = """{"data":{"chapters":[{"name":"A","items":[{"id":"1"}]},{"name":"B","items":[]},{"name":"C","items":null},{"name":"D","items":[{"id":"2"},{"id":"3"}]}]}}"""
+        assertEquals(ListaOab.Conta(4, 2, 3), ListaOab.contar(toc))
+        assertEquals(ListaOab.Conta(0, 0, 0), ListaOab.contar("<html>"))
+    }
+
     @Test fun nomeDoCursoDoOab() {
         val certo = "Direito do Trabalho - 1ª fase - Pré-edital"
         assertEquals(certo, SiteEstrategia.nomeCurtoOab("Direito do Trabalho para a 1ª Fase do Exame de Ordem (OAB) - Pré-Edital"))

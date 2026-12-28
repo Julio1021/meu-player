@@ -872,7 +872,7 @@ class PlaylistPlayerActivity : AppCompatActivity() {
         if (::pilula2x.isInitialized) cancelar2x()
         guardarUltima()
         vista.removeCallbacks(relogio)
-        PlaylistService.telaAtiva = false
+        PlaylistService.telaAtiva = false; android.util.Log.w("PSERV", "tela onStop isFinishing=$isFinishing tocando=${controle?.isPlaying} inst=${PlaylistService.instancia?.hashCode()}")
         // saiu durante a contagem do "A seguir": em segundo plano segue para o próximo; fechando, só cancela
         if (contagem != null) {
             val c = controle

@@ -58,6 +58,7 @@ object CompatSite {
         val host = u.host ?: return null
         if (versaoNavegador(ctx) !in 1 until 94 || req.method != "GET" || u.scheme != "https") return null
         if ((host != dominio && !host.endsWith(".$dominio")) || u.lastPathSegment?.endsWith(".js") != true) return null
+        if (java.io.File(ctx.filesDir, "vazio").exists()) return WebResourceResponse("application/javascript", "utf-8", ByteArrayInputStream(ByteArray(0)))
         return runCatching {
             val c = URL(u.toString()).openConnection() as HttpURLConnection
             try {

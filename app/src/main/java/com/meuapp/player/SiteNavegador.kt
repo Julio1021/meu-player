@@ -568,6 +568,27 @@ internal fun MainActivity.tratarAcao(i: Intent) {
     principal.postDelayed({
         when (acao) {
             "baixar" -> acaoBaixar()
+            "teste_capitulo" -> {
+                fun v(n: String, m: Int) = VideoPagina(n, "https://x/" + n.hashCode(), m * 60, m * 9_000_000L)
+                mostrarCapitulo(Capitulo.Resultado("Período Joanino e Independência", listOf(
+                    Capitulo.Grupo("Antecedentes", listOf(v("01 - Antecedentes - Bloqueio Continental", 28), v("02 - Antecedentes - Vinda da Corte para o Brasil", 56), v("03 - Antecedentes - Abertura dos portos e tratados de 1810", 26))),
+                    Capitulo.Grupo("Independência", listOf(v("01 - Independência - Revolução Pernambucana", 51), v("02 - Independência - Revisão do período", 28), v("03 - Independência - Questões comentadas", 41)))), ""), 5 * 3600, org.json.JSONObject())
+            }
+            "teste_baixar" -> iniciarDownload(org.json.JSONObject().put("titulo", "Aula 01 - Princípios da licitação"), null) {}
+            "teste_moderno" -> NavegadorModerno.abrir(this, null)
+            "teste_carregando" -> janelaCarregando("Verificando as qualidades", "Lendo as versões deste vídeo…")
+            "teste_marcas" -> Janela(this).setTitle("Marcas").setView(android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL; setPadding(44, 10, 44, 0)
+                fun mais(b: android.widget.CompoundButton, t: String, ok: Boolean, vivo: Boolean = true) { b.text = t; b.isChecked = ok; b.isEnabled = vivo; addView(b) }
+                mais(com.google.android.material.checkbox.MaterialCheckBox(context), "Enviar em ordem pelo nome", true)
+                mais(com.google.android.material.checkbox.MaterialCheckBox(context), "Renomear em sequência", false)
+                mais(com.google.android.material.checkbox.MaterialCheckBox(context), "Desligada e marcada", true, false)
+                mais(com.google.android.material.radiobutton.MaterialRadioButton(context), "Melhor qualidade", true)
+                mais(com.google.android.material.radiobutton.MaterialRadioButton(context), "Econômica (até 480p)", false)
+                mais(com.google.android.material.radiobutton.MaterialRadioButton(context), "Indisponível", false, false)
+                mais(android.widget.CheckBox(context), "Caixa simples do Android", true)
+            }).setPositiveButton("Ok", null).setNegativeButton("Cancelar", null).show()
+            "teste_varias" -> Janela(this).setTitle("Várias opções").setMultiChoiceItems(arrayOf("Copiar também os que já estão no celular, com o nome da playlist", "Números na frente", "Só os que faltam"), booleanArrayOf(true, false, true)) { _, _, _ -> }.setPositiveButton("Ok", null).show()
             "inicio" -> irParaInicio()
             "abrir" -> i.getStringExtra("url")?.let { u -> if (playerAberto) webView.evaluateJavascript("window.__mp && window.__mp.fechar()", null); webView.loadUrl(u) }
             "investigar" -> if (VkInvestigacao.eh(webView.url ?: "")) investigarVk() else iniciarInvestigacao()

@@ -375,6 +375,7 @@ class InvestigacaoActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Investigacao.relatorio.isEmpty()) Investigacao.relatorio = "INVESTIGAÇÃO DO CURSO\nMeu Player 17.3 · Android 12\n\n" + (1..60).joinToString("\n") { "$it. bloco de aula: título, link e duração reconhecidos (exemplo)" }
         val raiz = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Ui.cor(this@InvestigacaoActivity, R.color.mp_fundo))

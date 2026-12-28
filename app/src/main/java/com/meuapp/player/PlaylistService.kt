@@ -831,7 +831,7 @@ class PlaylistService : MediaSessionService() {
             })
             .build()
         handler.postDelayed(salvarPeriodico, 5000)
-        instancia = this
+        instancia = this; android.util.Log.w("PSERV", "onCreate " + hashCode())
         // coruja do app como ícone pequeno da notificação
         runCatching {
             setMediaNotificationProvider(
@@ -1159,13 +1159,14 @@ class PlaylistService : MediaSessionService() {
         // só um começo de verdade (a tela do player, o botão do fone) desfaz o encerramento: o próprio Media3 também
         // chama este serviço, e uma chamada dele pode chegar depois do pedido para encerrar
         if (intent?.getBooleanExtra(DA_TELA, false) == true || intent?.action == Intent.ACTION_MEDIA_BUTTON) encerrando = false
+        android.util.Log.w("PSERV", "onStartCommand tela=${intent?.getBooleanExtra(DA_TELA, false)} acao=${intent?.action} encerrando=$encerrando " + hashCode())
         return super.onStartCommand(intent, flags, startId)
     }
 
     @androidx.annotation.RequiresApi(26)
-    override fun startForegroundService(service: Intent?): android.content.ComponentName? =
+    override fun startForegroundService(service: Intent?): android.content.ComponentName? = run { android.util.Log.w("PSERV", "pede 1o plano, encerrando=$encerrando " + hashCode()); null }.let {
         if (encerrando && service?.component?.className == PlaylistService::class.java.name) null
-        else super.startForegroundService(service)
+        else super.startForegroundService(service) }
 
     override fun onGetSession(info: MediaSession.ControllerInfo): MediaSession? = sessao
 
@@ -1178,6 +1179,7 @@ class PlaylistService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        android.util.Log.w("PSERV", "onDestroy " + hashCode())
         encerrando = true
         instancia = null
         recuperando = false

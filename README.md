@@ -168,3 +168,11 @@ Se a página ainda ficar vazia, o app anota o motivo no relatório e oferece
 "Entrar pelo navegador": a volta (`pace-pcloud://oauth`) entra por
 `PcloudVoltaActivity`, que só aceita o login pedido há pouco por este app
 (`state`, de uso único).
+
+## Estratégia OAB (v17.5)
+
+`oab.estrategia.com` usa o mesmo servidor do Carreiras Jurídicas, com
+`x-vertical: oab` e login guardado à parte (`cab_oab`). A página chega pronta
+do servidor, por isso o app não espera os pedidos dela: ao ver o curso,
+`lerCursoOab` lê a lista e os vídeos do capítulo aberto. Se o acesso guardado
+venceu, o pedido é refeito só com a sessão da conta (cookie).

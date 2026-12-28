@@ -4,17 +4,21 @@ package com.meuapp.player
  * Sites do Estratégia que usam o mesmo sistema (api.estrategia.com, cursos "LDI"). A conta é a mesma,
  * mas cada um tem o seu login guardado à parte ([chave]), porque o pedido diz de qual site é (x-vertical).
  */
-enum class SiteEstrategia(val chave: String, val url: String) {
-    CJ("cab", "https://cj.estrategia.com"),
-    VEST("cab_vest", "https://vestibulares.estrategia.com"),
-    MIL("cab_mil", "https://militares.estrategia.com");
+enum class SiteEstrategia(val chave: String, val url: String, val vertical: String) {
+    CJ("cab", "https://cj.estrategia.com", "carreiras-juridicas"),
+    VEST("cab_vest", "https://vestibulares.estrategia.com", "vestibulares"),
+    MIL("cab_mil", "https://militares.estrategia.com", "militares"),
+    OAB("cab_oab", "https://oab.estrategia.com", "oab");
 
     companion object {
         /** Curso aberto numa página "/ldi/…" destes sites: (site, curso). Testada. */
         fun cursoDaUrl(url: String?): Pair<SiteEstrategia, String>? =
-            Regex("^https?://(cj|vestibulares|militares)\\.estrategia\\.com/ldi/([^/?#]+)").find(url ?: "")?.let { m ->
-                when (m.groupValues[1]) { "vestibulares" -> VEST; "militares" -> MIL; else -> CJ } to m.groupValues[2]
-            }
+            Regex("^https?://(cj|vestibulares|militares|oab)\\.estrategia\\.com/ldi/([^/?#]+)").find(url ?: "")?.let { m ->
+                when (m.groupValues[1]) { "vestibulares" -> VEST; "militares" -> MIL; "oab" -> OAB; else -> CJ } to m.groupValues[2]
+            }?.takeIf { it.second !in NAO_SAO_CURSOS }
+
+        /** Páginas do site que ficam em "/ldi/" sem ser curso (meus grifos, impressão, PDF). */
+        private val NAO_SAO_CURSOS = setOf("my-highlights", "print", "pdf", "api")
 
         /**
          * De qual site é o login visto num pedido: o que o próprio pedido diz (x-vertical), depois a página
@@ -24,8 +28,27 @@ enum class SiteEstrategia(val chave: String, val url: String) {
             val v = vertical.orEmpty().lowercase()
             if ("milit" in v) return MIL
             if ("vestib" in v) return VEST
+            if (v == "oab") return OAB
             val o = origem?.takeIf { "estrategia.com" in it } ?: pagina.orEmpty()
-            return when { "militares.estrategia.com" in o -> MIL; "vestibulares.estrategia.com" in o -> VEST; else -> CJ }
+            return when { "militares.estrategia.com" in o -> MIL; "//oab.estrategia.com" in o -> OAB; "vestibulares.estrategia.com" in o -> VEST; else -> CJ }
+        }
+
+        /**
+         * Nome curto dos cursos do OAB: "Direito do Trabalho para a 1ª Fase do Exame de Ordem (OAB) - Pré-Edital"
+         * → "Direito do Trabalho - 1ª fase - Pré-edital". Aceita o nome tirado do endereço. Fora do padrão, fica como está. Testada.
+         */
+        fun nomeCurtoOab(nome: String): String {
+            val doEndereco = Regex("^[a-z0-9]+(-[a-z0-9]+)+$").matches(nome)
+            val n = (if (doEndereco) nome.replace('-', ' ') else nome).trim()
+            val m = Regex("^(?:\\d+\\s*[-–]\\s*)?(.+?)[\\s\\-–(]*(?:\\bpara\\s+)?(?:\\b[ao]\\s+)?\\b([12])\\s*[ªaº°]?\\s*fase\\b(.*)$", RegexOption.IGNORE_CASE).find(n) ?: return nome
+            val materia = m.groupValues[1].trim().let { t ->
+                if (!doEndereco) t else t.split(' ').joinToString(" ") { p -> if (p.length <= 2 || p in setOf("dos", "das")) p else p.replaceFirstChar { it.uppercase() } }
+            }
+            val resto = m.groupValues[3]
+            val edital = Regex("\\b(pr[eé]|p[oó]s)[\\s-]*edital", RegexOption.IGNORE_CASE).find(resto)?.groupValues?.get(1)?.lowercase()
+                ?.let { if (it.startsWith("pr")) "Pré-edital" else "Pós-edital" }
+            val exame = Regex("\\b(\\d{2})\\s*[ºo°]?\\s*exame", RegexOption.IGNORE_CASE).find(n)?.let { "${it.groupValues[1]}º Exame" }
+            return listOfNotNull(materia, "${m.groupValues[2]}ª fase", exame, edital).joinToString(" - ")
         }
 
         /** Só do navegador, sem o login: guardados, atrapalhariam os pedidos do app. */
@@ -65,14 +88,17 @@ enum class SiteEstrategia(val chave: String, val url: String) {
 
         /**
          * Site de um pedido à API. [curso] = de qual site é o curso em uso (null = não se sabe): decide sozinho
-         * o Militares, porque os sites podem ter capítulos em comum, com os mesmos ids. Testada.
+         * o Militares e o OAB, porque os sites podem ter capítulos em comum, com os mesmos ids. Testada.
          */
-        fun doPedido(url: String, curso: SiteEstrategia?, slugsVest: Set<String>, idsVest: Set<String>, slugsMil: Set<String>, idsMil: Set<String>): SiteEstrategia {
+        fun doPedido(url: String, curso: SiteEstrategia?, slugsVest: Set<String>, idsVest: Set<String>, slugsMil: Set<String>, idsMil: Set<String>,
+                     slugsOab: Set<String> = emptySet(), idsOab: Set<String> = emptySet()): SiteEstrategia {
             val slug = Regex("/courses/slug/([^/?#]+)").find(url)?.groupValues?.get(1)
             if (slug != null && slug in slugsMil) return MIL
-            if (slug == null && curso == MIL) return MIL
+            if (slug != null && slug in slugsOab) return OAB
+            if (slug == null && (curso == MIL || curso == OAB)) return curso
             val ids = ID.findAll(url).map { it.value.lowercase() }.toList()
             if (curso == null && slug == null && ("/militares/" in url || ids.any { it in idsMil && it !in idsVest })) return MIL
+            if (curso == null && slug == null && ("/oab/" in url || ids.any { it in idsOab && it !in idsVest })) return OAB
             if ("/vestibulares/" in url || (slug != null && slug in slugsVest) || ids.any { it in idsVest }) return VEST
             return CJ
         }

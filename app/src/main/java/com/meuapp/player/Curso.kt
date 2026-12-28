@@ -68,6 +68,9 @@ object CursoApi {
     // Estratégia Militares (militares.estrategia.com): mesmo sistema, também com login próprio
     @Volatile private var milSlugs: Set<String> = emptySet()
     @Volatile private var milIds: Set<String> = emptySet()
+    // Estratégia OAB (oab.estrategia.com): idem
+    @Volatile private var oabSlugs: Set<String> = emptySet()
+    @Volatile private var oabIds: Set<String> = emptySet()
 
     private fun carregarVest(p: android.content.SharedPreferences) {
         if (vestSlugs != null) return
@@ -76,7 +79,10 @@ object CursoApi {
             vestIds = HashSet(p.getStringSet("vest_ids", emptySet()) ?: emptySet())
             milIds = HashSet(p.getStringSet("mil_ids", emptySet()) ?: emptySet())
             milSlugs = HashSet(p.getStringSet("mil", emptySet()) ?: emptySet())
-            separarLoginMil(p)
+            oabIds = HashSet(p.getStringSet("oab_ids", emptySet()) ?: emptySet())
+            oabSlugs = HashSet(p.getStringSet("oab", emptySet()) ?: emptySet())
+            separarLogin(p, "milit", SiteEstrategia.MIL)
+            separarLogin(p, "oab", SiteEstrategia.OAB)
             vestSlugs = HashSet(p.getStringSet("vest", emptySet()) ?: emptySet())
         }
     }
@@ -108,6 +114,9 @@ object CursoApi {
     /** Curso do Estratégia Militares? */
     fun ehMil(slug: String) = slug in milSlugs
 
+    /** Curso do Estratégia OAB? */
+    fun ehOab(slug: String) = slug in oabSlugs
+
     /** Curso aberto na aba Site: guarda de qual site do Estratégia ele é (vale o último em que foi aberto). */
     @Synchronized
     fun marcarSite(ctx: Context, slug: String, site: SiteEstrategia) {
@@ -115,6 +124,8 @@ object CursoApi {
         if (site == SiteEstrategia.VEST) marcarVest(ctx, slug)
         val novo = if (site == SiteEstrategia.MIL) milSlugs + slug else milSlugs - slug
         if (novo != milSlugs) { milSlugs = novo; p.edit().putStringSet("mil", HashSet(novo)).apply() }
+        val oab = if (site == SiteEstrategia.OAB) oabSlugs + slug else oabSlugs - slug
+        if (oab != oabSlugs) { oabSlugs = oab; p.edit().putStringSet("oab", HashSet(oab)).apply() }
     }
 
     @Synchronized
@@ -125,18 +136,26 @@ object CursoApi {
         prefs(ctx).edit().putStringSet("mil_ids", HashSet(milIds)).apply()
     }
 
+    @Synchronized
+    private fun anotarIdsOab(ctx: Context, texto: String) {
+        val novos = UUID_RX.findAll(texto).map { it.value.lowercase() }.toSet()
+        if (oabIds.containsAll(novos)) return
+        oabIds = oabIds + novos
+        prefs(ctx).edit().putStringSet("oab_ids", HashSet(oabIds)).apply()
+    }
+
     /**
-     * Antes do Militares ser reconhecido, abrir o site dele gravava o login no lugar do Carreiras Jurídicas.
-     * Se foi o que aconteceu, o login vai para o lugar certo e o do CJ deixa de se dizer "militares"
+     * Antes do Militares (e do OAB) ser reconhecido, abrir o site dele gravava o login no lugar do Carreiras Jurídicas.
+     * Se foi o que aconteceu, o login vai para o lugar certo e o do CJ deixa de se dizer "militares"/"oab"
      * (o valor certo volta na próxima vez que um curso do CJ for aberto na aba Site).
      */
-    private fun separarLoginMil(p: android.content.SharedPreferences) {
+    private fun separarLogin(p: android.content.SharedPreferences, vertical: String, site: SiteEstrategia) {
         runCatching {
             val o = JSONObject(p.getString("cab", null) ?: return)
             val k = o.keys().asSequence().firstOrNull { it.equals("x-vertical", true) } ?: return
-            if (!o.optString(k).contains("milit", true)) return
+            if (!o.optString(k).contains(vertical, true)) return
             val e = p.edit()
-            if (!p.contains("cab_mil")) e.putString("cab_mil", o.toString())
+            if (!p.contains(site.chave)) e.putString(site.chave, o.toString())
             o.remove(k)
             e.putString("cab", o.toString()).apply()
         }
@@ -152,8 +171,8 @@ object CursoApi {
 
     private fun siteDoPedido(url: String): SiteEstrategia {
         val c = cursoDaVez.get()
-        val curso = if (c == null) null else if (ehMil(c)) SiteEstrategia.MIL else if (ehVest(c)) SiteEstrategia.VEST else SiteEstrategia.CJ
-        return SiteEstrategia.doPedido(url, curso, vestSlugs.orEmpty(), vestIds, milSlugs, milIds)
+        val curso = if (c == null) null else siteDoSlug(c)
+        return SiteEstrategia.doPedido(url, curso, vestSlugs.orEmpty(), vestIds, milSlugs, milIds, oabSlugs, oabIds)
     }
 
     // ------------------------------------------------------------ cursos e login
@@ -248,6 +267,7 @@ object CursoApi {
         Ok.eh(slug) -> "${Ok.SITE}/video/myAlbums"
         YtSite.eh(slug) -> "${YtSite.SITE}/feed/playlists"
         ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/app/dashboard/cursos/${slug.removePrefix("ec-")}"
+        ehOab(slug) -> "${SiteEstrategia.OAB.url}/ldi/$slug"
         ehMil(slug) -> "${SiteEstrategia.MIL.url}/ldi/$slug"
         ehVest(slug) -> "$SITE_VEST/ldi/$slug"
         else -> "$SITE_CJ/ldi/$slug"
@@ -510,7 +530,11 @@ object CursoApi {
             runCatching { JSONObject(p.getString(chave, "{}")) }.getOrNull()?.let { o ->
                 o.keys().forEach { k -> if (!SiteEstrategia.ehDoNavegador(k)) m[k] = o.optString(k) }
             }
-            if (site == SiteEstrategia.MIL && chave != site.chave) m.keys.firstOrNull { it.equals("x-vertical", true) }?.let { m[it] = "militares" }
+            // de qual site é o pedido: o servidor recusa sem isto (o login em si também vai no cookie da conta)
+            val kv = m.keys.firstOrNull { it.equals("x-vertical", true) }
+            if (kv == null) m["x-vertical"] = site.vertical
+            else if (site == SiteEstrategia.OAB || (site == SiteEstrategia.MIL && chave != site.chave)) m[kv] = site.vertical
+            if (site == SiteEstrategia.OAB && m.keys.none { it.equals("x-requester-id", true) }) m["x-requester-id"] = "front-student"
             m["Origin"] = site.url
             m["Referer"] = "${site.url}/"
         } else if (host == "api.estrategiaconcursos.com.br") {
@@ -537,12 +561,20 @@ object CursoApi {
         return m
     }
 
-    private fun get(ctx: Context, url: String): String {
+    private fun get(ctx: Context, url: String): String = try { pedir(ctx, url) } catch (e: SemLogin) {
+        // OAB: o acesso guardado pode ter vencido com a conta ainda aberta no site: tenta só com a sessão dela
+        if (!url.startsWith(API) || siteDoPedido(url) != SiteEstrategia.OAB) throw e
+        val r = pedir(ctx, url) { it.equals("authorization", true) }
+        prefs(ctx).edit().putString(SiteEstrategia.OAB.chave, JSONObject().put("x-vertical", SiteEstrategia.OAB.vertical).put("x-requester-id", "front-student").toString()).apply()
+        r
+    }
+
+    private fun pedir(ctx: Context, url: String, sem: (String) -> Boolean = { false }): String {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000
             c.readTimeout = 30_000
-            cabecalhosPara(ctx, url).forEach { (k, v) -> c.setRequestProperty(k, v) }
+            cabecalhosPara(ctx, url).forEach { (k, v) -> if (!sem(k)) c.setRequestProperty(k, v) }
             c.setRequestProperty("Accept", "application/json")
             val code = c.responseCode
             if (code == 401 || code == 403) throw SemLogin("O site pediu login de novo (HTTP $code).")
@@ -602,7 +634,7 @@ object CursoApi {
             toc = get(ctx, "$API/v3/mci/courses/slug/$slug/cached-toc")
             gravar(fToc, toc)
         }
-        if (ehMil(slug)) anotarIdsMil(ctx, toc) else if (ehVest(slug)) anotarIdsVest(ctx, toc)
+        if (ehOab(slug)) anotarIdsOab(ctx, toc) else if (ehMil(slug)) anotarIdsMil(ctx, toc) else if (ehVest(slug)) anotarIdsVest(ctx, toc)
         val raiz = JSONObject(toc).optJSONObject("data") ?: throw IOException("Índice do curso em formato inesperado.")
         val id = raiz.optString("id")
         var est = if (atualizar) null else ler(fEst)
@@ -1228,7 +1260,7 @@ object CursoApi {
         return r.toString()
     }
 
-    private fun siteDoSlug(slug: String) = if (ehMil(slug)) SiteEstrategia.MIL else if (ehVest(slug)) SiteEstrategia.VEST else SiteEstrategia.CJ
+    private fun siteDoSlug(slug: String) = if (ehOab(slug)) SiteEstrategia.OAB else if (ehMil(slug)) SiteEstrategia.MIL else if (ehVest(slug)) SiteEstrategia.VEST else SiteEstrategia.CJ
 
     /**
      * "Investigar o curso" nos sites LDI do Estratégia: lê o índice e uma aula direto do servidor, do jeito
@@ -1242,6 +1274,7 @@ object CursoApi {
         l("Site: ${site.url.removePrefix("https://")} · curso: $slug")
         l("Login próprio deste site: ${if (prefs(ctx).contains(site.chave)) "sim" else "não (usando o de outro site do Estratégia)"}")
         l("Cabeçalhos: ${cab.keys.joinToString()} · x-vertical: ${cab.entries.firstOrNull { it.key.equals("x-vertical", true) }?.value ?: "nenhum"}")
+        l("Conta aberta no site (sessão): ${if (CookieManager.getInstance().getCookie(API).orEmpty().contains("__Secure-SID=")) "sim" else "não — entre na conta pela aba Site"}")
         val ind = try { indice(ctx, slug, atualizar = true) } catch (e: Throwable) {
             l("❌ Lista de capítulos: ${e.message ?: e.javaClass.simpleName}"); return sb.toString() to respostas
         }

@@ -49,6 +49,33 @@ import androidx.core.view.WindowInsetsControllerCompat
 // Aba Site: captura dos vídeos e do login (cabeçalhos), qualidade e investigações dos sites.
 // Funções da MainActivity separadas por assunto (o estado continua na Activity).
 
+/**
+ * Estratégia OAB: assim que o curso é visto, o app lê por trás a lista de capítulos e os vídeos do capítulo aberto,
+ * direto do servidor (a página chega pronta e quase não faz pedidos que dê para aproveitar). A lista com mais de 12 h é
+ * lida de novo. Só texto, sem baixar vídeo. Falhou (sem conta aberta, sem internet)? A próxima página tenta outra vez.
+ */
+private fun MainActivity.lerCursoOab(slug: String, url: String) {
+    val rx = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+    val vistos = (rx.findAll(url.substringBefore('?')).map { it.value }.toList().asReversed() +
+        synchronized(recentes) { recentes.toList() }.asReversed().flatMap { p -> rx.findAll(p.lowercase()).map { it.value } }).distinct()
+    val app = applicationContext
+    if (!lendoIndice.add("lendo:$slug")) return   // uma leitura por vez
+    Thread {
+        try {
+            val idade = CursoApi.idadeIndice(app, slug)
+            val ind = CursoApi.indice(app, slug, atualizar = idade == null || idade > 12 * 3_600_000L)
+            if (idade == null && ind.capitulos.isNotEmpty()) runOnUiThread {
+                if (!isDestroyed) Toast.makeText(app, "Curso do OAB nas Playlists: ${ind.capitulos.count { it.itensComVideo.isNotEmpty() }} capítulos com vídeo", Toast.LENGTH_SHORT).show()
+            }
+            val cap = vistos.firstNotNullOfOrNull { id -> ind.capitulos.firstOrNull { c -> c.chapterId.equals(id, true) || c.itens.any { it.first.equals(id, true) } } }
+            if (cap != null && cap.itensComVideo.isNotEmpty() && lendoIndice.add("cap:$slug/${cap.chapterId}"))
+                runCatching { CursoApi.secoes(app, slug, cap, atualizar = false) { _, _ -> } }.onFailure { lendoIndice.remove("cap:$slug/${cap.chapterId}") }
+        } catch (e: Throwable) {
+            if (lendoIndice.add("falhou:$slug")) Registro.erro(app, "Estratégia OAB", "não li a lista do curso: ${Registro.semSegredos(e.message ?: e.javaClass.simpleName)}")
+        } finally { lendoIndice.remove("lendo:$slug") }
+    }.start()
+}
+
 /** Guarda o curso aberto e o login que o site usa (para as playlists). */
 internal fun MainActivity.guardarAcesso(url: String?) {
     // TeraBox: o site e o navegador usados (para as playlists pedirem as pastas do mesmo jeito)
@@ -63,6 +90,7 @@ internal fun MainActivity.guardarAcesso(url: String?) {
                 if (!ok) lendoIndice.remove(slug)   // sem login ou sem internet: tenta na próxima página
             }.start() }, 5_000)
         }
+        if (site == SiteEstrategia.OAB) lerCursoOab(slug, url.orEmpty())
         CursoApi.registrarCurso(this, slug)
         CursoApi.selecionar(this, slug)
     }
@@ -203,7 +231,7 @@ internal fun MainActivity.registrarRequisicao(request: WebResourceRequest) {
             runCatching { CursoApi.salvarFormatoItem(this, request.url.encodedQuery) }
         }
         val agora = System.currentTimeMillis()
-        // o login de cada site do Estratégia (Carreiras Jurídicas / Vestibulares / Militares) fica separado
+        // o login de cada site do Estratégia (Carreiras Jurídicas / Vestibulares / Militares / OAB) fica separado
         fun cab(n: String) = request.requestHeaders.entries.firstOrNull { it.key.equals(n, true) }?.value
         val chave = SiteEstrategia.doLogin(cab("x-vertical"), cab("Origin") ?: cab("Referer"), origemPagina).chave
         if (SiteEstrategia.levaLogin(request.method, request.requestHeaders.keys) && (agora - ultimoCab > 15_000 || chave != ultimaChaveCab)) {

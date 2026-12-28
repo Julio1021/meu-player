@@ -14,6 +14,7 @@ enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val log
     CJ("CJ", "Estratégia Carreiras Jurídicas", 0xFFB7762F.toInt(), R.drawable.logo_cj),
     EV("EV", "Estratégia Vestibulares", 0xFF1F5FBF.toInt(), R.drawable.logo_ev),
     EM("EM", "Estratégia Militares", 0xFF0F7F47.toInt(), R.drawable.logo_em),
+    EO("OAB", "Estratégia OAB", 0xFFA3161F.toInt(), R.drawable.logo_eo),
     EC("EC", "Estratégia Concursos", 0xFF8C74DB.toInt(), R.drawable.logo_ec),
     QC("QC", "Qconcursos", 0xFFFF6512.toInt(), R.drawable.logo_qc),
     GR("GR", "Gran Cursos", 0xFF0E134D.toInt(), R.drawable.logo_gr),
@@ -37,6 +38,7 @@ enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val log
             YtSite.eh(slug) -> YT
             Terabox.eh(slug) -> TB
             CursoApi.ehConcursos(slug) -> EC
+            CursoApi.ehOab(slug) -> EO
             CursoApi.ehMil(slug) -> EM
             CursoApi.ehVest(slug) -> EV
             else -> CJ

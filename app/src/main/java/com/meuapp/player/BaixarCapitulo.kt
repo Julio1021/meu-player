@@ -382,6 +382,7 @@ object BaixarCapitulo {
             Vk.eh(slug) -> "${Vk.SITE}/"
             Ok.eh(slug) -> "${Ok.SITE}/"
             CursoApi.ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/"
+            CursoApi.ehOab(slug) -> "${SiteEstrategia.OAB.url}/"
             CursoApi.ehMil(slug) -> "${SiteEstrategia.MIL.url}/"
             CursoApi.ehVest(slug) -> "${CursoApi.SITE_VEST}/"
             else -> "${CursoApi.SITE_CJ}/"

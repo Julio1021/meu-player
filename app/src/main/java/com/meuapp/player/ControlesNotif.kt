@@ -106,6 +106,7 @@ object ControlesNotif {
             Plataforma.CJ -> Triple(0xFFE6AE66.toInt(), 0xFFB7762F.toInt(), 0xFF5E3410.toInt())
             Plataforma.EV -> Triple(0xFF5A9BF0.toInt(), 0xFF1F5FBF.toInt(), 0xFF0C2E6B.toInt())
             Plataforma.EM -> Triple(0xFF6BB787.toInt(), 0xFF0F8A4B.toInt(), 0xFF022B27.toInt())
+            Plataforma.EO -> Triple(0xFFE0626A.toInt(), 0xFFA3161F.toInt(), 0xFF4A070C.toInt())
             Plataforma.EC -> Triple(0xFFA996F5.toInt(), 0xFF7A62E0.toInt(), 0xFF332A8F.toInt())
             Plataforma.VK -> Triple(0xFFFF6B7C.toInt(), 0xFFFF2B42.toInt(), 0xFF9C0F24.toInt())
             Plataforma.YT -> Triple(0xFFFF5C6E.toInt(), 0xFFFF0033.toInt(), 0xFF8A0019.toInt())
@@ -150,6 +151,7 @@ object ControlesNotif {
         Plataforma.CJ -> "Carreiras Jurídicas"
         Plataforma.EV -> "Estratégia Vestibulares"
         Plataforma.EM -> "Estratégia Militares"
+        Plataforma.EO -> "Estratégia OAB"
         Plataforma.EC -> "Estratégia Concursos"
         Plataforma.VK -> "VK Vídeo"
         Plataforma.YT -> "YouTube"

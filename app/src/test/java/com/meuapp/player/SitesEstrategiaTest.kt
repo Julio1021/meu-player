@@ -2,6 +2,7 @@ package com.meuapp.player
 
 import com.meuapp.player.SiteEstrategia.CJ
 import com.meuapp.player.SiteEstrategia.MIL
+import com.meuapp.player.SiteEstrategia.OAB
 import com.meuapp.player.SiteEstrategia.VEST
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -61,6 +62,27 @@ class SitesEstrategiaTest {
         assertEquals("Historia - ESPCEX - Ale Lopes", SiteEstrategia.nomeCurto("5-curso-interativo-espcex-historia-prof-a-ale-lopes"))
         assertEquals("Matemática - Álgebra - EEAR", SiteEstrategia.nomeCurto("Curso Interativo EEAR - Matemática - Álgebra"))
         listOf("Redação para a AFA", "5 - Curso Interativo EsPCEx", "simulado-afa-2026").forEach { assertEquals(it, SiteEstrategia.nomeCurto(it)) }
+    }
+
+    @Test fun oabReconhecidoEComLoginProprio() {
+        val s = "direito-do-trabalho-para-a-1a-fase-do-exame-de-ordem-oab-pre-edital"
+        assertEquals(OAB to s, SiteEstrategia.cursoDaUrl("https://oab.estrategia.com/ldi/$s/?from_id=dbd9bc59&from_type=goal&fbclid=x"))
+        listOf("https://oab.estrategia.com/ldi/my-highlights", "https://oab.estrategia.com/cursos").forEach { assertNull(SiteEstrategia.cursoDaUrl(it)) }
+        assertEquals(OAB, SiteEstrategia.doLogin("oab", null, "https://cj.estrategia.com"))
+        assertEquals(OAB, SiteEstrategia.doLogin(null, "https://oab.estrategia.com/", "https://cj.estrategia.com"))
+        assertEquals(CJ, SiteEstrategia.doLogin("carreiras-juridicas", "https://cj.estrategia.com/", "https://oab.estrategia.com"))
+        fun oab(url: String, curso: SiteEstrategia?) = SiteEstrategia.doPedido(url, curso, setOf("bio"), emptySet(), setOf("afa"), emptySet(), setOf(s), setOf(a))
+        assertEquals(OAB, oab("$api/courses/slug/$s/cached-toc", null)); assertEquals(OAB, oab("$api/items/$b", OAB)); assertEquals(OAB, oab("$api/items/$a", null))
+        assertEquals("capítulo em comum: vale o curso", CJ, oab("$api/items/$a", CJ))
+        assertEquals(MIL, oab("$api/courses/slug/afa/cached-toc", OAB))
+    }
+
+    @Test fun nomeDoCursoDoOab() {
+        val certo = "Direito do Trabalho - 1ª fase - Pré-edital"
+        assertEquals(certo, SiteEstrategia.nomeCurtoOab("Direito do Trabalho para a 1ª Fase do Exame de Ordem (OAB) - Pré-Edital"))
+        assertEquals(certo, SiteEstrategia.nomeCurtoOab("direito-do-trabalho-para-a-1a-fase-do-exame-de-ordem-oab-pre-edital"))
+        assertEquals("Ética - 1ª fase - 46º Exame", SiteEstrategia.nomeCurtoOab("Ética - 1ª Fase - OAB 46º Exame"))
+        listOf("Direito Civil", "Simulados OAB 2026").forEach { assertEquals(it, SiteEstrategia.nomeCurtoOab(it)) }
     }
 
     @Test fun consultaDoNavegadorNaoEhLogin() {

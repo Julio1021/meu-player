@@ -228,7 +228,7 @@ class PlaylistsActivity : AppCompatActivity() {
             val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, dp(6), 0) }
             tx.addView(Ui.texto(this, nomeCurso, 14.5f, R.color.mp_texto, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
             // site + vídeos concluídos (a porcentagem por tempo fica no cartão grande, sem dois números diferentes)
-            val nomeSite = plat.nome.removePrefix("Estratégia ").let { if (plat == Plataforma.EC) "Estratégia Concursos" else if (plat == Plataforma.CJ) "Carreiras Jurídicas" else if (plat == Plataforma.EV || plat == Plataforma.EM) plat.nome else it }
+            val nomeSite = plat.nome.removePrefix("Estratégia ").let { if (plat == Plataforma.EC) "Estratégia Concursos" else if (plat == Plataforma.CJ) "Carreiras Jurídicas" else if (plat == Plataforma.EV || plat == Plataforma.EM || plat == Plataforma.EO) plat.nome else it }
             val subCurso = listOfNotNull(
                 nomeSite.takeIf { !it.equals(nomeCurso.trim(), ignoreCase = true) },
                 if (conhecidos > 0) "$feitos de $conhecidos ${if (conhecidos == 1) "vídeo" else "vídeos"}" else null
@@ -344,7 +344,7 @@ class PlaylistsActivity : AppCompatActivity() {
         var ocultasConteudo: LinearLayout? = null
         var ocultasSeta: ImageView? = null
         // Estratégia Carreiras Jurídicas: o curso é a matéria — um grupo só, com o ⋮ "Baixar a matéria inteira" (como no Gran)
-        val cj = Plataforma.de(ind.slug).let { it == Plataforma.CJ || it == Plataforma.EV || it == Plataforma.EM }
+        val cj = Plataforma.de(ind.slug).let { it == Plataforma.CJ || it == Plataforma.EV || it == Plataforma.EM || it == Plataforma.EO }
         val materiaCj = nomeExibido(ind.slug, ind.nome).ifBlank { "Matéria" }
         fun grupoDe(c: CapituloCurso): String {
             if (cj) return materiaCj
@@ -1247,6 +1247,7 @@ class PlaylistsActivity : AppCompatActivity() {
     private fun nomeExibido(slug: String, nome: String?): String {
         val n = nome?.trim().orEmpty()
         if (Plataforma.de(slug) == Plataforma.EM) SiteEstrategia.nomeCurto(n.ifBlank { slug }).let { if (it != slug) return it }
+        if (Plataforma.de(slug) == Plataforma.EO) SiteEstrategia.nomeCurtoOab(n.ifBlank { slug }).let { if (it != slug) return it }
         if (n.isNotBlank() && n != slug && !n.startsWith("ec-") && !n.startsWith("qc-") && !n.startsWith("gr-") && !n.startsWith("fc-") && !n.startsWith("dc-") && !n.startsWith("pc-")) return n
         return when (Plataforma.de(slug)) {
             Plataforma.EC -> "Curso ${slug.removePrefix("ec-")}"

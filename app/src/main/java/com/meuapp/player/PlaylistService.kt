@@ -496,7 +496,7 @@ class PlaylistService : MediaSessionService() {
         val id = item.mediaId
         val slug = PlaylistAtual.slug
         val plat = Plataforma.de(slug)
-        if (plat != Plataforma.CJ && plat != Plataforma.EV && plat != Plataforma.EM) return
+        if (plat != Plataforma.CJ && plat != Plataforma.EV && plat != Plataforma.EM && plat != Plataforma.EO) return
         if (Qualidade.efetiva(this) != Qualidade.MAX) return
         val altura = minOf(vs.width, vs.height)
         if (altura <= 0) return

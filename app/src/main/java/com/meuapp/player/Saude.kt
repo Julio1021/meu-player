@@ -246,7 +246,7 @@ object Saude {
         var videos: List<VideoAula> = emptyList()
         var erro: Throwable? = null
         var semVideo = 0
-        val estrategia = Plataforma.de(slug) in setOf(Plataforma.CJ, Plataforma.EV, Plataforma.EM, Plataforma.EC)
+        val estrategia = Plataforma.de(slug) in setOf(Plataforma.CJ, Plataforma.EV, Plataforma.EM, Plataforma.EO, Plataforma.EC)
         var diag = ""
         for (c in candidatas) {
             try {

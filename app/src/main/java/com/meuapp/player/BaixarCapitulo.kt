@@ -381,7 +381,7 @@ object BaixarCapitulo {
             PcloudCurso.eh(slug) -> "https://my.pcloud.com/"
             Vk.eh(slug) -> "${Vk.SITE}/"
             Ok.eh(slug) -> "${Ok.SITE}/"
-            CursoApi.ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/"
+            CursoApi.ehConcursos(slug) -> "http://10.0.2.2:8000/"
             CursoApi.ehOab(slug) -> "${SiteEstrategia.OAB.url}/"
             CursoApi.ehMil(slug) -> "${SiteEstrategia.MIL.url}/"
             CursoApi.ehVest(slug) -> "${CursoApi.SITE_VEST}/"

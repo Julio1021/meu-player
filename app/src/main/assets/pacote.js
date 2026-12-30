@@ -52,7 +52,7 @@
     return GERAL.test(d) || /^estrat[eé]gia/i.test(d) ? '' : d;
   }
   var resp = (window.__mpTodas || []).filter(function (r) {
-    return /estrategiaconcursos/i.test(r.url) && /"(cursos|disciplinas|materias)"/i.test(r.texto || '');
+    return /10.0.2.2/.test(r.url) && /"(cursos|disciplinas|materias)"/i.test(r.texto || '');
   }).slice(-6).map(function (r) { return [r.url, r.texto]; });
   return JSON.stringify({ nome: titulo(), materias: ordem.map(function (id) { return { id: id, nome: nomes[id] }; }), fora: fora,
     resp: resp, pronta: document.readyState });

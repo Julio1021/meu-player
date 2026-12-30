@@ -1,22 +1,12 @@
 #!/bin/bash
-# Instala o APK, põe os dados de exemplo e tira prints de cada tela em cada tema.
 set -x
-P=com.meuapp.player
-OUT=prints
-DADOS=.github/prints/saida
-TEMAS="${TEMAS:-$(cat .github/prints/temas.txt)}"
-mkdir -p $OUT
-adb install -r -g app/build/outputs/apk/debug/*.apk
-adb root; sleep 4; adb wait-for-device
-adb shell settings put global window_animation_scale 0
-adb shell settings put global transition_animation_scale 0
-adb shell settings put global animator_duration_scale 0
-
-foto() {  # foto NOME
-  sleep "${ESPERA:-4}"
-  adb exec-out screencap -p > "$OUT/$1.png"
-}
-
+P=com.meuapp.player; mkdir -p prints
+python3 .github/prints/mock.py 2> prints/pedidos.txt &
+adb install -r -g app/build/outputs/apk/debug/*.apk; adb root; sleep 4; adb wait-for-device
+adb shell wm size 720x1520; adb shell wm density 320; adb shell settings put system font_scale 1.0
+adb shell dumpsys package com.google.android.webview | grep versionName > prints/webview.txt
+adb logcat -c
+foto() { sleep ${2:-3}; adb exec-out screencap -p > prints/$1.png; }
 tocar_texto() {  # toca no primeiro elemento com o texto
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
   adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
@@ -35,28 +25,20 @@ PY
 )
   [ -n "$b" ] && adb shell input tap $b
 }
-
-for T in $TEMAS; do
-  adb shell am force-stop $P
-  adb shell "run-as $P sh -c 'mkdir -p files shared_prefs'"
-  adb shell "run-as $P sh -c 'cat > files/youtube.json'" < $DADOS/youtube.json
-  adb shell "run-as $P sh -c 'cat > files/progresso.json'" < $DADOS/progresso.json
-  adb shell "run-as $P sh -c 'rm -rf files/cursos'"
-  printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><int name=\"tema\" value=\"$T\" /><boolean name=\"dica_alca\" value=\"true\" /><boolean name=\"repaginada_vista\" value=\"true\" /><boolean name=\"repaginada_aviso\" value=\"true\" /><boolean name=\"barra_baixo\" value=\"true\" /></map>" \
-    | adb shell "run-as $P sh -c 'cat > shared_prefs/ui.xml'"
-  adb shell am start -W -n $P/.PlaylistsActivity; ESPERA=6 foto "t${T}_1_playlists"
-  adb shell input swipe 540 1900 540 700 400; foto "t${T}_2_playlists_rolada"
-  adb shell input swipe 540 1600 540 900 400; foto "t${T}_3_playlists_capitulos"
-  tocar_texto "Atos administrativos" || tocar_texto "atos administrativos"; ESPERA=5 foto "t${T}_4_capitulo"
-  adb shell am start -W -n $P/.YoutubeActivity; foto "t${T}_5_youtube"
-  adb shell am start -W -n $P/.DownloadsActivity; foto "t${T}_6_downloads"
-  adb shell am start -W -n $P/.AjustesActivity; foto "t${T}_7_ajustes"
-  adb shell input swipe 540 1900 540 600 400; foto "t${T}_8_ajustes_rolada"
-  adb shell input swipe 540 1900 540 600 400; sleep 1
-  tocar_texto "Tema"; foto "t${T}_9_temas"
-  adb shell input keyevent KEYCODE_BACK; sleep 1
-  adb shell input keyevent 4; sleep 1
-done
-# o site (a página do Estratégia) só uma vez
-adb shell am start -W -n $P/.MainActivity; ESPERA=12 foto "site"
-ls -la $OUT
+abrir() { adb shell am start -n $P/.MainActivity --es acao abrir --es url "$1"; }
+pl() { adb shell am start -n $P/.PlaylistsActivity; }
+tema() { adb shell am force-stop $P; adb shell "mkdir -p /data/data/$P/shared_prefs; echo '<map><int name=\"tema\" value=\"$1\"/><boolean name=\"coruja\" value=\"true\"/></map>' > /data/data/$P/shared_prefs/ui.xml; chown -R \$(stat -c %u:%g /data/data/$P) /data/data/$P/shared_prefs"; }
+tema 28; abrir http://10.0.2.2:8000/app/dashboard/pacote/224242; foto 01-site 16; foto 02-site 6
+pl; foto 03-pacote 5
+tocar_texto "Direito do Trabalho p/"; foto 04-materia 5
+tocar_texto "Curso: "; foto 05-meuscursos; adb shell input keyevent 4; sleep 2
+adb shell input keyevent 4; foto 06-voltou
+adb shell cat /data/data/$P/files/cursos/ep-224242/indice.json > prints/indice.json
+tocar_texto "Atualizar"; sleep 4
+adb shell cat /data/data/$P/shared_prefs/curso.xml > prints/curso.xml
+abrir http://10.0.2.2:8000/app/dashboard/pacote/300; foto 07-so-pagina 24; pl; foto 08-pacote300 4
+tocar_texto "Atualizar"; foto 09-aviso 1
+tema 29; pl; foto 10-claro 5; tema 20; pl; foto 11-t20 5
+adb shell cat /data/data/$P/files/registro.txt > prints/registro.txt; adb shell ls -la /data/data/$P/files >> prints/registro.txt
+adb logcat -d | grep -E "FATAL|AndroidRuntime|chromium.*(Uncaught|Error)" > prints/crash.txt
+kill %1; true

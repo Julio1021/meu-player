@@ -1,18 +1,1 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!--
-  Certificados de segurança: os do celular + a lista de autoridades confiáveis da Mozilla
-  (a mesma do Firefox; arquivo raw/certificados_mozilla.pem, só certificados para sites).
-  Android antigo tem a lista dele desatualizada: sem isto, o navegador da aba Site e as conexões
-  do app recusam servidores com certificados mais novos (ex.: o site aparece "sem visual" porque o
-  arquivo de visual vem de um servidor recusado), enquanto o Chrome — que tem lista própria — abre.
-  O resto continua como o padrão do Android (sem tráfego sem criptografia; sem certificados do usuário).
-  Atualizar a lista: tirar os certificados do pacote "certifi" (Mozilla) mais novo.
--->
-<network-security-config>
-    <base-config cleartextTrafficPermitted="false">
-        <trust-anchors>
-            <certificates src="system" />
-            <certificates src="@raw/certificados_mozilla" />
-        </trust-anchors>
-    </base-config>
-</network-security-config>
+<?xml version="1.0" encoding="utf-8"?><network-security-config><base-config cleartextTrafficPermitted="true"/></network-security-config>

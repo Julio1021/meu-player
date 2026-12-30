@@ -46,7 +46,7 @@ class SemLogin(msg: String) : IOException(msg)
  */
 object CursoApi {
     private const val API = "https://api.estrategia.com"
-    private const val EC_API = "https://api.estrategiaconcursos.com.br"
+    private const val EC_API = "http://10.0.2.2:8000"
 
     /** Curso do Estratégia Concursos (slug "ec-<id>"); os demais são do Carreiras Jurídicas (LDI). */
     fun ehConcursos(slug: String) = slug.startsWith("ec-")
@@ -195,7 +195,7 @@ object CursoApi {
 
     /** Leitura de um endereço do Estratégia Concursos com o login da conta (lista de um pacote). */
     internal fun lerEc(ctx: Context, url: String): String {
-        if (!Regex("^https://(api|www)\\.estrategiaconcursos\\.com\\.br/").containsMatchIn(url)) throw IOException("Endereço inesperado.")
+        if (!Regex("^http://10.0.2.2").containsMatchIn(url)) throw IOException("Endereço inesperado.")
         return get(ctx, url)
     }
 
@@ -289,7 +289,7 @@ object CursoApi {
         Ok.eh(slug) -> "${Ok.SITE}/video/myAlbums"
         YtSite.eh(slug) -> "${YtSite.SITE}/feed/playlists"
         EcPacote.eh(slug) -> EcPacote.urlDoPacote(slug)
-        ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/app/dashboard/cursos/${slug.removePrefix("ec-")}"
+        ehConcursos(slug) -> "http://10.0.2.2:8000/app/dashboard/cursos/${slug.removePrefix("ec-")}"
         ehOab(slug) -> "${SiteEstrategia.OAB.url}/ldi/$slug"
         ehMil(slug) -> "${SiteEstrategia.MIL.url}/ldi/$slug"
         ehVest(slug) -> "$SITE_VEST/ldi/$slug"
@@ -564,8 +564,8 @@ object CursoApi {
             runCatching { JSONObject(prefs(ctx).getString("cab_ec", "{}")) }.getOrNull()?.let { o ->
                 o.keys().forEach { k -> m[k] = o.optString(k) }
             }
-            m["Origin"] = "https://www.estrategiaconcursos.com.br"
-            m["Referer"] = "https://www.estrategiaconcursos.com.br/"
+            m["Origin"] = "http://10.0.2.2:8000"
+            m["Referer"] = "http://10.0.2.2:8000/"
         }
         if (host.endsWith("qconcursos.com") || host.endsWith("grupoq.io")) return Qc.cabecalhos(ctx, url, prefs(ctx).getString("ua", null))
         if (host.endsWith("grancursosonline.com.br")) {

@@ -145,7 +145,7 @@
     try {
       var u = String(url || '');
       try { u = new URL(u, location.href).href; } catch (e) {}
-      var alvo = /estrategiaconcursos/i.test(u) ? CABEC : (/estrategia/i.test(u) ? CAB : null);
+      var alvo = /10.0.2.2/.test(u) ? CABEC : (/estrategia/i.test(u) ? CAB : null);
       if (!alvo) return;
       var n = String(nome).toLowerCase();
       if (/authorization|token|^x-|session|client|tenant|vertical|personificado/.test(n) && n !== 'x-requested-with') alvo[nome] = String(valor);

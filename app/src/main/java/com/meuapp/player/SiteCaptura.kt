@@ -178,7 +178,7 @@ internal fun MainActivity.guardarAcesso(url: String?) {
         CursoApi.salvarCabecalhos(this, emptyMap(), SiteOpcoes.uaCelular(this))
     }
     // Estratégia Concursos: .../app/dashboard/cursos/{id}/...
-    Regex("estrategiaconcursos\\.com\\.br/app/dashboard/cursos/(\\d+)").find(url ?: "")?.groupValues?.get(1)?.let { id ->
+    Regex("10.0.2.2:8000/app/dashboard/cursos/(\\d+)").find(url ?: "")?.groupValues?.get(1)?.let { id ->
         CursoApi.registrarCurso(this, "ec-$id")
         CursoApi.selecionar(this, "ec-$id")
     }
@@ -298,8 +298,8 @@ internal fun MainActivity.registrarRequisicao(request: WebResourceRequest) {
         }
     }
     // Estratégia Concursos: o que a página pede ao servidor (é assim que se acha a lista de um pacote)
-    if (request.method == "GET" && !request.isForMainFrame && request.url.scheme == "https" &&
-        (request.url.host == "api.estrategiaconcursos.com.br" || (request.url.host == "www.estrategiaconcursos.com.br" && caminho.contains("/api/")))
+    if (request.method == "GET" && !request.isForMainFrame && 
+        (request.url.host == "10.0.2.2" && caminho.contains("/api/") || (request.url.host == "www.estrategiaconcursos.com.br" && caminho.contains("/api/")))
     ) synchronized(pedidosEc) { pedidosEc.remove(u); pedidosEc.addLast(u); while (pedidosEc.size > 60) pedidosEc.removeFirst() }
     // login do Estratégia Concursos (guardado à parte: é outro sistema)
     if (request.url.host == "api.estrategiaconcursos.com.br" && request.requestHeaders.keys.any { it.equals("authorization", true) }) {

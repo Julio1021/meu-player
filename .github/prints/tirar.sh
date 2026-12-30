@@ -35,10 +35,12 @@ prefs 28; tocar
 
 rod() { adb shell am broadcast -a VELTESTE --es nome $1 --ei antigo $2 --ei lentas $3 --ei sil $4 --ei vigia $5 --ei dur $6; sleep $(($6+3)); }
 adb logcat -G 32M
-rod antigo-A 1 2 0 0 230
-rod corrigido-A 0 2 0 0 230
-rod corrigido-silencio 0 2 1 0 230
-rod corrigido-completo 0 1 1 1 150
-adb logcat -d -s VEL:I VELEV:D AudioTrack:* > prints/vel.txt; adb logcat -d | grep -iE "FATAL EXC|depois de trocar a velocidade" > prints/crash.txt
+rod silencio-rapidas 0 0 1 0 230
+rod silencio-todas 0 1 1 0 230
+rod completo 0 1 1 1 150
+adb logcat -d -s VEL:I VELEV:D > prints/vel.txt; adb logcat -c
+marca desligado; adb shell am broadcast -a SILTESTE --ei on 1 --ei nivel 1 --ei ir 0 --ef vel 1.0; marca normal1x; sleep 45
+adb logcat -d -s SIL:I > prints/sil.txt
+adb logcat -d | grep -iE "FATAL EXC|depois de trocar a velocidade" > prints/crash.txt
 adb shell "grep -rh 'trocar a velocidade' /data/data/$P/ | tail -20" > prints/registro.txt
 kill %1; true

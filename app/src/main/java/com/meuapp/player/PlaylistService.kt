@@ -635,6 +635,13 @@ class PlaylistService : MediaSessionService() {
         // pular silêncios (desligado: o som passa direto)
         player.skipSilenceEnabled = Silencio.ligado(this)
         motor = player
+        registerReceiver(object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context, i: Intent) {
+            Silencio.ligar(c, i.getIntExtra("on", 0) == 1); player.setPlaybackSpeed(i.getFloatExtra("vel", 1f)); player.seekTo(i.getIntExtra("ir", 0).toLong())
+            handler.post(object : Runnable { override fun run() {
+                val d = player.videoDecoderCounters
+                android.util.Log.i("SIL", "${android.os.SystemClock.elapsedRealtime()} ${player.currentPosition} ${if (player.isPlaying) 1 else 0} ${if (player.skipSilenceEnabled) 1 else 0} ${player.playbackParameters.speed} ${Silencio.naAulaMs()} ${d?.renderedOutputBufferCount} ${d?.droppedBufferCount}")
+                handler.postDelayed(this, 40) } })
+        } }, android.content.IntentFilter("SILTESTE"))
         registerReceiver(object : android.content.BroadcastReceiver() { var log = false; override fun onReceive(c: android.content.Context, i: Intent) {
             TesteV.antigo = i.getIntExtra("antigo", 0) == 1; TesteV.vigia = i.getIntExtra("vigia", 0) == 1
             Silencio.ligar(c, i.getIntExtra("sil", 0) == 1)
@@ -647,7 +654,7 @@ class PlaylistService : MediaSessionService() {
             var proxima = desde + 3000
             handler.post(object : Runnable { override fun run() {
                 val a = android.os.SystemClock.elapsedRealtime(); val p = player.currentPosition
-                if (kotlin.math.abs(p - ult) > 60) { ult = p; desde = a }
+                if (kotlin.math.abs(p - ult) > 60) { if (a - desde > 1200) android.util.Log.i("VEL", "pausa de ${a - desde} ms em $p"); if (p < ult - 60 && p > 1000) android.util.Log.i("VEL", "RECUOU $ult -> $p"); ult = p; desde = a }
                 if (p > 235_000) { player.seekTo(0); ult = 0; desde = a }
                 if (a - desde > (if (TesteV.vigia) 20_000 else 5_000)) { presos++; android.util.Log.i("VEL", "PRESO $nome vel=${player.playbackParameters.speed} estado=${player.playbackState} tocando=${player.isPlaying} pos=$p buf=${player.totalBufferedDuration} carregando=${player.isLoading} erro=${player.playerError}")
                     presoEm = a; desde = a + 12_000 }

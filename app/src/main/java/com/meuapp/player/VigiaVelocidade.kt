@@ -28,7 +28,7 @@ internal class SonicSeguro(private val sonic: SonicAudioProcessor = SonicAudioPr
 
     override fun queueEndOfStream() { fim = true; vazio = false; sonic.queueEndOfStream() }
     override fun getOutput(): ByteBuffer = sonic.output.also { if (fim && !it.hasRemaining()) vazio = true }
-    override fun isEnded() = sonic.isEnded || (fim && vazio)
+    override fun isEnded() = sonic.isEnded || (!TesteV.antigo && fim && vazio)
     override fun flush() { fim = false; vazio = false; sonic.flush() }
     override fun reset() { fim = false; vazio = false; sonic.reset() }
 }
@@ -62,6 +62,7 @@ internal class VigiaVelocidade(private val p: ExoPlayer, private val anotar: (St
     }
 
     override fun onPlaybackParametersChanged(v: PlaybackParameters) {
+        if (!TesteV.vigia) return
         fim = android.os.SystemClock.elapsedRealtime() + DURACAO
         parado = 0; semImagem = 0; socorros = 0; guardar()
         h.removeCallbacks(conferir); h.postDelayed(conferir, PASSO)
@@ -99,3 +100,5 @@ internal class VigiaVelocidade(private val p: ExoPlayer, private val anotar: (St
 
     private companion object { const val PASSO = 1_000L; const val DURACAO = 15_000L }
 }
+
+object TesteV { @Volatile var antigo = false; @Volatile var vigia = false }

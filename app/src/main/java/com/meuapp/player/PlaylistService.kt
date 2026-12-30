@@ -635,6 +635,27 @@ class PlaylistService : MediaSessionService() {
         // pular silêncios (desligado: o som passa direto)
         player.skipSilenceEnabled = Silencio.ligado(this)
         motor = player
+        registerReceiver(object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context, i: Intent) {
+            TesteV.antigo = i.getIntExtra("antigo", 0) == 1; TesteV.vigia = i.getIntExtra("vigia", 0) == 1
+            Silencio.ligar(c, i.getIntExtra("sil", 0) == 1)
+            val lista = if (i.getIntExtra("lentas", 0) == 1) (10..60 step 1).map { it / 20f } + listOf(.8f, .85f, .9f, .95f, .9f, .95f, .85f, .95f) else listOf(1f, 1.05f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 1.1f, 1.35f)
+            val nome = i.getStringExtra("nome")!!; val r = java.util.Random(5); var trocas = 0; var presos = 0
+            player.seekTo(0); player.setPlaybackSpeed(1f); player.play()
+            var ult = player.currentPosition; var desde = android.os.SystemClock.elapsedRealtime(); val t0 = desde
+            var proxima = desde + 3000
+            handler.post(object : Runnable { override fun run() {
+                val a = android.os.SystemClock.elapsedRealtime(); val p = player.currentPosition
+                if (kotlin.math.abs(p - ult) > 60) { ult = p; desde = a }
+                if (p > 235_000) { player.seekTo(0); ult = 0; desde = a }
+                if (a - desde > (if (TesteV.vigia) 20_000 else 5_000)) { presos++; android.util.Log.i("VEL", "PRESO $nome vel=${player.playbackParameters.speed} estado=${player.playbackState} tocando=${player.isPlaying} pos=$p"); player.seekTo(p + 1); desde = a; proxima = a + 1500 }
+                if (a >= proxima && a - desde < 400) {
+                    // às vezes um arrasto da barra (várias seguidas), às vezes um toque só
+                    player.setPlaybackSpeed(lista[r.nextInt(lista.size)]); trocas++
+                    proxima = a + (if (r.nextInt(3) == 0) 60 else 300 + r.nextInt(1200))
+                }
+                if (a - t0 < 95_000) handler.postDelayed(this, 30) else { player.setPlaybackSpeed(1f); android.util.Log.i("VEL", "FIM $nome trocas=$trocas presos=$presos") }
+            } })
+        } }, android.content.IntentFilter("VELTESTE"))
         vigia = VigiaVelocidade(player) { Registro.info(this, "Player", it) }.also { player.addListener(it) }
         // velocidade escolhida antes (fica salva entre as aulas)
         Velocidade.para(this, PlaylistAtual.slug).takeIf { it != 1f }?.let { player.setPlaybackSpeed(it) }

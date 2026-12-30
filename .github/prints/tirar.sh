@@ -1,24 +1,13 @@
 #!/bin/bash
-# Instala o APK, põe os dados de exemplo e tira prints de cada tela em cada tema.
 set -x
-P=com.meuapp.player
-OUT=prints
-DADOS=.github/prints/saida
-TEMAS="${TEMAS:-$(cat .github/prints/temas.txt)}"
-mkdir -p $OUT
-adb install -r -g app/build/outputs/apk/debug/*.apk
-adb root; sleep 4; adb wait-for-device
-adb shell settings put global window_animation_scale 0
-adb shell settings put global transition_animation_scale 0
-adb shell settings put global animator_duration_scale 0
-
-foto() {  # foto NOME
-  sleep "${ESPERA:-4}"
-  adb exec-out screencap -p > "$OUT/$1.png"
-}
-
+P=com.meuapp.player; mkdir -p prints
+python3 .github/prints/mock.py & 
+adb install -r -g app/build/outputs/apk/debug/*.apk; adb root; sleep 4; adb wait-for-device
+adb shell wm size 720x1520; adb shell wm density 320; adb logcat -G 16M; adb logcat -c
+foto() { sleep ${2:-1}; adb exec-out screencap -p > prints/$1.png; }
+marca() { adb shell log -t SIL "MARCA $1"; }
 tocar_texto() {  # toca no primeiro elemento com o texto
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  rm -f /tmp/ui.xml; adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
   adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
   local b
   b=$(python3 - "$1" <<'PY'
@@ -35,28 +24,21 @@ PY
 )
   [ -n "$b" ] && adb shell input tap $b
 }
+prefs() { adb shell am force-stop $P; adb shell mkdir -p /data/data/$P/shared_prefs; printf '%s' "<map><int name=\"tema\" value=\"$1\"/><boolean name=\"repaginada_vista\" value=\"true\"/></map>" > /tmp/ui.x; adb push /tmp/ui.x /data/data/$P/shared_prefs/ui.xml; adb shell rm -f /data/data/$P/files/progresso.json
+ printf '%s' '<map><string name="cursos">[{"slug":"ec-101","nome":"Direito Administrativo","t":1}]</string><string name="selecionado">ec-101</string></map>' > /tmp/c.x; adb push /tmp/c.x /data/data/$P/shared_prefs/curso.xml
+ adb shell "chown -R \$(stat -c %u:%g /data/data/$P) /data/data/$P/shared_prefs"; }
 
-for T in $TEMAS; do
-  adb shell am force-stop $P
-  adb shell "run-as $P sh -c 'mkdir -p files shared_prefs'"
-  adb shell "run-as $P sh -c 'cat > files/youtube.json'" < $DADOS/youtube.json
-  adb shell "run-as $P sh -c 'cat > files/progresso.json'" < $DADOS/progresso.json
-  adb shell "run-as $P sh -c 'rm -rf files/cursos'"
-  printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><int name=\"tema\" value=\"$T\" /><boolean name=\"dica_alca\" value=\"true\" /><boolean name=\"repaginada_vista\" value=\"true\" /><boolean name=\"repaginada_aviso\" value=\"true\" /><boolean name=\"barra_baixo\" value=\"true\" /></map>" \
-    | adb shell "run-as $P sh -c 'cat > shared_prefs/ui.xml'"
-  adb shell am start -W -n $P/.PlaylistsActivity; ESPERA=6 foto "t${T}_1_playlists"
-  adb shell input swipe 540 1900 540 700 400; foto "t${T}_2_playlists_rolada"
-  adb shell input swipe 540 1600 540 900 400; foto "t${T}_3_playlists_capitulos"
-  tocar_texto "Atos administrativos" || tocar_texto "atos administrativos"; ESPERA=5 foto "t${T}_4_capitulo"
-  adb shell am start -W -n $P/.YoutubeActivity; foto "t${T}_5_youtube"
-  adb shell am start -W -n $P/.DownloadsActivity; foto "t${T}_6_downloads"
-  adb shell am start -W -n $P/.AjustesActivity; foto "t${T}_7_ajustes"
-  adb shell input swipe 540 1900 540 600 400; foto "t${T}_8_ajustes_rolada"
-  adb shell input swipe 540 1900 540 600 400; sleep 1
-  tocar_texto "Tema"; foto "t${T}_9_temas"
-  adb shell input keyevent KEYCODE_BACK; sleep 1
-  adb shell input keyevent 4; sleep 1
-done
-# o site (a página do Estratégia) só uma vez
-adb shell am start -W -n $P/.MainActivity; ESPERA=12 foto "site"
-ls -la $OUT
+tocar() { adb shell am start -n $P/.PlaylistsActivity; sleep 7; tocar_texto "Aula 01"; sleep 6; tocar_texto "Princípios da lic"; sleep 6; }
+cmd() { adb shell am broadcast -a SILTESTE "$@"; }
+
+prefs 28; tocar
+rod() { adb shell am broadcast -a VELTESTE --es nome $1 --ei antigo $2 --ei lentas $3 --ei sil $4 --ei vigia $5; sleep ${6:-98}; }
+rod antigo-acima1x 1 0 0 0
+rod antigo-todas 1 1 0 0
+rod corrigido-todas 0 1 0 0
+rod corrigido-silencio 0 1 1 0
+rod antigo-com-vigia 1 1 0 1
+foto fim 0
+adb logcat -d -s VEL:I > prints/vel.txt; adb logcat -d | grep -iE "FATAL EXC|depois de trocar a velocidade" > prints/crash.txt
+adb shell "grep -rh 'trocar a velocidade' /data/data/$P/files/ | tail -20" > prints/registro.txt
+kill %1; true

@@ -57,6 +57,7 @@ class EcPacoteTest {
         // a lista do servidor é completa: vale ela, e o endereço fica guardado
         val s = EcPacote.juntar(antes, lido(1, 2, rota = "r"))
         assertEquals(2, s.materias.size); assertEquals("r", EcPacote.juntar(s, lido(1, 2, 5)).rota)
+        assertEquals("o nome do servidor fica", "P", EcPacote.juntar(s, lido(1, 2, nome = "Título da página")).nome)
     }
 
     @Test fun enderecosMaisProvaveisPrimeiro() {

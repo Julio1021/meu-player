@@ -98,7 +98,9 @@ object EcPacote {
         val agora = novo.materias.map { m -> if (m.nome.isBlank()) m.copy(nome = nomes[m.id].orEmpty()) else m }
         val ids = agora.map { it.id }.toSet()
         val resto = if (novo.rota.isNotBlank()) emptyList() else antes?.materias.orEmpty().filter { it.id !in ids }
-        return Lido(novo.nome.ifBlank { antes?.nome.orEmpty() }, agora + resto, novo.rota.ifBlank { antes?.rota.orEmpty() })
+        // o nome que veio do servidor é o do pacote mesmo; o da página é só o título mais provável
+        val nome = if (novo.rota.isBlank() && antes?.rota?.isNotBlank() == true && antes.nome.isNotBlank()) antes.nome else novo.nome.ifBlank { antes?.nome.orEmpty() }
+        return Lido(nome, agora + resto, novo.rota.ifBlank { antes?.rota.orEmpty() })
     }
 
     /** Endereços que o site usou e que podem ser a lista do pacote, do mais provável para o menos. */

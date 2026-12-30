@@ -1512,9 +1512,17 @@ class PlaylistsActivity : AppCompatActivity() {
                 isClickable = true; background = ripple()
             }
             cab.addView(Plataforma.selo(this, ordenados.first().slug, 38), LinearLayout.LayoutParams(dp(38), dp(38)))
-            cab.addView(Ui.texto(this, plat.nome, 16.5f, if (temAtual) R.color.mp_destaque else R.color.mp_texto, true).apply {
+            val txSite = Ui.texto(this, plat.nome, 16.5f, if (temAtual) R.color.mp_destaque else R.color.mp_texto, true).apply {
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(14), 0, dp(8), 0)
+            }
+            if (unico && EcPacote.eh(ordenados.first().slug)) cab.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(txSite)
+                addView(Ui.texto(this@PlaylistsActivity, ordenados.first().nome, 12.5f, R.color.mp_texto2).apply {
+                    maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(dp(14), dp(2), dp(8), 0)
+                })
             }, LinearLayout.LayoutParams(0, -2, 1f))
+            else cab.addView(txSite, LinearLayout.LayoutParams(0, -2, 1f))
             if (temAtual) cab.addView(ImageView(this).apply {
                 setImageResource(R.drawable.ms_check); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
                 contentDescription = "Curso aberto agora"

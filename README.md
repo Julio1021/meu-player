@@ -180,3 +180,13 @@ venceu, o pedido é refeito só com a sessão da conta (cookie).
 Desde a 17.6, se a lista vem com capítulos sem nenhuma aula, ela é lida também
 só com a sessão da conta e vale a mais completa (`tocOab`). O que o servidor
 não entrega à conta nos dois jeitos não aparece nas Playlists.
+
+## Pacotes do Estratégia Concursos (v17.7)
+
+`/app/dashboard/pacote/{n}` vira um cartão só nas Playlists (`ep-{n}`), com as
+matérias dentro; cada matéria continua sendo o curso `ec-{n}`. As matérias são
+os links `/dashboard/cursos/{n}` da página (`assets/pacote.js`), relidos até
+pararem de aumentar. Se o app acha, entre os pedidos da página, a lista do
+servidor com os mesmos números, guarda esse endereço e passa a atualizar
+sozinho (`EcPacote.doServidor`). Pacotes e as matérias deles não contam no
+limite de 30 cursos da lista.

@@ -83,6 +83,51 @@ private fun MainActivity.lerCursoOab(slug: String, url: String) {
     }.start()
 }
 
+/**
+ * Pacote do Estratégia Concursos aberto na aba Site: espera a página montar a lista de matérias (os links param de
+ * aumentar) e a guarda por trás. Só lê a página e, uma vez a cada 10 min, a lista em texto do servidor.
+ */
+private fun MainActivity.lerPacoteEc(id: String) {
+    val lendo = "pacote:$id"
+    if (!lendoIndice.add(lendo)) return   // já está lendo esta página
+    val app = applicationContext
+    val js = runCatching { assets.open("pacote.js").bufferedReader().use { it.readText() } }.getOrNull() ?: run { lendoIndice.remove(lendo); return }
+    val inicio = android.os.SystemClock.elapsedRealtime()
+    var ultimo = -1; var iguais = 0
+    fun concluir(bruto: String?) {
+        val agora = android.os.SystemClock.elapsedRealtime()
+        val comServidor = agora - (ultimoCabGr["pacote:$id"] ?: -600_000L) >= 600_000L
+        if (comServidor) ultimoCabGr["pacote:$id"] = agora
+        val pedidos = synchronized(pedidosEc) { pedidosEc.toList() }
+        Thread {
+            val r = runCatching { EcPacote.registrar(app, id, bruto, pedidos, comServidor) }
+            r.exceptionOrNull()?.let { Registro.erro(app, "Pacote do Estratégia", "não guardei o pacote $id", it) }
+            val (antes, n) = r.getOrDefault(0 to 0)
+            runOnUiThread {
+                lendoIndice.remove(lendo)
+                if (isDestroyed || EcPacote.idDaUrl(webView.url) != id) return@runOnUiThread
+                if (n > 0) CursoApi.selecionar(this, EcPacote.slugDe(id))
+                if (n > antes) Toast.makeText(app, "Pacote reconhecido: $n ${if (n == 1) "matéria" else "matérias"} nas Playlists", Toast.LENGTH_LONG).show()
+                else if (n == 0 && lendoIndice.add("vazio:$id")) {
+                    Registro.erro(app, "Pacote do Estratégia", "a página do pacote $id abriu sem nenhuma matéria que o app reconheça")
+                    Toast.makeText(app, "Não achei as matérias deste pacote. Use \"Investigar o curso\" e me mande o relatório.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+    fun passo() {
+        if (isDestroyed || EcPacote.idDaUrl(webView.url) != id) { lendoIndice.remove(lendo); return }
+        webView.evaluateJavascript(js) { r ->
+            val bruto = runCatching { JSONTokener(r).nextValue() as? String }.getOrNull()
+            val n = EcPacote.daPagina(bruto).materias.size
+            if (n == ultimo) iguais++ else { ultimo = n; iguais = 0 }
+            if ((n > 0 && iguais >= 2) || android.os.SystemClock.elapsedRealtime() - inicio > 22_000) concluir(bruto)
+            else principal.postDelayed({ passo() }, 900)
+        }
+    }
+    passo()
+}
+
 /** Guarda o curso aberto e o login que o site usa (para as playlists). */
 internal fun MainActivity.guardarAcesso(url: String?) {
     // TeraBox: o site e o navegador usados (para as playlists pedirem as pastas do mesmo jeito)
@@ -136,6 +181,12 @@ internal fun MainActivity.guardarAcesso(url: String?) {
     Regex("estrategiaconcursos\\.com\\.br/app/dashboard/cursos/(\\d+)").find(url ?: "")?.groupValues?.get(1)?.let { id ->
         CursoApi.registrarCurso(this, "ec-$id")
         CursoApi.selecionar(this, "ec-$id")
+    }
+    // Estratégia Concursos, pacote inteiro: .../app/dashboard/pacote/{id}
+    EcPacote.idDaUrl(url)?.let { id ->
+        val slug = EcPacote.slugDe(id)
+        if (CursoApi.cursos(this).any { it.first == slug }) { CursoApi.registrarCurso(this, slug); CursoApi.selecionar(this, slug) }
+        lerPacoteEc(id)
     }
     // VK Vídeo: login da página (para as listas de gravação nas Playlists)
     if (VkInvestigacao.eh(url ?: "")) {
@@ -246,6 +297,10 @@ internal fun MainActivity.registrarRequisicao(request: WebResourceRequest) {
             runCatching { CursoApi.salvarCabecalhos(this, HashMap(request.requestHeaders), null, chave) }
         }
     }
+    // Estratégia Concursos: o que a página pede ao servidor (é assim que se acha a lista de um pacote)
+    if (request.method == "GET" && !request.isForMainFrame && request.url.scheme == "https" &&
+        (request.url.host == "api.estrategiaconcursos.com.br" || (request.url.host == "www.estrategiaconcursos.com.br" && caminho.contains("/api/")))
+    ) synchronized(pedidosEc) { pedidosEc.remove(u); pedidosEc.addLast(u); while (pedidosEc.size > 60) pedidosEc.removeFirst() }
     // login do Estratégia Concursos (guardado à parte: é outro sistema)
     if (request.url.host == "api.estrategiaconcursos.com.br" && request.requestHeaders.keys.any { it.equals("authorization", true) }) {
         runCatching { CursoApi.salvarCabecalhos(this, HashMap(request.requestHeaders), null, "cab_ec") }
@@ -543,8 +598,11 @@ internal fun MainActivity.investigarCurso() {
     if (OkInvestigacao.eh(webView.url ?: "")) { investigarOk(); return }
     if (TeraboxInvestigacao.eh(webView.url ?: "")) { investigarTerabox(); return }
     val carregando = janelaCarregando("Investigando o curso…", "Lendo o índice e os dados que o site carregou")
-    webView.evaluateJavascript("JSON.stringify({api:(window.__mpApi||[]).map(function(a){return [a.url,a.texto];})," +
-        "todas:(window.__mpTodas||[]).map(function(a){return [a.url,a.tamanho,a.texto];}),cab:Object.keys(window.__mpCab||{})})") { bruto ->
+    // pacote do Estratégia Concursos: o que a leitura das Playlists vê nesta página
+    val pacote = EcPacote.idDaUrl(webView.url)
+    val jsPacote = if (pacote == null) "null" else runCatching { assets.open("pacote.js").bufferedReader().use { it.readText().trim() } }.getOrDefault("null")
+    webView.evaluateJavascript("JSON.stringify({pacote:$jsPacote,api:(window.__mpApi||[]).map(function(a){return [a.url,a.texto];})," +
+        "todas:(window.__mpTodas||[]).map(function(a){return [a.url,a.tamanho,a.texto];}),cab:Object.keys(window.__mpCab||{}).concat(Object.keys(window.__mpCabEc||{}))})") { bruto ->
         val o = runCatching { JSONObject(JSONTokener(bruto).nextValue() as String) }.getOrNull()
         val api = runCatching {
             val a = o!!.getJSONArray("api")
@@ -557,8 +615,15 @@ internal fun MainActivity.investigarCurso() {
         val cab = runCatching { o!!.getJSONArray("cab").let { a -> (0 until a.length()).map { a.getString(it) } } }.getOrElse { emptyList() }
         val caminhos = synchronized(recentes) { recentes.toList() }
         val pagina = webView.url ?: ""
+        val doPacote = o?.optString("pacote")
+        val pedidosDoSite = synchronized(pedidosEc) { pedidosEc.toList() }
         Thread {
             runCatching {
+                if (pacote != null) {
+                    val t = EcPacote.testar(applicationContext, pacote, doPacote, pedidosDoSite)
+                    Investigacao.executarCurso(api, caminhos, pagina, todas, cab, t)
+                    return@runCatching
+                }
                 // sites LDI do Estratégia: testa direto no servidor, como as playlists (não depende do que a página guardou)
                 val item = caminhos.asReversed().firstNotNullOfOrNull { Regex("/items/([0-9a-f-]{36})").find(it)?.groupValues?.get(1) }
                 val teste = SiteEstrategia.cursoDaUrl(pagina)?.let { (_, slug) -> CursoApi.testarLdi(applicationContext, slug, item) }

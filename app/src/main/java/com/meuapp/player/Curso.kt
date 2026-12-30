@@ -186,7 +186,26 @@ object CursoApi {
         lista.removeAll { it.optString("slug") == slug }
         lista.add(0, JSONObject().put("slug", slug).put("nome", nome?.takeIf { it.isNotBlank() } ?: existente?.optString("nome")?.takeIf { it.isNotBlank() } ?: slug)
             .put("t", System.currentTimeMillis()))
-        prefs(ctx).edit().putString("cursos", JSONArray().apply { lista.take(30).forEach { put(it) } }.toString()).apply()
+        // ficam os 30 mais recentes; os pacotes e as matérias dentro deles não tiram a vaga dos outros cursos
+        val doPacote = EcPacote.materiasDe(ctx, lista.map { it.optString("slug") })
+        val ficam = (lista.filter { o -> o.optString("slug").let { it !in doPacote && !EcPacote.eh(it) } }.take(30) +
+            lista.filter { o -> o.optString("slug").let { it in doPacote || EcPacote.eh(it) } }.take(300)).toSet()
+        prefs(ctx).edit().putString("cursos", JSONArray().apply { lista.forEach { if (it in ficam) put(it) } }.toString()).apply()
+    }
+
+    /** Leitura de um endereço do Estratégia Concursos com o login da conta (lista de um pacote). */
+    internal fun lerEc(ctx: Context, url: String): String {
+        if (!Regex("^https://(api|www)\\.estrategiaconcursos\\.com\\.br/").containsMatchIn(url)) throw IOException("Endereço inesperado.")
+        return get(ctx, url)
+    }
+
+    /** Tira o pacote e as matérias dele da lista (progresso e downloads ficam). */
+    @Synchronized
+    fun removerPacote(ctx: Context, slug: String) {
+        val dele = EcPacote.materiasDe(ctx, listOf(slug)) + slug
+        val outros = EcPacote.materiasDe(ctx, cursos(ctx).map { it.first }.filter { it != slug })
+        dele.filter { it !in outros }.forEach { removerCurso(ctx, it) }
+        EcPacote.apagar(ctx, slug)
     }
 
     /** A lista de cursos como está (ordem e "usado por último"), para voltar depois de um teste. */
@@ -222,7 +241,8 @@ object CursoApi {
     /** Quando o curso foi usado por último (0 = desconhecido). */
     fun quandoUsado(ctx: Context, slug: String): Long = runCatching {
         val a = JSONArray(prefs(ctx).getString("cursos", "[]"))
-        (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("slug") == slug }?.optLong("t") ?: 0L
+        val dele = if (EcPacote.eh(slug)) EcPacote.materiasDe(ctx, listOf(slug)) else emptySet()   // pacote: ele ou uma matéria dele
+        (0 until a.length()).map { a.getJSONObject(it) }.filter { o -> o.optString("slug").let { it == slug || it in dele } }.maxOfOrNull { it.optLong("t") } ?: 0L
     }.getOrDefault(0L)
 
     /** Tira o curso da lista (os dados guardados ficam; abrir de novo no site o traz de volta). */
@@ -237,6 +257,8 @@ object CursoApi {
 
     /** Progresso do curso pelos capítulos já abertos: (concluídos, vídeos conhecidos). */
     fun progressoCurso(ctx: Context, slug: String): Pair<Int, Int> = runCatching {
+        if (EcPacote.eh(slug)) return@runCatching EcPacote.materiasDe(ctx, listOf(slug)).map { progressoCurso(ctx, it) }
+            .let { l -> l.sumOf { it.first } to l.sumOf { it.second } }
         val ids = HashSet<String>()
         pasta(ctx, slug).listFiles { f -> f.name.startsWith("resumo2_") }?.forEach { f ->
             runCatching { JSONObject(f.readText()).optJSONArray("ids") }.getOrNull()?.let { a -> for (i in 0 until a.length()) ids += a.getString(i) }
@@ -266,6 +288,7 @@ object CursoApi {
         Vk.eh(slug) -> "${Vk.SITE}/my_albums"
         Ok.eh(slug) -> "${Ok.SITE}/video/myAlbums"
         YtSite.eh(slug) -> "${YtSite.SITE}/feed/playlists"
+        EcPacote.eh(slug) -> EcPacote.urlDoPacote(slug)
         ehConcursos(slug) -> "https://www.estrategiaconcursos.com.br/app/dashboard/cursos/${slug.removePrefix("ec-")}"
         ehOab(slug) -> "${SiteEstrategia.OAB.url}/ldi/$slug"
         ehMil(slug) -> "${SiteEstrategia.MIL.url}/ldi/$slug"
@@ -617,6 +640,7 @@ object CursoApi {
             Vk.eh(slug) -> Vk.indice(ctx, slug, atualizar)
             Ok.eh(slug) -> Ok.indice(ctx, slug, atualizar)
             YtSite.eh(slug) -> YtSite.indice(ctx, slug, atualizar)
+            EcPacote.eh(slug) -> EcPacote.indice(ctx, slug, atualizar)
             ehConcursos(slug) -> indiceEc(ctx, slug, atualizar)
             else -> indiceCj(ctx, slug, atualizar)
         }

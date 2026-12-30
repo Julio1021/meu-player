@@ -71,8 +71,35 @@ class PlaylistsActivity : AppCompatActivity() {
         }
         Ui.margensDoSistema(rolagem, topo = true, baixo = false)
         raiz.addView(rolagem, FrameLayout.LayoutParams(-1, -1))
+        // antes da barra: com o painel dela aberto, o voltar é dele
+        onBackPressedDispatcher.addCallback(this, voltarAoPacote)
         barra = BarraNavegacao(this, raiz, R.id.nav_playlists)
         setContentView(raiz)
+    }
+
+    /** Matéria aberta pelo pacote: o voltar do celular leva ao pacote (e não para fora do app). */
+    private val voltarAoPacote = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { pacoteAberto?.let { trocarCurso(it, voltando = true) } ?: run { isEnabled = false } }
+    }
+    private var pacoteAberto: String? = null
+    private var rolagemPacote = 0
+
+    private fun trocarCurso(slug: String, voltando: Boolean = false) {
+        CursoApi.selecionar(this, slug)
+        indice = null; erro = null; semLogin = false; pacoteAberto = null
+        carregar(atualizar = false)
+        val y = if (voltando) rolagemPacote else 0
+        rolagem.scrollTo(0, 0)
+        if (y > 0) rolagem.postDelayed({ if (!isDestroyed && CursoApi.cursoAtual(this) == slug) rolagem.scrollTo(0, y) }, 120)
+    }
+
+    private fun abrirMateria(pacote: String, m: EcPacote.Materia) {
+        rolagemPacote = rolagem.scrollY
+        CursoApi.registrarCurso(this, pacote)
+        CursoApi.registrarCurso(this, m.slug, m.nome)
+        trocarCurso(m.slug)
+        pacoteAberto = pacote
+        voltarAoPacote.isEnabled = true
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -167,12 +194,12 @@ class PlaylistsActivity : AppCompatActivity() {
         Thread {
             val doCache = runCatching { CursoApi.indice(this, slug, atualizar = false) }.getOrNull()
             // com o índice salvo, a lista aparece na hora; a atualização roda por trás, sem travar a tela
-            runOnUiThread { if (isDestroyed) return@runOnUiThread; if (doCache != null) indice = doCache; carregando = doCache == null; montar() }
+            runOnUiThread { if (isDestroyed || CursoApi.cursoAtual(this) != slug) return@runOnUiThread; if (doCache != null) indice = doCache; carregando = doCache == null; montar() }
             if (atualizar || doCache == null) {
                 val r = runCatching { CursoApi.indice(this, slug, atualizar = true) }
                 r.exceptionOrNull()?.takeIf { it !is SemLogin }?.let { Registro.erro(applicationContext, "Playlists", "não atualizou o curso $slug", it) }
                 runOnUiThread {
-                    if (isDestroyed) return@runOnUiThread
+                    if (isDestroyed || CursoApi.cursoAtual(this) != slug) return@runOnUiThread
                     carregando = false
                     r.onSuccess { indice = it; erro = null; semLogin = false }
                     r.onFailure { e -> semLogin = e is SemLogin; erro = e.message ?: "Não consegui atualizar o curso." }
@@ -203,15 +230,20 @@ class PlaylistsActivity : AppCompatActivity() {
             background = if (VidroProfundo.ligado) VidroProfundo.botao(this@PlaylistsActivity, dp(22).toFloat())
                 else TypedValue().let { tv -> theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true); getDrawable(tv.resourceId) }
             contentDescription = "Atualizar"
-            setOnClickListener { carregar(atualizar = true) }
+            setOnClickListener { atualizarCurso(slug) }
             VidroProfundo.tocavel(this)
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
         corpo.addView(cab)
 
         // curso atual: cartão com o selo do site, nome e progresso (toque para trocar)
-        val cursos = CursoApi.cursos(this)
+        val todosCursos = CursoApi.cursos(this)
+        val dentroDePacote = EcPacote.materiasDe(this, todosCursos.map { it.first })
+        val cursos = todosCursos.filter { it.first !in dentroDePacote }
+        val pacote = slug?.let { EcPacote.pacoteDe(this, it) }
+        voltarAoPacote.isEnabled = pacoteAberto != null && slug != pacoteAberto && pacote != null
+        if (pacote != null) corpo.addView(linhaPacote(pacote), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         if (slug != null) {
-            val nomeCurso = nomeExibido(slug, indice?.nome ?: cursos.firstOrNull { it.first == slug }?.second)
+            val nomeCurso = nomeExibido(slug, indice?.nome?.takeIf { it.isNotBlank() } ?: todosCursos.firstOrNull { it.first == slug }?.second)
             val plat = Plataforma.de(slug)
             val (feitos, conhecidos) = CursoApi.progressoCurso(this, slug)
             val chip = LinearLayout(this).apply {
@@ -230,7 +262,8 @@ class PlaylistsActivity : AppCompatActivity() {
             // site + vídeos concluídos (a porcentagem por tempo fica no cartão grande, sem dois números diferentes)
             val nomeSite = plat.nome.removePrefix("Estratégia ").let { if (plat == Plataforma.EC) "Estratégia Concursos" else if (plat == Plataforma.CJ) "Carreiras Jurídicas" else if (plat == Plataforma.EV || plat == Plataforma.EM || plat == Plataforma.EO) plat.nome else it }
             val subCurso = listOfNotNull(
-                nomeSite.takeIf { !it.equals(nomeCurso.trim(), ignoreCase = true) },
+                if (EcPacote.eh(slug)) "Pacote" + (indice?.capitulos?.size?.let { "  ·  $it ${if (it == 1) "matéria" else "matérias"}" } ?: "")
+                    else nomeSite.takeIf { !it.equals(nomeCurso.trim(), ignoreCase = true) },
                 if (conhecidos > 0) "$feitos de $conhecidos ${if (conhecidos == 1) "vídeo" else "vídeos"}" else null
             ).joinToString("  ·  ").ifEmpty { nomeSite }
             tx.addView(Ui.texto(this, subCurso, 12f, R.color.mp_texto2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
@@ -270,6 +303,13 @@ class PlaylistsActivity : AppCompatActivity() {
                 corpo.addView(Esqueleto.bloco(this, 12f, 6f, 90f).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(22) })
                 repeat(5) { corpo.addView(Esqueleto.linha(this)) }
             }
+            return
+        }
+
+        // pacote do Estratégia Concursos: em vez de capítulos, as matérias dele
+        if (EcPacote.eh(ind.slug)) {
+            listaMaterias(ind.slug)
+            if (!animouEntrada) { animouEntrada = true; Ui.entrada(corpo, desde = 1) }
             return
         }
 
@@ -1166,28 +1206,7 @@ class PlaylistsActivity : AppCompatActivity() {
             setOnLongClickListener { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); opcoesCapitulo(ind, cap); true }
         }
         Ui.afundar(c)
-        // anel: número (não começado), porcentagem ou ✓
-        val anel = FrameLayout(this)
-        val alvoAnel = if (completo) 100 else if (feitos > 0) pct.coerceAtLeast(3) else 0
-        if (VidroProfundo.ligado) anel.addView(AnelVidro(this, cor = cor(if (completo) R.color.mp_ok else R.color.mp_destaque)).apply {
-            definir(alvoAnel / 100f, !animouEntrada, 260)
-        }, FrameLayout.LayoutParams(-1, -1))
-        else anel.addView(CircularProgressIndicator(this).apply {
-            isIndeterminate = false; max = 100
-            // na primeira vez, os anéis enchem junto com a entrada da tela
-            if (!animouEntrada && alvoAnel > 0) { progress = 0; postDelayed({ setProgressCompat(alvoAnel, true) }, 260) } else progress = alvoAnel
-            indicatorSize = dp(46); trackThickness = dp(4); trackCornerRadius = dp(2)
-            setIndicatorColor(cor(if (completo) R.color.mp_ok else R.color.mp_destaque))
-            trackColor = (cor(R.color.mp_destaque) and 0x00FFFFFF) or 0x2E000000
-        }, FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER))
-        if (completo) anel.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ms_check); imageTintList = ColorStateList.valueOf(cor(R.color.mp_ok))
-        }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-        else anel.addView(Ui.texto(this, if (feitos > 0) "$pct%" else "$n", if (feitos > 0) 11.5f else 15f,
-            if (feitos > 0) R.color.mp_texto else if (VidroProfundo.ligado) R.color.mp_texto2 else R.color.mp_destaque, true).apply { gravity = Gravity.CENTER },
-            FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        c.addView(anel, Ui.lugarAnel(this, 46f))
-
+        c.addView(anelProgresso(completo, feitos, pct, n), Ui.lugarAnel(this, 46f))
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
         t.addView(Ui.texto(this, cap.nome, 16f, if (completo) R.color.mp_texto2 else R.color.mp_texto, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
         val soContagem = qtd > 0 && Regex("^\\s*\\d+\\s+v[ií]deos?\\s*$", RegexOption.IGNORE_CASE).matches(cap.descricao)
@@ -1238,6 +1257,137 @@ class PlaylistsActivity : AppCompatActivity() {
         return c
     }
 
+    /** Anel do cartão: número (não começado), porcentagem ou ✓. */
+    private fun anelProgresso(completo: Boolean, feitos: Int, pct: Int, n: Int): View {
+        val anel = FrameLayout(this)
+        val alvoAnel = if (completo) 100 else if (feitos > 0) pct.coerceAtLeast(3) else 0
+        if (VidroProfundo.ligado) anel.addView(AnelVidro(this, cor = cor(if (completo) R.color.mp_ok else R.color.mp_destaque)).apply {
+            definir(alvoAnel / 100f, !animouEntrada, 260)
+        }, FrameLayout.LayoutParams(-1, -1))
+        else anel.addView(CircularProgressIndicator(this).apply {
+            isIndeterminate = false; max = 100
+            // na primeira vez, os anéis enchem junto com a entrada da tela
+            if (!animouEntrada && alvoAnel > 0) { progress = 0; postDelayed({ setProgressCompat(alvoAnel, true) }, 260) } else progress = alvoAnel
+            indicatorSize = dp(46); trackThickness = dp(4); trackCornerRadius = dp(2)
+            setIndicatorColor(cor(if (completo) R.color.mp_ok else R.color.mp_destaque))
+            trackColor = (cor(R.color.mp_destaque) and 0x00FFFFFF) or 0x2E000000
+        }, FrameLayout.LayoutParams(dp(46), dp(46), Gravity.CENTER))
+        if (completo) anel.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ms_check); imageTintList = ColorStateList.valueOf(cor(R.color.mp_ok))
+        }, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+        else anel.addView(Ui.texto(this, if (feitos > 0) "$pct%" else "$n", if (feitos > 0) 11.5f else 15f,
+            if (feitos > 0) R.color.mp_texto else if (VidroProfundo.ligado) R.color.mp_texto2 else R.color.mp_destaque, true).apply { gravity = Gravity.CENTER },
+            FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        return anel
+    }
+
+    // ------------------------------------------------------------ pacote do Estratégia Concursos
+
+    /** Botão Atualizar. Pacote lido só pela página não tem de onde atualizar sozinho: avisa e oferece abrir o site. */
+    private fun atualizarCurso(slug: String) {
+        carregar(atualizar = true)
+        if (EcPacote.eh(slug) && EcPacote.guardado(this, slug)?.rota.isNullOrBlank())
+            Ui.aviso(this, "Para atualizar a lista, abra o pacote no site", "Abrir") { abrirNoSite(EcPacote.urlDoPacote(slug)) }
+    }
+
+    private fun abrirNoSite(url: String) = startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "abrir").putExtra("url", url)
+        .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+
+    /** Dentro de uma matéria: de qual pacote ela é, com volta à lista. */
+    private fun linhaPacote(pacote: String): View = LinearLayout(this).apply {
+        val nome = nomeExibido(pacote, EcPacote.guardado(this@PlaylistsActivity, pacote)?.nome)
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(44); setPadding(dp(4), 0, dp(8), 0)
+        isClickable = true; background = ripple()
+        contentDescription = "Voltar às matérias do pacote $nome"
+        addView(ImageView(this@PlaylistsActivity).apply {
+            setImageResource(R.drawable.ms_voltar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
+        }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(8) })
+        addView(Ui.texto(this@PlaylistsActivity, nome, 13.5f, R.color.mp_destaque, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        setOnClickListener { trocarCurso(pacote, voltando = pacoteAberto == pacote) }
+    }
+
+    /** As matérias do pacote, na ordem do site; a última aberta ganha o contorno cheio. */
+    private fun listaMaterias(pacote: String) {
+        val ms = EcPacote.guardado(this, pacote)?.materias.orEmpty()
+        val ultima = ms.map { it to CursoApi.quandoUsado(this, it.slug) }.filter { it.second > 0 }.maxByOrNull { it.second }?.first
+        corpo.addView(Ui.rotulo(this, "Matérias").apply { setPadding(dp(4), dp(8), 0, dp(8)) })
+        val cartoes = ArrayList<Pair<View, String>>()
+        if (ms.size > 10) corpo.addView(caixaDeBusca("Buscar matéria") { q ->
+            cartoes.forEach { (v, t) -> v.visibility = if (q.isEmpty() || t.contains(q)) View.VISIBLE else View.GONE }
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        ms.forEachIndexed { i, m ->
+            val c = cartaoMateria(pacote, m, i + 1, m == ultima)
+            cartoes += c to semAcento(m.nome)
+            corpo.addView(c, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Ui.vao(this@PlaylistsActivity, 10f) })
+        }
+    }
+
+    private fun cartaoMateria(pacote: String, m: EcPacote.Materia, n: Int, ultima: Boolean): View {
+        val (feitos, total) = CursoApi.progressoCurso(this, m.slug)
+        val aulas = if (CursoApi.idadeIndice(this, m.slug) == null) 0
+            else runCatching { CursoApi.indice(this, m.slug, atualizar = false).capitulos.size }.getOrDefault(0)
+        // "vídeos conhecidos" são os das aulas já abertas: a matéria só conta como concluída com todas elas abertas
+        val abertas = if (total == 0) 0 else runCatching {
+            CursoApi.indice(this, m.slug, atualizar = false).capitulos.count { CursoApi.resumo(this, m.slug, it.chapterId) != null }
+        }.getOrDefault(0)
+        val completo = total > 0 && feitos == total && abertas >= aulas
+        val pct = if (total > 0) (feitos * 100 / total).let { if (it == 100 && !completo) 99 else it } else 0
+        val nome = EcPacote.nomeDa(m)
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = Ui.cartao(this@PlaylistsActivity, 20f).apply {
+                if (completo) setStroke(dp(2), (cor(R.color.mp_ok) and 0x00FFFFFF) or 0x59000000)
+                else Ui.contornoLista(this@PlaylistsActivity, this, ultima)
+            }
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            isClickable = true; foreground = ripple()
+            contentDescription = "Matéria: $nome" + if (ultima) ", última aberta" else ""
+            setOnClickListener { abrirMateria(pacote, m) }
+        }
+        Ui.afundar(c)
+        c.addView(anelProgresso(completo, feitos, pct, n), Ui.lugarAnel(this, 46f))
+        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(6), 0) }
+        t.addView(Ui.texto(this, nome, 16f, if (completo) R.color.mp_texto2 else R.color.mp_texto, true).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END })
+        val meta = listOfNotNull(
+            if (aulas > 0) "$aulas ${if (aulas == 1) "aula" else "aulas"}" else "toque para ver as aulas",
+            if (completo) "concluída" else if (feitos > 0) "$feitos ${if (feitos == 1) "vídeo visto" else "vídeos vistos"}" else null,
+            if (ultima) "última aberta" else null
+        ).joinToString("  ·  ")
+        t.addView(Ui.texto(this, meta, 13f, if (completo) R.color.mp_ok else R.color.mp_texto2).apply { setPadding(0, dp(3), 0, 0) })
+        c.addView(t, LinearLayout.LayoutParams(0, -2, 1f))
+        c.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ms_chevron); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+        }, LinearLayout.LayoutParams(dp(20), dp(20)))
+        return c
+    }
+
+    /** Campo de busca no estilo da tela; [mudou] recebe o texto sem acento. */
+    private fun caixaDeBusca(dica: String, mudou: (String) -> Unit): View {
+        val busca = android.widget.EditText(this).apply {
+            hint = dica; textSize = 15f; isSingleLine = true; background = null
+            setTextColor(cor(R.color.mp_texto)); setHintTextColor(cor(R.color.mp_texto2))
+            setPadding(dp(10), dp(12), dp(10), dp(12))
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        }
+        busca.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+            override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) = mudou(semAcento(e?.toString().orEmpty().trim()))
+        })
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = if (VidroProfundo.ligado) VidroProfundo.poco(this@PlaylistsActivity, dp(18).toFloat())
+                else Ui.cartaoLista(this@PlaylistsActivity).apply { cornerRadius = dp(16).toFloat() }
+            setPadding(dp(12), 0, dp(6), 0)
+            addView(ImageView(this@PlaylistsActivity).apply {
+                setImageResource(R.drawable.ms_buscar); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+            }, LinearLayout.LayoutParams(dp(20), dp(20)))
+            addView(busca, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+    }
+
     private fun abrirCapitulo(ind: IndiceCurso, cap: CapituloCurso) {
         startActivity(Intent(this, CapituloActivity::class.java)
             .putExtra("slug", ind.slug).putExtra("capitulo", cap.chapterId))
@@ -1246,6 +1396,7 @@ class PlaylistsActivity : AppCompatActivity() {
     /** Nome para mostrar (cursos ainda sem nome usam o código de forma legível). */
     private fun nomeExibido(slug: String, nome: String?): String {
         val n = nome?.trim().orEmpty()
+        if (EcPacote.eh(slug)) return n.takeIf { it.isNotBlank() && it != slug } ?: "Pacote ${slug.removePrefix("ep-")}"
         if (Plataforma.de(slug) == Plataforma.EM) SiteEstrategia.nomeCurto(n.ifBlank { slug }).let { if (it != slug) return it }
         if (Plataforma.de(slug) == Plataforma.EO) SiteEstrategia.nomeCurtoOab(n.ifBlank { slug }).let { if (it != slug) return it }
         if (n.isNotBlank() && n != slug && !n.startsWith("ec-") && !n.startsWith("qc-") && !n.startsWith("gr-") && !n.startsWith("fc-") && !n.startsWith("dc-") && !n.startsWith("pc-")) return n
@@ -1282,11 +1433,19 @@ class PlaylistsActivity : AppCompatActivity() {
     /** Folha "Meus cursos": agrupados por site, com selo, progresso e último uso. */
     private fun escolherCurso() {
         val folha = Folha(this)
-        val atual = CursoApi.cursoAtual(this)
-        val todos = CursoApi.cursos(this).map { (sl, nome) ->
+        val aberto = CursoApi.cursoAtual(this)
+        // matéria de um pacote fica dentro dele: o cartão marcado é o do pacote
+        val atual = aberto?.let { EcPacote.pacoteDe(this, it) } ?: aberto
+        val registrados = CursoApi.cursos(this)
+        val dentroDePacote = EcPacote.materiasDe(this, registrados.map { it.first })
+        val todos = registrados.filter { it.first !in dentroDePacote }.map { (sl, nome) ->
             val (f, t) = CursoApi.progressoCurso(this, sl)
             object { val slug = sl; val nome = nomeExibido(sl, nome); val plat = Plataforma.de(sl)
-                     val pct = if (t > 0) f * 100 / t else -1; val usado = CursoApi.quandoUsado(this@PlaylistsActivity, sl) }
+                     val pct = if (t > 0) f * 100 / t else -1; val usado = CursoApi.quandoUsado(this@PlaylistsActivity, sl)
+                     val materias = if (EcPacote.eh(sl)) EcPacote.guardado(this@PlaylistsActivity, sl)?.materias.orEmpty() else emptyList()
+                     // a busca acha o pacote também pelo nome das matérias
+                     val busca = semAcento((listOf(nomeExibido(sl, nome)) + materias.map { it.nome }).joinToString(" "))
+                     val rotulo = if (materias.isEmpty()) "" else "Pacote com ${materias.size} ${if (materias.size == 1) "matéria" else "matérias"}  ·  " }
         }
         val corpoF = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(4), dp(14), dp(26)) }
 
@@ -1329,11 +1488,7 @@ class PlaylistsActivity : AppCompatActivity() {
 
         fun selecionarCurso(slug: String) {
             folha.dismiss()
-            if (slug != atual) {
-                CursoApi.selecionar(this, slug)
-                indice = null; erro = null
-                carregar(atualizar = false)
-            }
+            if (slug != aberto) trocarCurso(slug)
         }
 
         /** Um grupo por site: (cartão do site, conteúdo expansível ou null, linhas com texto de busca, abrir/fechar). */
@@ -1375,7 +1530,7 @@ class PlaylistsActivity : AppCompatActivity() {
                 cab.contentDescription = "${plat.nome}: ${c.nome}" + if (temAtual) ", aberto agora" else ""
                 cab.setOnClickListener { selecionarCurso(c.slug) }
                 cab.setOnLongClickListener { opcoesCurso(c.slug, c.nome) { folha.dismiss() }; true }
-                grupos += Grupo(cartao, null, null, listOf(cartao to semAcento(c.nome)), semAcento(plat.nome + " " + plat.sigla))
+                grupos += Grupo(cartao, null, null, listOf(cartao to c.busca), semAcento(plat.nome + " " + plat.sigla))
             } else {
                 cab.addView(Ui.texto(this, "${ordenados.size}", 12.5f, R.color.mp_destaque, true).apply {
                     background = Ui.rebaixo(this@PlaylistsActivity, cor(R.color.mp_destaque_suave), dp(10).toFloat()); setPadding(dp(8), dp(2), dp(8), dp(2))
@@ -1405,7 +1560,7 @@ class PlaylistsActivity : AppCompatActivity() {
                         setImageResource(R.drawable.ms_check); imageTintList = ColorStateList.valueOf(cor(R.color.mp_destaque))
                     }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { leftMargin = dp(8) })
                     tx.addView(l1)
-                    tx.addView(Ui.texto(this, (if (c.pct >= 0) "${c.pct}% concluído  ·  " else "") + quando(c.usado), 12f, R.color.mp_texto2).apply {
+                    tx.addView(Ui.texto(this, c.rotulo + (if (c.pct >= 0) "${c.pct}% concluído  ·  " else "") + quando(c.usado), 12f, R.color.mp_texto2).apply {
                         setPadding(0, dp(2), 0, 0)
                     })
                     if (c.pct > 0) tx.addView(LinearProgressIndicator(this).apply {
@@ -1416,7 +1571,7 @@ class PlaylistsActivity : AppCompatActivity() {
                     linha.setOnClickListener { selecionarCurso(c.slug) }
                     linha.setOnLongClickListener { opcoesCurso(c.slug, c.nome) { folha.dismiss() }; true }
                     conteudo.addView(linha)
-                    linhas += linha to semAcento(c.nome)
+                    linhas += linha to c.busca
                 }
                 cartao.addView(conteudo)
                 cab.contentDescription = "${plat.nome}, ${ordenados.size} cursos. Toque para ${if (temAtual) "recolher" else "ver"}"
@@ -1465,7 +1620,7 @@ class PlaylistsActivity : AppCompatActivity() {
             setIconResource(R.drawable.ms_nuvem); iconPadding = dp(8)
             setOnClickListener { folha.dismiss(); escolherPastaPcloud() }
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-        corpoF.addView(Ui.texto(this, "Para adicionar um curso de site, abra-o pela aba Site.", 12.5f, R.color.mp_texto2).apply {
+        corpoF.addView(Ui.texto(this, "Para adicionar um curso (ou pacote) de site, abra-o pela aba Site.", 12.5f, R.color.mp_texto2).apply {
             gravity = Gravity.CENTER; setPadding(dp(8), dp(10), dp(8), 0)
         })
         folha.setContentView(android.widget.ScrollView(this).apply { addView(corpoF) })
@@ -1619,9 +1774,10 @@ class PlaylistsActivity : AppCompatActivity() {
 
     /** Opções de um curso (segurar na lista de cursos). */
     private fun opcoesCurso(slug: String, nome: String, fecharLista: () -> Unit) {
+        val ehPacote = EcPacote.eh(slug)
         val acoes = listOf<Pair<String, () -> Unit>>(
-            "Atualizar os capítulos" to {
-                fecharLista(); CursoApi.selecionar(this, slug); indice = null; erro = null; carregar(atualizar = true)
+            (if (ehPacote) "Atualizar as matérias" else "Atualizar os capítulos") to {
+                fecharLista(); CursoApi.selecionar(this, slug); indice = null; erro = null; atualizarCurso(slug)
             },
             (if (PcloudCurso.eh(slug)) "Abrir no pCloud" else "Abrir no site") to {
                 fecharLista()
@@ -1631,8 +1787,9 @@ class PlaylistsActivity : AppCompatActivity() {
                 } else startActivity(Intent(this, MainActivity::class.java).putExtra("acao", "abrir").putExtra("url", CursoApi.urlDoCurso(slug))
                     .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             },
-            "Copiar lista de títulos" to { fecharLista(); copiarTitulos(slug, nome) },
-        ) + (if (Terabox.eh(slug)) listOf<Pair<String, () -> Unit>>(
+        ) + (if (!ehPacote) listOf<Pair<String, () -> Unit>>(
+            "Copiar lista de títulos" to { fecharLista(); copiarTitulos(slug, nome) }
+        ) else emptyList()) + (if (Terabox.eh(slug)) listOf<Pair<String, () -> Unit>>(
             "Preparar todas as aulas" to {
                 fecharLista()
                 Thread {
@@ -1644,24 +1801,26 @@ class PlaylistsActivity : AppCompatActivity() {
             "Organizar por matéria…" to { fecharLista(); pedirOrganizacao(slug) }
         ) + (if (Qc.organizada(this, slug)) listOf<Pair<String, () -> Unit>>(
             "Voltar à ordem do site" to { fecharLista(); voltarOrdemDoSite(slug, nome) }
-        ) else emptyList()) else emptyList()) + listOf<Pair<String, () -> Unit>>(
+        ) else emptyList()) else emptyList()) + (if (EcPacote.pacoteDe(this, slug) != null) emptyList() else listOf<Pair<String, () -> Unit>>(
+            // (a matéria de um pacote sai junto com ele)
             "Remover da lista" to {
                 Janela(this)
                     .setTitle("Remover \"$nome\"?")
-                    .setMessage(if (PcloudCurso.eh(slug)) "A pasta sai da lista (nada é apagado no pCloud). O progresso e os downloads continuam guardados; escolher a pasta de novo a traz de volta."
+                    .setMessage(if (ehPacote) "O pacote e as matérias dele saem da lista. O progresso e os downloads continuam guardados; abrir o pacote no site o traz de volta."
+                        else if (PcloudCurso.eh(slug)) "A pasta sai da lista (nada é apagado no pCloud). O progresso e os downloads continuam guardados; escolher a pasta de novo a traz de volta."
                         else if (Terabox.eh(slug)) "A playlist sai da lista (nada é apagado no TeraBox). O progresso continua guardado; criar a playlist da mesma pasta de novo a traz de volta."
                         else "O curso sai da lista. O progresso e os downloads continuam guardados; abrir o curso no site o traz de volta.")
                     .setPositiveButton("Remover") { _, _ ->
                         fecharLista()
-                        CursoApi.removerCurso(this, slug)
+                        if (ehPacote) CursoApi.removerPacote(this, slug) else CursoApi.removerCurso(this, slug)
                         indice = null; erro = null
                         carregar(atualizar = false)
-                        Ui.aviso(this, "Curso removido da lista")
+                        Ui.aviso(this, if (ehPacote) "Pacote removido da lista" else "Curso removido da lista")
                     }
                     .setNegativeButton("Cancelar", null)
                     .show()
             }
-        )
+        ))
         Janela(this)
             .setTitle(nome)
             .setItems(acoes.map { it.first }.toTypedArray()) { _, i -> acoes[i].second() }

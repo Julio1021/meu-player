@@ -31,22 +31,11 @@ prefs() { adb shell am force-stop $P; adb shell mkdir -p /data/data/$P/shared_pr
 tocar() { adb shell am start -n $P/.PlaylistsActivity; sleep 7; tocar_texto "Aula 01"; sleep 6; tocar_texto "Princípios da lic"; sleep 6; }
 cmd() { adb shell am broadcast -a SILTESTE "$@"; }
 adb shell settings put secure immersive_mode_confirmations confirmed
-prefs 28; tocar
-marca desligado; sleep 20
-cmd --ei on 1 --ei nivel 1 --ei ir 0; marca normal1x; sleep 45; foto a1-botao 0
-cmd --ei nivel 2; marca forte1x; sleep 20
-cmd --ei nivel 0; marca suave1x; sleep 20
-cmd --ei nivel 1 --ef vel 2.0 --ei ir 0; marca normal2x; sleep 30
-cmd --ei on 0; marca off; sleep 6; cmd --ei on 1; marca on; sleep 10
-cmd --ei play 0; sleep 2; cmd --ei play 1; marca retomou; sleep 8
-cmd --ei ir 255000; marca fim; sleep 14; foto a2-fim 0
-cmd --ei ir 20000 --ef vel 1.0; sleep 8; adb shell input tap 198 716; foto a3-painel 3; sleep 9; foto a4-painel 0; adb shell input keyevent 4; sleep 1
-adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 4; foto a5-deitado 0; adb shell input tap 760 360; foto a6-deitado 1; cmd --ei play 0; sleep 1; adb shell input tap 760 100; sleep 1; tocar_texto "1x"; foto a7-deitado 3
-adb shell input keyevent 4; adb shell settings put system user_rotation 0; sleep 3
-adb logcat -d -s SIL:I > prints/sil.txt
-cmd --ei on 0; prefs 29; tocar; adb shell input tap 198 716; foto b1-desligado 3; cmd --ei play 0; sleep 2; tocar_texto "Pular silêncios"; foto b2-ligado 2; tocar_texto "Forte"; foto b3-forte 2
-prefs 20; tocar; adb shell input tap 198 716; foto c1-t20 3
-adb shell am start -n $P/.AjustesActivity; foto c2-ajustes 4
-adb shell cat /data/data/$P/shared_prefs/player.xml > prints/player.xml
-adb logcat -d | grep -E "FATAL EXC|UnexpectedDiscont|stalled" | head -40 > prints/crash.txt
-kill %1; true
+
+prefs 28; tocar; cmd --ei on 1 --ei nivel 1; sleep 20
+cmd --ei ir 0; marca normal; sleep 42
+cmd --ei video 0 --ei ir 0; marca semvideo; sleep 42; cmd --ei video 1
+adb shell am force-stop $P; prefs 28; adb shell "echo 1000 > /data/data/$P/files/buf; chmod 666 /data/data/$P/files/buf"; tocar; cmd --ei on 1; sleep 20
+cmd --ei ir 0; marca buf1000; sleep 42
+adb logcat -d -s SIL:I > prints/sil.txt; adb logcat -d -s SILQ:I > prints/silq.txt; adb shell nproc > prints/n.txt; adb logcat -d | grep -iE "c2.*(aac|avc)|goog" | head -20 >> prints/n.txt
+touch prints/crash.txt; kill %1; true

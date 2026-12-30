@@ -637,6 +637,7 @@ class PlaylistService : MediaSessionService() {
         registerReceiver(object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context, i: Intent) {
             if (i.hasExtra("on")) Silencio.ligar(c, i.getIntExtra("on", 0) == 1)
             if (i.hasExtra("nivel")) Silencio.definirNivel(c, i.getIntExtra("nivel", 1))
+            if (i.hasExtra("video")) player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, i.getIntExtra("video", 1) == 0).build()
             if (i.hasExtra("vel")) player.setPlaybackSpeed(i.getFloatExtra("vel", 1f))
             if (i.hasExtra("ir")) player.seekTo(i.getIntExtra("ir", 0).toLong())
             if (i.hasExtra("play")) player.playWhenReady = i.getIntExtra("play", 1) == 1

@@ -66,7 +66,9 @@ object Silencio {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessorChain(CadeiaSilencio()).build()
+                    .setAudioProcessorChain(CadeiaSilencio())
+                    .setAudioTrackBufferSizeProvider(java.io.File(ctx.filesDir, "buf").let { f -> if (f.exists()) f.readText().trim().toInt() else 0 }.let { b ->
+                        val x = androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider.Builder(); if (b > 0) x.setMinPcmBufferDurationUs(b * 1000).setMaxPcmBufferDurationUs(b * 1000); x.build() }).build()
         }
     }
 }
@@ -89,7 +91,9 @@ internal class ProcessadorSilencio : BaseAudioProcessor() {
         val c = corte ?: return
         c.manterMs = Silencio.manterMs
         val sai = replaceOutputBuffer(c.capacidade(b.remaining()))
+        val t0 = System.nanoTime(); val nb = b.remaining()
         c.processar(b, sai)
+        android.util.Log.i("SILQ", "${android.os.SystemClock.elapsedRealtime()} $nb ${sai.position()} ${(System.nanoTime() - t0) / 1000}")
         sai.flip()
     }
 

@@ -309,7 +309,7 @@ class AjustesActivity : AppCompatActivity() {
         divisor(rep)
         val poupado = Silencio.totalMs(this)
         linha(rep, R.drawable.ms_silencio, "Pular silêncios",
-            "Encurta as pausas do professor  ·  intensidade no botão de velocidade do player" +
+            "Encurta as pausas do professor  ·  intensidade no player, em Velocidade" +
                 if (poupado >= 60_000) "\nJá poupou ${Silencio.tempo(poupado)}" else "",
             interruptor(Silencio.ligado(this), true) { Silencio.ligar(this, it) })
         divisor(rep)

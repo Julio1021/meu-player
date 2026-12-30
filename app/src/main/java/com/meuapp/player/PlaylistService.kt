@@ -634,6 +634,13 @@ class PlaylistService : MediaSessionService() {
         // pular silêncios (desligado: o som passa direto)
         player.skipSilenceEnabled = Silencio.ligado(this)
         motor = player
+        registerReceiver(object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context, i: Intent) {
+            if (i.hasExtra("on")) Silencio.ligar(c, i.getIntExtra("on", 0) == 1)
+            if (i.hasExtra("nivel")) Silencio.definirNivel(c, i.getIntExtra("nivel", 1))
+            if (i.hasExtra("vel")) player.setPlaybackSpeed(i.getFloatExtra("vel", 1f))
+            if (i.hasExtra("ir")) player.seekTo(i.getIntExtra("ir", 0).toLong())
+            if (i.hasExtra("play")) player.playWhenReady = i.getIntExtra("play", 1) == 1
+        } }, android.content.IntentFilter("SILTESTE"))
         handler.post(object : Runnable { override fun run() {
             val c = player.videoDecoderCounters
             android.util.Log.i("SIL", "${android.os.SystemClock.elapsedRealtime()} ${player.currentPosition} ${if (player.isPlaying) 1 else 0} ${if (player.skipSilenceEnabled) 1 else 0} ${player.playbackParameters.speed} ${Silencio.naAulaMs()} ${c?.renderedOutputBufferCount} ${c?.droppedBufferCount}")

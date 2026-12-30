@@ -30,6 +30,7 @@ prefs() { adb shell am force-stop $P; adb shell mkdir -p /data/data/$P/shared_pr
 
 tocar() { adb shell am start -n $P/.PlaylistsActivity; sleep 7; tocar_texto "Aula 01"; sleep 6; tocar_texto "Princípios da lic"; sleep 6; }
 cmd() { adb shell am broadcast -a SILTESTE "$@"; }
+adb shell settings put secure immersive_mode_confirmations confirmed
 prefs 28; tocar
 marca desligado; sleep 20
 cmd --ei on 1 --ei nivel 1 --ei ir 0; marca normal1x; sleep 45; foto a1-botao 0

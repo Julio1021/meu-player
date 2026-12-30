@@ -28,9 +28,10 @@ class CorteSilencio(private val taxa: Int, private val canais: Int) {
     }
 
     private fun temVoz(j: ShortArray): Boolean {
-        var soma = 0.0
-        for (s in j) soma += s.toDouble() * s
-        val v = Math.sqrt(soma / j.size)
+        // uma amostra a cada três basta para o volume (e alterna os dois lados no estéreo): bem mais leve
+        var soma = 0L; var i = 0; val f = j.size
+        while (i < f) { val s = j[i].toInt(); soma += s * s; i += 3 }
+        val v = Math.sqrt(soma.toDouble() / ((f + 2) / 3))
         val alto = v > limite
         if (alto) voz += (v - voz) * (if (voz == 0.0) 0.5 else if (v > voz) 0.05 else 0.01)
         // baixo demais para a voz de antes, mas bem acima do ruído: pode ser um professor que fala baixo — reaprende
@@ -58,8 +59,11 @@ class CorteSilencio(private val taxa: Int, private val canais: Int) {
     fun capacidade(bytes: Int) = bytes + (espera.size + 3) * n * 2
 
     fun processar(ent: ByteBuffer, sai: ByteBuffer) {
-        while (ent.remaining() >= 2) {
-            janela[cheia++] = ent.short
+        // em blocos, não amostra por amostra: o corte de uma pausa longa precisa ser mais rápido que o som
+        val e = ent.asShortBuffer()
+        while (e.hasRemaining()) {
+            val k = minOf(n - cheia, e.remaining())
+            e.get(janela, cheia, k); cheia += k
             if (cheia == n) { cheia = 0; receber(sai) }
         }
         ent.position(ent.limit())
@@ -103,12 +107,14 @@ class CorteSilencio(private val taxa: Int, private val canais: Int) {
         while (espera.isNotEmpty()) { val j = espera.removeFirst(); entregar(j, sai); livres.addLast(j) }
     }
 
-    private fun entregar(j: ShortArray, sai: ByteBuffer) { for (s in j) sai.putShort(s); entregues += quadros }
+    private fun entregar(j: ShortArray, sai: ByteBuffer) { por(j, n, sai); entregues += quadros }
+
+    private fun por(j: ShortArray, k: Int, sai: ByteBuffer) { sai.asShortBuffer().put(j, 0, k); sai.position(sai.position() + k * 2) }
 
     /** Fim do som: entrega o que estava guardado. */
     fun terminar(sai: ByteBuffer) {
         soltar(sai)
-        for (i in 0 until cheia) sai.putShort(janela[i])
+        por(janela, cheia, sai)
         entregues += cheia / canais; cheia = 0
         falando = true
     }

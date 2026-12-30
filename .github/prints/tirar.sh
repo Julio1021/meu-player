@@ -29,20 +29,8 @@ abrir() { adb shell am start -n $P/.MainActivity --es acao abrir --es url "$1"; 
 pl() { adb shell am start -n $P/.PlaylistsActivity; }
 tema() { adb shell am force-stop $P; adb shell "mkdir -p /data/data/$P/shared_prefs; echo '<map><int name=\"tema\" value=\"$1\"/><boolean name=\"repaginada_vista\" value=\"true\"/></map>' > /data/data/$P/shared_prefs/ui.xml; chown -R \$(stat -c %u:%g /data/data/$P) /data/data/$P/shared_prefs"; }
 
-abrir http://10.0.2.2:8000/x; sleep 6; tema 28
-abrir http://10.0.2.2:8000/app/dashboard/pacote/224242; foto 01-site 11; sleep 25
-tocar_texto "Mais opções"; tocar_texto "Opções"; foto 02-menu 2
-adb shell input swipe 360 1200 360 300 300; sleep 1; tocar_texto "Investigar"; foto 03-inv 3; tocar_texto "Investigar o curso"; foto 04-relatorio 8
-adb shell uiautomator dump /sdcard/u.xml; adb pull /sdcard/u.xml prints/relatorio.xml
-adb shell am force-stop $P; pl; foto 05-pacote 5
-tocar_texto "Direito do Trabalho p/"; foto 06-materia 5
-tocar_texto "Curso: "; foto 07-meuscursos; adb shell input keyevent 4; sleep 2
-adb shell input keyevent 4; foto 08-voltou
-adb shell am force-stop $P; abrir http://10.0.2.2:8000/app/dashboard/pacote/300; foto 09-so-pagina 11; sleep 25
-adb shell cat /data/data/$P/files/cursos/ep-300/indice.json > prints/indice300.json
-adb shell cat /data/data/$P/files/cursos/ep-224242/indice.json > prints/indice.json
-adb shell am force-stop $P; pl; sleep 5; tocar_texto "Atualizar"; foto 10-aviso 1
-tocar_texto "Curso: "; foto 11-dois
-tema 29; pl; foto 12-claro 5
+tema 28; abrir http://10.0.2.2:8000/app/dashboard/pacote/300; sleep 30
+adb shell am start -f 0x20000 -n $P/.MainActivity --es acao investigar_curso; foto 01-rel 10
+for k in 1 2 3; do adb shell uiautomator dump /sdcard/u.xml; adb pull /sdcard/u.xml prints/rel$k.xml; adb shell input swipe 360 1200 360 400 300; sleep 1; done
 adb logcat -d | grep -E "FATAL|chromium.*(Uncaught|Error)" > prints/crash.txt
 kill %1; true

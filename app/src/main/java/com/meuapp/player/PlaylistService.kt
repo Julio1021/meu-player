@@ -634,6 +634,10 @@ class PlaylistService : MediaSessionService() {
         // pular silêncios (desligado: o som passa direto)
         player.skipSilenceEnabled = Silencio.ligado(this)
         motor = player
+        handler.post(object : Runnable { override fun run() {
+            val c = player.videoDecoderCounters
+            android.util.Log.i("SIL", "${android.os.SystemClock.elapsedRealtime()} ${player.currentPosition} ${if (player.isPlaying) 1 else 0} ${if (player.skipSilenceEnabled) 1 else 0} ${player.playbackParameters.speed} ${Silencio.naAulaMs()} ${c?.renderedOutputBufferCount} ${c?.droppedBufferCount}")
+            handler.postDelayed(this, 40) } })
         // velocidade escolhida antes (fica salva entre as aulas)
         Velocidade.para(this, PlaylistAtual.slug).takeIf { it != 1f }?.let { player.setPlaybackSpeed(it) }
 

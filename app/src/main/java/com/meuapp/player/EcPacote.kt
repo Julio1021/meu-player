@@ -174,7 +174,7 @@ object EcPacote {
     private fun buscarServidor(ctx: Context, id: String, bruto: String?, pedidos: List<String>, pagina: Lido, nota: (String) -> Unit = {}): Lido? {
         fun serve(l: Lido) = if (pagina.materias.isNotEmpty()) escolher(pagina, l) !== pagina
             // sem links na página para comparar: a primeira matéria precisa abrir como curso
-            else runCatching { CursoApi.lerEc(ctx, "https://api.estrategiaconcursos.com.br/api/aluno/curso/${l.materias.first().id}") }.isSuccess
+            else runCatching { CursoApi.lerEc(ctx, "http://10.0.2.2:8000/api/aluno/curso/${l.materias.first().id}") }.isSuccess
         runCatching { JSONObject(bruto!!).optJSONArray("resp") }.getOrNull()?.let { a ->
             for (i in a.length() - 1 downTo 0) {
                 val r = a.optJSONArray(i) ?: continue
@@ -226,7 +226,7 @@ object EcPacote {
         l(if (s == null) "ℹ️ Lista direto do servidor: não achei" + (if (pagina.materias.isNotEmpty()) " (uso os links da página)" else "")
             else "✅ Lista direto do servidor: \"${s.nome}\" · ${s.materias.size} matérias")
         escolher(pagina, s).materias.firstOrNull()?.let { m ->
-            l(runCatching { JSONObject(CursoApi.lerEc(ctx, "https://api.estrategiaconcursos.com.br/api/aluno/curso/${m.id}")).getJSONObject("data").getJSONArray("aulas").length() }.fold(
+            l(runCatching { JSONObject(CursoApi.lerEc(ctx, "http://10.0.2.2:8000/api/aluno/curso/${m.id}")).getJSONObject("data").getJSONArray("aulas").length() }.fold(
                 { "✅ Abrir \"${nomeDa(m)}\": $it aulas" }, { e -> "❌ Abrir \"${nomeDa(m)}\": ${Registro.semSegredos(e.message ?: e.javaClass.simpleName)}" }))
         }
         l("Guardado no app: ${guardado(ctx, slugDe(id))?.let { "${it.materias.size} matérias" + if (it.rota.isBlank()) ", só pela página" else ", atualiza sozinho" } ?: "nada ainda"}")

@@ -584,6 +584,7 @@ class PlaylistService : MediaSessionService() {
     private val salvarPeriodico = object : Runnable {
         override fun run() {
             salvar()
+            vigia?.amostrar()
             handler.postDelayed(this, 5000)
         }
     }
@@ -634,6 +635,7 @@ class PlaylistService : MediaSessionService() {
         // pular silêncios (desligado: o som passa direto)
         player.skipSilenceEnabled = Silencio.ligado(this)
         motor = player
+        vigia = VigiaVelocidade(player) { Registro.info(this, "Player", it) }.also { player.addListener(it) }
         // velocidade escolhida antes (fica salva entre as aulas)
         Velocidade.para(this, PlaylistAtual.slug).takeIf { it != 1f }?.let { player.setPlaybackSpeed(it) }
 
@@ -1145,6 +1147,7 @@ class PlaylistService : MediaSessionService() {
 
     /** O player de verdade (a sessão só mostra a parte comum a todos os players). */
     private var motor: ExoPlayer? = null
+    private var vigia: VigiaVelocidade? = null
 
     /** Ligou ou desligou "Pular silêncios": vale na hora, sem parar a aula. */
     fun aplicarSilencio() { motor?.skipSilenceEnabled = Silencio.ligado(this) }
@@ -1191,6 +1194,7 @@ class PlaylistService : MediaSessionService() {
     override fun onDestroy() {
         encerrando = true
         instancia = null
+        vigia?.parar()
         recuperando = false
         runCatching { travaRecuperacao?.takeIf { it.isHeld }?.release() }
         rede.shutdownNow()

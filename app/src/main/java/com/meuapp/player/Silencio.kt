@@ -11,12 +11,12 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.AudioProcessorChain
 import androidx.media3.common.audio.BaseAudioProcessor
-import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -67,12 +67,12 @@ object Silencio {
         carregar(ctx)
         return object : DefaultRenderersFactory(ctx) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
-                DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput)
+                SaidaSilencio.Elo().let { elo -> SaidaSilencio(DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .run {
                         val folga = FolgaSilencio()
-                        setAudioProcessorChain(CadeiaSilencio(folga)).setAudioTrackBufferSizeProvider(folga).setAudioTrackProvider(folga).build()
-                    }
+                        setAudioProcessorChain(CadeiaSilencio(folga) { elo.ouvinte?.onSilenceSkipped() }).setAudioTrackBufferSizeProvider(folga).setAudioTrackProvider(folga).build()
+                    }, elo) }
         }
     }
 }
@@ -83,6 +83,7 @@ internal class ProcessadorSilencio : BaseAudioProcessor() {
     private var corte: CorteSilencio? = null
     private var formato = AudioProcessor.AudioFormat.NOT_SET
     private var fim: ByteBuffer? = null
+    private var terminou = false
 
     override fun onConfigure(f: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (f.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(f)
@@ -102,6 +103,8 @@ internal class ProcessadorSilencio : BaseAudioProcessor() {
     // o último pedaço tem espaço próprio: o anterior ainda pode estar sendo escrito no alto-falante
     override fun onQueueEndOfStream() {
         val c = corte ?: return
+        if (terminou) return   // o Media3 repete o aviso: o segundo apagaria o último pedaço
+        terminou = true
         fim = ByteBuffer.allocateDirect(c.capacidade(0)).order(ByteOrder.nativeOrder()).also { c.terminar(it); it.flip() }.takeIf { it.hasRemaining() }
     }
 
@@ -114,7 +117,7 @@ internal class ProcessadorSilencio : BaseAudioProcessor() {
     override fun isEnded() = super.isEnded() && fim == null
 
     override fun onFlush() {
-        fim = null
+        fim = null; terminou = false
         if (!isActive) { corte = null; formato = AudioProcessor.AudioFormat.NOT_SET; return }
         if (corte == null || formato != inputAudioFormat) { formato = inputAudioFormat; corte = CorteSilencio(formato.sampleRate, formato.channelCount) }
         corte?.recomecar()
@@ -165,40 +168,51 @@ internal class FolgaSilencio : DefaultAudioTrackBufferSizeProvider(Builder()), D
 }
 
 /**
- * Corte + velocidade. O Media3 pergunta a cada instante quanto já foi pulado e soma na posição: aqui só entram os cortes
- * que já saíram no alto-falante, senão a imagem saltaria (até meio segundo) antes de o som chegar na pausa.
+ * Corte + velocidade. Quanto da aula já passou = som que saiu no alto-falante (desfeita a velocidade) + os cortes que ele
+ * já alcançou; cortes ainda por ouvir ficam de fora, senão a imagem saltaria antes de o som chegar na pausa.
+ *
+ * O Media3 tem um lugar próprio para os cortes ([getSkippedOutputFrameCount]), mas ele vale para o som todo, sem separar
+ * os trechos: trocando a velocidade várias vezes seguidas (arrastar a barra), os cortes de um trecho somavam em outro, a
+ * posição ia longe demais e a imagem congelava até alcançá-la. Dentro da duração de cada trecho isso não acontece.
  */
-internal class CadeiaSilencio(private val folga: FolgaSilencio) : AudioProcessorChain {
+internal class CadeiaSilencio(private val folga: FolgaSilencio, private val aoPular: () -> Unit = {}) : AudioProcessorChain {
     private val corte = ProcessadorSilencio()
-    private val sonic = SonicAudioProcessor()
+    private val sonic = SonicSeguro()
     private var velocidade = 1f
-    private var tocadoUs = -1L      // -1: o som novo (velocidade ou chave mudou) ainda não começou a sair
     private var pulados = 0L
+    private var aAvisarUs = 0L
 
-    // avisa quando o som recomeça: até ele ser ouvido, valem os cortes de antes
+    // o trecho recomeçou (velocidade, chave ou ponto da aula): a conta dele também
     private val marca = object : BaseAudioProcessor() {
         override fun queueInput(b: ByteBuffer) {}
-        override fun onFlush() { tocadoUs = -1L }
+        override fun onFlush() { pulados = 0L }
     }
 
     override fun getAudioProcessors(): Array<AudioProcessor> = arrayOf(marca, corte, sonic)
     override fun applyPlaybackParameters(p: PlaybackParameters): PlaybackParameters {
-        sonic.setSpeed(p.speed); sonic.setPitch(p.pitch); velocidade = p.speed; return p
+        sonic.velocidade(p.speed, p.pitch); velocidade = p.speed; return p
     }
     override fun applySkipSilenceEnabled(sim: Boolean): Boolean { corte.ligado = sim; folga.definir(sim); return sim }
 
     override fun getMediaDuration(us: Long): Long {
-        val m = if (sonic.isActive) sonic.getMediaDuration(us) else us
-        if (tocadoUs < 0) pulados = 0
-        tocadoUs = m.coerceAtLeast(0)
-        return m
+        val m = sonic.duracaoTocada(us)
+        val p = corte.puladosAte(m.coerceAtLeast(0))
+        if (p > pulados) {
+            val novos = corte.emUs(p - pulados)
+            Silencio.somar((novos / velocidade.coerceAtLeast(0.1f)).toLong())
+            // a tela é avisada do salto (a barra acompanha na hora), sem um aviso para cada pedacinho
+            aAvisarUs += novos
+            if (aAvisarUs >= 300_000L) { aAvisarUs = 0; aoPular() }
+        }
+        pulados = p
+        return m + corte.emUs(p)
     }
 
-    override fun getSkippedOutputFrameCount(): Long {
-        if (tocadoUs < 0) return pulados
-        val p = corte.puladosAte(tocadoUs)
-        if (p > pulados) Silencio.somar((corte.emUs(p - pulados) / velocidade.coerceAtLeast(0.1f)).toLong())
-        pulados = p
-        return p
-    }
+    override fun getSkippedOutputFrameCount() = 0L
+}
+
+/** Repassa ao player o aviso de "pulou silêncio" da [CadeiaSilencio]. */
+internal class SaidaSilencio(saida: AudioSink, private val elo: Elo) : ForwardingAudioSink(saida) {
+    class Elo { var ouvinte: AudioSink.Listener? = null }
+    override fun setListener(l: AudioSink.Listener) { elo.ouvinte = l; super.setListener(l) }
 }

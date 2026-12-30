@@ -190,3 +190,12 @@ pararem de aumentar. Se o app acha, entre os pedidos da página, a lista do
 servidor com os mesmos números, guarda esse endereço e passa a atualizar
 sozinho (`EcPacote.doServidor`). Pacotes e as matérias deles não contam no
 limite de 30 cursos da lista.
+
+## Pular silêncios (v17.8)
+
+`CorteSilencio` encurta as pausas do som (janelas de 10 ms; o limite acompanha
+a voz e o ruído de cada aula) e `CadeiaSilencio` o liga ao Media3 no lugar do
+corte de fábrica, informando cada corte só quando ele é ouvido, para a imagem
+não saltar antes do som. Ligado, o som fica pronto 1 s à frente (`FolgaSilencio`):
+sem isso, aparelho lento ficava mudo enquanto descartava a pausa. Vale no player das playlists e no das aulas baixadas;
+o do YouTube e o do site não passam por aqui.

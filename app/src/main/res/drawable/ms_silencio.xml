@@ -1,0 +1,6 @@
+<!-- onda de som com a pausa cortada no meio -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24" android:tint="?attr/colorControlNormal">
+    <path android:fillColor="@android:color/white" android:pathData="M2,10h2v4H2zM5.5,6h2v12h-2zM16.5,6h2v12h-2zM20,10h2v4h-2zM9,8.5l3,3.5l-3,3.5zM15,8.5v7l-3,-3.5z"/>
+</vector>

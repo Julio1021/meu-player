@@ -58,10 +58,13 @@ internal fun PlaylistPlayerActivity.passos(v: Float) = Math.round(v * 20f).coerc
 
 internal fun PlaylistPlayerActivity.atualizarVelocidade() {
     val v = controle?.playbackParameters?.speed ?: Velocidade.para(this, PlaylistAtual.slug)
-    pinte(pVelocidade, nomeVelocidade(v), R.drawable.ms_velocidade, v != 1f)
+    // com "Pular silêncios" ligado o botão fica aceso, com o símbolo dele
+    val silencio = Silencio.ligado(this)
+    pinte(pVelocidade, nomeVelocidade(v), if (silencio) R.drawable.ms_silencio else R.drawable.ms_velocidade, v != 1f || silencio)
+    (pVelocidade.icone.parent?.parent as? View)?.contentDescription = "Velocidade ${nomeVelocidade(v)}" + if (silencio) ", pulando silêncios" else ""
     if (temChipVelocidade) {
         chipVelocidade.text = nomeVelocidade(v)
-        chipVelocidade.background = Ui.fundo(Color.parseColor(if (v != 1f) "#66FFFFFF" else "#33FFFFFF"), dp(16).toFloat())
+        chipVelocidade.background = Ui.fundo(Color.parseColor(if (v != 1f || silencio) "#66FFFFFF" else "#33FFFFFF"), dp(16).toFloat())
     }
 }
 
@@ -162,6 +165,9 @@ internal fun PlaylistPlayerActivity.escolherVelocidade() {
     }
     caixa.addView(soCurso, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
 
+    // linha 5: pular silêncios, com a intensidade
+    val pararTempo = linhaSilencio(caixa)
+
     var mostrar: () -> Unit = {}
     fun montarAtalhos() {
         atalhosL.removeAllViews(); atalhos.clear()
@@ -234,7 +240,8 @@ internal fun PlaylistPlayerActivity.escolherVelocidade() {
     }
     mostrar()
 
-    folha.setContentView(caixa)
+    // deitado (tela baixa) o painel rola; em pé cabe inteiro
+    folha.setContentView(androidx.core.widget.NestedScrollView(this).apply { addView(caixa) })
     folha.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
     folha.behavior.skipCollapsed = true
     folha.setOnShowListener {
@@ -247,8 +254,74 @@ internal fun PlaylistPlayerActivity.escolherVelocidade() {
             }
         }
     }
-    folha.setOnDismissListener { velocidadeAoMudar = null }
+    folha.setOnDismissListener { velocidadeAoMudar = null; pararTempo() }
     folha.show()
+}
+
+/** "Pular silêncios" no painel da velocidade: chave, intensidade e o tempo poupado. Devolve o que para o contador. */
+private fun PlaylistPlayerActivity.linhaSilencio(caixa: LinearLayout): () -> Unit {
+    caixa.addView(View(this).apply { background = Ui.linha(this@linhaSilencio) }, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(8); bottomMargin = dp(6) })
+    val linha = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(48) }
+    linha.addView(ImageView(this).apply {
+        setImageResource(R.drawable.ms_silencio); imageTintList = ColorStateList.valueOf(cor(R.color.mp_texto2))
+    }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { rightMargin = dp(12) })
+    val textos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    textos.addView(Ui.texto(this, "Pular silêncios", 15f, R.color.mp_texto, true))
+    val sub = Ui.texto(this, "", 12.5f, R.color.mp_texto2)
+    textos.addView(sub)
+    linha.addView(textos, LinearLayout.LayoutParams(0, -2, 1f))
+    val chave = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+        isChecked = Silencio.ligado(this@linhaSilencio); contentDescription = "Pular silêncios"
+    }
+    linha.addView(chave)
+    linha.setOnClickListener { chave.toggle() }
+    caixa.addView(linha)
+
+    val niveis = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    val botoes = Silencio.niveis.mapIndexed { i, n ->
+        TextView(this).apply {
+            text = n.nome; textSize = 14f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(6), dp(9), dp(6), dp(9))
+            if (VidroProfundo.ligado) VidroProfundo.toque(this)
+            niveis.addView(this, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3), dp(6), dp(3), dp(3)) })
+            contentDescription = "Intensidade ${n.nome}: ${n.desc}"
+            tag = i
+        }
+    }
+    caixa.addView(niveis, LinearLayout.LayoutParams(-1, -2))
+
+    fun mostrar() {
+        val ligado = chave.isChecked; val atual = Silencio.nivel(this)
+        val poupado = Silencio.naAulaMs()
+        sub.text = if (!ligado) "Encurta as pausas do professor, sem mudar a voz"
+            else Silencio.niveis[atual].desc + if (poupado >= 1000) "\nPoupou ${Silencio.tempo(poupado)} nesta aula" else ""
+        niveis.visibility = if (ligado) View.VISIBLE else View.GONE
+        botoes.forEach { t ->
+            val sel = t.tag == atual
+            t.isSelected = sel
+            t.setTextColor(if (!sel) cor(R.color.mp_texto) else if (VidroProfundo.ligado) VidroProfundo.TINTA else cor(R.color.mp_sobre_destaque))
+            t.background = if (!VidroProfundo.ligado) Ui.fundo(cor(if (sel) R.color.mp_destaque else R.color.mp_superficie2), dp(16).toFloat())
+                else if (sel) VidroProfundo.gema(this, VidroProfundo.LIMAO, dp(17).toFloat()) else VidroProfundo.botao(this, dp(17).toFloat())
+        }
+    }
+    botoes.forEach { t -> t.setOnClickListener {
+        t.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+        Silencio.definirNivel(this, t.tag as Int); mostrar()
+    } }
+    chave.setOnCheckedChangeListener { _, sim ->
+        chave.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+        Silencio.ligar(this, sim); atualizarVelocidade(); mostrar()
+    }
+    mostrar()
+    // o tempo poupado sobe com o painel aberto
+    val relogio = object : Runnable { override fun run() { if (chave.isChecked) mostrarTempo(sub); caixa.postDelayed(this, 1000) } }
+    caixa.postDelayed(relogio, 1000)
+    return { caixa.removeCallbacks(relogio) }
+}
+
+private fun PlaylistPlayerActivity.mostrarTempo(sub: TextView) {
+    val p = Silencio.naAulaMs()
+    if (p >= 1000) sub.text = Silencio.niveis[Silencio.nivel(this)].desc + "\nPoupou ${Silencio.tempo(p)} nesta aula"
 }
 
 internal fun PlaylistPlayerActivity.mudarPasso(p: Int, guardar: (Int) -> Unit) {

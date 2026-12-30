@@ -617,7 +617,7 @@ class PlaylistService : MediaSessionService() {
         // já vem junto. Começa a tocar com 1,5 s carregado.
         atualizarPrecarga()
         val carga = CargaAjustavel({ tocandoOriginal }) { alvoPrecargaMs }
-        val player = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this, Silencio.pecas(this))
             .setLoadControl(carga)
             .setMediaSourceFactory(DefaultMediaSourceFactory(FocusFonte.Fabrica(this, fonte)))
             .setAudioAttributes(
@@ -631,6 +631,9 @@ class PlaylistService : MediaSessionService() {
         // pausa no fim de cada vídeo: com a tela aberta aparece o "A seguir" (7 s);
         // em segundo plano, o serviço passa para o próximo na hora
         player.pauseAtEndOfMediaItems = true
+        // pular silêncios (desligado: o som passa direto)
+        player.skipSilenceEnabled = Silencio.ligado(this)
+        motor = player
         // velocidade escolhida antes (fica salva entre as aulas)
         Velocidade.para(this, PlaylistAtual.slug).takeIf { it != 1f }?.let { player.setPlaybackSpeed(it) }
 
@@ -686,6 +689,7 @@ class PlaylistService : MediaSessionService() {
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 // terminou sozinho e passou para o próximo: o anterior está concluído
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) anterior?.takeIf { Terabox.duracaoVerdadeira(it) == null }?.let { Progresso.marcar(this@PlaylistService, it, true) }
+                if (anterior != item?.mediaId) Silencio.novaAula()
                 anterior = item?.mediaId
                 idAtual = item?.mediaId
                 tocandoOriginal = Terabox.ehOriginal(item?.localConfiguration?.uri?.toString())
@@ -1139,7 +1143,14 @@ class PlaylistService : MediaSessionService() {
         aplicarControles()
     }
 
+    /** O player de verdade (a sessão só mostra a parte comum a todos os players). */
+    private var motor: ExoPlayer? = null
+
+    /** Ligou ou desligou "Pular silêncios": vale na hora, sem parar a aula. */
+    fun aplicarSilencio() { motor?.skipSilenceEnabled = Silencio.ligado(this) }
+
     private fun salvar() {
+        Silencio.guardar(this)
         val p = sessao?.player ?: return
         val id = p.currentMediaItem?.mediaId ?: return
         // aula do TeraBox pela metade: vale a duração verdadeira (senão contaria como concluída)

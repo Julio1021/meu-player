@@ -32,13 +32,14 @@ tocar() { adb shell am start -n $P/.PlaylistsActivity; sleep 7; tocar_texto "Aul
 cmd() { adb shell am broadcast -a SILTESTE "$@"; }
 
 prefs 28; tocar
-rod() { adb shell am broadcast -a VELTESTE --es nome $1 --ei antigo $2 --ei lentas $3 --ei sil $4 --ei vigia $5; sleep ${6:-98}; }
-rod antigo-acima1x 1 0 0 0
-rod antigo-todas 1 1 0 0
-rod corrigido-todas 0 1 0 0
-rod corrigido-silencio 0 1 1 0
-rod antigo-com-vigia 1 1 0 1
-foto fim 0
-adb logcat -d -s VEL:I > prints/vel.txt; adb logcat -d | grep -iE "FATAL EXC|depois de trocar a velocidade" > prints/crash.txt
-adb shell "grep -rh 'trocar a velocidade' /data/data/$P/files/ | tail -20" > prints/registro.txt
+
+rod() { adb shell am broadcast -a VELTESTE --es nome $1 --ei antigo $2 --ei lentas $3 --ei sil $4 --ei vigia $5 --ei dur $6; sleep $(($6+3)); }
+adb logcat -G 32M
+rod antigo-lentas 1 2 0 0 200
+rod corrigido-lentas 0 2 0 0 200
+rod silencio-A 0 1 1 0 230
+rod silencio-B 0 0 1 0 230
+rod antigo-com-vigia 1 2 0 1 150
+adb logcat -d -s VEL:I VELEV:D AudioTrack:* > prints/vel.txt; adb logcat -d | grep -iE "FATAL EXC|depois de trocar a velocidade" > prints/crash.txt
+adb shell "grep -rh 'trocar a velocidade' /data/data/$P/ | tail -20" > prints/registro.txt
 kill %1; true

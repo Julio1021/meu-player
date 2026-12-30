@@ -11,7 +11,6 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.AudioProcessorChain
 import androidx.media3.common.audio.BaseAudioProcessor
-import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
@@ -170,7 +169,7 @@ internal class FolgaSilencio : DefaultAudioTrackBufferSizeProvider(Builder()), D
  */
 internal class CadeiaSilencio(private val folga: FolgaSilencio) : AudioProcessorChain {
     private val corte = ProcessadorSilencio()
-    private val sonic = SonicAudioProcessor()
+    private val sonic = SonicSeguro()
     private var velocidade = 1f
     private var tocadoUs = -1L      // -1: o som novo (velocidade ou chave mudou) ainda não começou a sair
     private var pulados = 0L
@@ -183,12 +182,12 @@ internal class CadeiaSilencio(private val folga: FolgaSilencio) : AudioProcessor
 
     override fun getAudioProcessors(): Array<AudioProcessor> = arrayOf(marca, corte, sonic)
     override fun applyPlaybackParameters(p: PlaybackParameters): PlaybackParameters {
-        sonic.setSpeed(p.speed); sonic.setPitch(p.pitch); velocidade = p.speed; return p
+        sonic.velocidade(p.speed, p.pitch); velocidade = p.speed; return p
     }
     override fun applySkipSilenceEnabled(sim: Boolean): Boolean { corte.ligado = sim; folga.definir(sim); return sim }
 
     override fun getMediaDuration(us: Long): Long {
-        val m = if (sonic.isActive) sonic.getMediaDuration(us) else us
+        val m = sonic.duracaoTocada(us)
         if (tocadoUs < 0) pulados = 0
         tocadoUs = m.coerceAtLeast(0)
         return m

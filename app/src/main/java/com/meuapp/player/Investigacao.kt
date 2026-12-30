@@ -44,6 +44,14 @@ object Investigacao {
 
     private val UUID_RX = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
+    /** Esboço curto de uma resposta (sem e-mail nem documento da conta). */
+    fun resumoJson(txt: String): String {
+        val raiz = runCatching { JSONTokener(txt).nextValue() }.getOrNull()?.takeIf { it is JSONObject || it is JSONArray } ?: return "(não é JSON)"
+        val sb = StringBuilder()
+        esboco(if (raiz is JSONArray) JSONObject().put("lista", raiz) else raiz, sb, "      ", 0, intArrayOf(70))
+        return "estrutura:\n" + sb.toString().trimEnd().replace(Regex("[\\w.+-]+@[\\w.-]+"), "•••").replace(Regex("\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b"), "•••")
+    }
+
     /** Esboço da estrutura de um JSON: chaves, tipos, tamanhos e exemplos (sem despejar tudo). */
     private fun esboco(no: Any?, sb: StringBuilder, recuo: String, prof: Int, limite: IntArray) {
         if (limite[0] <= 0) return
@@ -138,7 +146,8 @@ object Investigacao {
 
         val toc = api.lastOrNull { it.first.contains("cached-toc") }
         l("═══ 2. ÍNDICE DO CURSO (cached-toc) ═══")
-        if (toc == null) {
+        if (toc == null && EcPacote.idDaUrl(pagina) != null) l("(não existe em pacote: veja o teste direto)")
+        else if (toc == null) {
             l("❌ Não carregado. Abra a página do curso (com a lista de capítulos) e rode de novo.")
         } else {
             l("Endereço: ${curto(semQuery(toc.first), 160)} · ${toc.second.length / 1024} KB")

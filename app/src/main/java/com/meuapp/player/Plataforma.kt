@@ -37,7 +37,7 @@ enum class Plataforma(val sigla: String, val nome: String, val cor: Int, val log
             Ok.eh(slug) -> OK
             YtSite.eh(slug) -> YT
             Terabox.eh(slug) -> TB
-            CursoApi.ehConcursos(slug) -> EC
+            CursoApi.ehConcursos(slug) || EcPacote.eh(slug) -> EC
             CursoApi.ehOab(slug) -> EO
             CursoApi.ehMil(slug) -> EM
             CursoApi.ehVest(slug) -> EV

@@ -344,6 +344,9 @@ class MainActivity : AppCompatActivity() {
     /** Endereços que a página do TeraBox pediu (só na memória, para a investigação). */
     internal val pedidosTb = ArrayDeque<String>()
 
+    /** Endereços que o Estratégia Concursos pediu ao servidor dele (só na memória, para achar a lista de um pacote). */
+    internal val pedidosEc = ArrayDeque<String>()
+
     /** Altura (ex.: 720) da qualidade fixada pelo usuário; 0 = automática. */
     @Volatile internal var alvoAltura = 0
 

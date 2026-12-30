@@ -57,7 +57,7 @@ object Saude {
         val lista = ArrayList<Alvo>()
         lista += Alvo("internet", "Internet", "Conexão do celular", R.drawable.ms_wifi, limiteSeg = 20) { testarInternet(it) }
         // um curso por site: o usado mais recentemente (materiais do Qconcursos à parte)
-        CursoApi.cursos(ctx)
+        CursoApi.cursos(ctx).filter { !EcPacote.eh(it.first) }   // pacote é só a lista: quem é testada é a matéria
             .groupBy { (slug, _) -> Plataforma.de(slug).name + if (Qc.ehMaterial(slug)) "-ma" else "" }
             .values.mapNotNull { grupo -> grupo.maxByOrNull { (slug, _) -> CursoApi.quandoUsado(ctx, slug) } }
             .sortedBy { (slug, _) -> Plataforma.de(slug).ordinal }

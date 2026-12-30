@@ -73,7 +73,7 @@ class OfflinePlayerActivity : AppCompatActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
 
         val prefs = getSharedPreferences("player", MODE_PRIVATE)
-        val p = ExoPlayer.Builder(this)
+        val p = ExoPlayer.Builder(this, Silencio.pecas(this))
             .apply {
                 // o servidor de vídeo do VK quer os mesmos cabeçalhos do site
                 if (doOk) setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
@@ -115,6 +115,7 @@ class OfflinePlayerActivity : AppCompatActivity() {
             limiteTopo = { (moldura.height + moldura.width * 9 / 16) / 2 + Ui.dp(this, 12f) })
         atualizarAlca()
 
+        p.skipSilenceEnabled = Silencio.ligado(this)
         p.playbackParameters = PlaybackParameters(prefs.getFloat("velocidade", 1f))
         if (uri != null) {
             p.setMediaItem(MediaItem.fromUri(Uri.parse(uri)), item.posicao)
@@ -186,6 +187,7 @@ class OfflinePlayerActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         player?.let {
+            Silencio.guardar(this)
             if (it.playbackState != Player.STATE_ENDED) salvarPosicao(it.currentPosition)
             it.pause()
         }

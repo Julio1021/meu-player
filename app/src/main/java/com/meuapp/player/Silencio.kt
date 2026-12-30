@@ -3,7 +3,9 @@
 package com.meuapp.player
 
 import android.content.Context
+import android.media.AudioTrack
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.audio.AudioProcessor
@@ -14,6 +16,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -66,9 +69,10 @@ object Silencio {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessorChain(CadeiaSilencio())
-                    .setAudioTrackBufferSizeProvider(java.io.File(ctx.filesDir, "buf").let { f -> if (f.exists()) f.readText().trim().toInt() else 0 }.let { b ->
-                        val x = androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider.Builder(); if (b > 0) x.setMinPcmBufferDurationUs(b * 1000).setMaxPcmBufferDurationUs(b * 1000); x.build() }).build()
+                    .run {
+                        val folga = FolgaSilencio()
+                        setAudioProcessorChain(CadeiaSilencio(folga)).setAudioTrackBufferSizeProvider(folga).setAudioTrackProvider(folga).build()
+                    }
         }
     }
 }
@@ -91,9 +95,7 @@ internal class ProcessadorSilencio : BaseAudioProcessor() {
         val c = corte ?: return
         c.manterMs = Silencio.manterMs
         val sai = replaceOutputBuffer(c.capacidade(b.remaining()))
-        val t0 = System.nanoTime(); val nb = b.remaining()
         c.processar(b, sai)
-        android.util.Log.i("SILQ", "${android.os.SystemClock.elapsedRealtime()} $nb ${sai.position()} ${(System.nanoTime() - t0) / 1000}")
         sai.flip()
     }
 
@@ -125,10 +127,48 @@ internal class ProcessadorSilencio : BaseAudioProcessor() {
 }
 
 /**
+ * Folga do som. Enquanto a pausa é lida e descartada, nada novo vai para o alto-falante: com pouca folga o aparelho lento
+ * fica mudo esperando. Ligado, o som fica pronto [LIGADO_US] à frente e a pausa some sem parar. Desligado, vale o tamanho
+ * que o Media3 escolheria (a troca de velocidade continua rápida). Muda com a aula tocando.
+ */
+internal class FolgaSilencio : DefaultAudioTrackBufferSizeProvider(Builder()), DefaultAudioSink.AudioTrackProvider {
+    private var ligado = false
+    private var normal = 0          // tamanho de sempre, em bytes; 0 = som que não é PCM (não mexe)
+    private var quadro = 1
+    private var trilha: java.lang.ref.WeakReference<AudioTrack>? = null
+
+    override fun getBufferSizeInBytes(min: Int, encoding: Int, outputMode: Int, pcmFrameSize: Int, sampleRate: Int, bitrate: Int, maxSpeed: Double): Int {
+        normal = 0
+        return super.getBufferSizeInBytes(min, encoding, outputMode, pcmFrameSize, sampleRate, bitrate, maxSpeed)
+    }
+
+    override fun getPcmBufferSizeInBytes(min: Int, sampleRate: Int, frameSize: Int): Int {
+        normal = super.getPcmBufferSizeInBytes(min, sampleRate, frameSize); quadro = frameSize.coerceAtLeast(1)
+        return maxOf(normal, (LIGADO_US * sampleRate / 1_000_000L).toInt() * quadro)
+    }
+
+    override fun getAudioTrack(c: AudioSink.AudioTrackConfig, a: AudioAttributes, sessao: Int): AudioTrack =
+        DefaultAudioSink.AudioTrackProvider.DEFAULT.getAudioTrack(c, a, sessao).also { trilha = java.lang.ref.WeakReference(it); aplicar(it) }
+
+    fun definir(sim: Boolean) { if (sim != ligado) { ligado = sim; trilha?.get()?.let(::aplicar) } }
+
+    private fun aplicar(t: AudioTrack) {
+        if (normal <= 0 || t.state != AudioTrack.STATE_INITIALIZED) return
+        runCatching {
+            t.bufferSizeInFrames = if (ligado) t.bufferCapacityInFrames else (normal / quadro).coerceAtMost(t.bufferCapacityInFrames)
+            // o som começa assim que tem o de sempre, sem esperar a folga encher
+            if (android.os.Build.VERSION.SDK_INT >= 31) t.startThresholdInFrames = (normal / quadro).coerceIn(1, t.bufferCapacityInFrames)
+        }
+    }
+
+    private companion object { const val LIGADO_US = 1_000_000L }
+}
+
+/**
  * Corte + velocidade. O Media3 pergunta a cada instante quanto já foi pulado e soma na posição: aqui só entram os cortes
  * que já saíram no alto-falante, senão a imagem saltaria (até meio segundo) antes de o som chegar na pausa.
  */
-internal class CadeiaSilencio : AudioProcessorChain {
+internal class CadeiaSilencio(private val folga: FolgaSilencio) : AudioProcessorChain {
     private val corte = ProcessadorSilencio()
     private val sonic = SonicAudioProcessor()
     private var velocidade = 1f
@@ -145,7 +185,7 @@ internal class CadeiaSilencio : AudioProcessorChain {
     override fun applyPlaybackParameters(p: PlaybackParameters): PlaybackParameters {
         sonic.setSpeed(p.speed); sonic.setPitch(p.pitch); velocidade = p.speed; return p
     }
-    override fun applySkipSilenceEnabled(sim: Boolean): Boolean { corte.ligado = sim; return sim }
+    override fun applySkipSilenceEnabled(sim: Boolean): Boolean { corte.ligado = sim; folga.definir(sim); return sim }
 
     override fun getMediaDuration(us: Long): Long {
         val m = if (sonic.isActive) sonic.getMediaDuration(us) else us

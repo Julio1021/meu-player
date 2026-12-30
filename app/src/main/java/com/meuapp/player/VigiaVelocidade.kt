@@ -26,7 +26,7 @@ internal class SonicSeguro(private val sonic: SonicAudioProcessor = SonicAudioPr
     fun velocidade(v: Float, tom: Float) { sonic.setSpeed(v); sonic.setPitch(tom) }
     fun duracaoTocada(us: Long) = if (sonic.isActive) sonic.getMediaDuration(us) else us
 
-    override fun queueEndOfStream() { fim = true; vazio = false; sonic.queueEndOfStream() }
+    override fun queueEndOfStream() { if (fim && !TesteV.antigo) return; fim = true; sonic.queueEndOfStream() }
     override fun getOutput(): ByteBuffer = sonic.output.also { if (fim && !it.hasRemaining()) vazio = true }
     override fun isEnded() = sonic.isEnded || (!TesteV.antigo && fim && vazio)
     override fun flush() { fim = false; vazio = false; sonic.flush() }

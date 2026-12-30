@@ -20,9 +20,8 @@ class SonicSeguroTest {
                 repeat(1024) { val s = (6000 * Math.sin(2 * Math.PI * f * k++ / 44100) + sorte.nextGaussian() * 200).toInt().toShort(); b.putShort(s); b.putShort(s) }
                 b.flip(); p.queueInput(b); p.output
             }
-            p.queueEndOfStream()
-            repeat(5) { p.output }
-            !p.isEnded
+            // o Media3 avisa o fim de novo a cada volta: não pode travar nem cair
+            runCatching { repeat(5) { p.queueEndOfStream(); p.output } }.isFailure || !p.isEnded
         }
     }
 

@@ -82,6 +82,7 @@ internal class ProcessadorSilencio : BaseAudioProcessor() {
     private var corte: CorteSilencio? = null
     private var formato = AudioProcessor.AudioFormat.NOT_SET
     private var fim: ByteBuffer? = null
+    private var terminou = false
 
     override fun onConfigure(f: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (f.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(f)
@@ -101,6 +102,8 @@ internal class ProcessadorSilencio : BaseAudioProcessor() {
     // o último pedaço tem espaço próprio: o anterior ainda pode estar sendo escrito no alto-falante
     override fun onQueueEndOfStream() {
         val c = corte ?: return
+        if (terminou) return   // o Media3 repete o aviso: o segundo apagaria o último pedaço
+        terminou = true
         fim = ByteBuffer.allocateDirect(c.capacidade(0)).order(ByteOrder.nativeOrder()).also { c.terminar(it); it.flip() }.takeIf { it.hasRemaining() }
     }
 
@@ -113,7 +116,7 @@ internal class ProcessadorSilencio : BaseAudioProcessor() {
     override fun isEnded() = super.isEnded() && fim == null
 
     override fun onFlush() {
-        fim = null
+        fim = null; terminou = false
         if (!isActive) { corte = null; formato = AudioProcessor.AudioFormat.NOT_SET; return }
         if (corte == null || formato != inputAudioFormat) { formato = inputAudioFormat; corte = CorteSilencio(formato.sampleRate, formato.channelCount) }
         corte?.recomecar()

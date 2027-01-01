@@ -33,19 +33,19 @@ tocar() { adb shell am start -n $P/.PlaylistsActivity; sleep 7; tocar_texto "Aul
 cmd() { adb shell am broadcast -a MEDIR "$@" >/dev/null; }
 bytes() { echo "$V $1 $(curl -s localhost:8000/bytes)" >> prints/bytes.txt; }
 adb shell settings put secure immersive_mode_confirmations confirmed
-for V in novo velho; do
-adb install -r -d -g /tmp/$V.apk >> prints/instalou.txt 2>&1
-adb logcat -c; prefs 28; adb shell am force-stop $P
-tocar; cmd --es marca inicio; sleep 10
-for k in 1 2; do
-cmd --ei ir 0 --ef vel 1.0 --es marca normal1x-$k; sleep 23
-cmd --ef vel 2.0 --es marca vel2-$k; sleep 25
-cmd --ef vel 3.0 --es marca vel3-$k; sleep 20
-done
-cmd --ef vel 1.0 --ei ir 60000 --es marca antes; sleep 42; bytes antes-volta; cmd --es marca volta; for t in 1 2 3; do cmd --ei pulo -10000; sleep 2; done; sleep 2; bytes depois-volta
-cmd --es url http://10.0.2.2:8000/hls/a.m3u8 --es marca hls; sleep 40; bytes antes-voltahls; cmd --es marca voltahls; for t in 1 2 3; do cmd --ei pulo -10000; sleep 2; done; sleep 2; bytes depois-voltahls
-prefs 28; adb shell am force-stop $P; tocar; cmd --es marca fundo; adb shell input keyevent 3; sleep 2; adb shell cmd statusbar expand-settings; foto $V-aberta 4
-adb shell dumpsys media_session > prints/sessao-$V.txt; adb shell cmd statusbar collapse; sleep 1
-adb logcat -d -s MED:I > prints/med-$V.txt; adb logcat -d | grep -E "FATAL EXC" > prints/crash-$V.txt
+rodada() { # apk nome variante
+adb shell am force-stop $P; adb logcat -c; prefs 28; adb shell "printf '%s' '$3' > /data/data/$P/files/var; chmod 666 /data/data/$P/files/var"
+tocar; cmd --es marca aquece --ef vel 2.0; sleep 12
+cmd --ei ir 0 --ef vel 2.0 --es marca vel2; sleep 25
+cmd --ef vel 3.0 --es marca vel3; sleep 18
+cmd --ef vel 1.0 --ei ir 30000 --es marca um; sleep 15
+adb logcat -d -s MED:I > prints/r-$2-$R.txt; }
+for R in 1 2 3; do
+adb install -r -d -g /tmp/velho.apk; rodada velho velho ""
+adb install -r -d -g /tmp/novo.apk; rodada novo novo ""
+rodada novo semdinam "dinam"
+rodada novo semlate "late"
+rodada novo semnada "dinam late vdur"
+rodada novo semvdur "vdur"
 done
 kill %1; true

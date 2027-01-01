@@ -68,7 +68,12 @@ object Silencio {
         carregar(ctx)
         return object : DefaultRenderersFactory(ctx) {
             // se o decodificador do aparelho recusar o vídeo, tenta o próximo em vez de dar erro
-            init { setEnableDecoderFallback(true) }
+            init { setEnableDecoderFallback(true)
+                val f = java.io.File(ctx.filesDir, "var"); val v = if (f.exists()) f.readText() else ""
+                Medidor.log("VARIANTE $v")
+                if ("late" in v) experimentalSetLateThresholdToDropDecoderInputUs(androidx.media3.common.C.TIME_UNSET)
+                if ("vdur" in v) setEnableMediaCodecVideoRendererDurationToProgressUs(false)
+            }
 
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 SaidaSilencio.Elo().let { elo -> SaidaSilencio(DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput)

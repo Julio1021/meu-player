@@ -619,6 +619,7 @@ class PlaylistService : MediaSessionService() {
         atualizarPrecarga()
         val carga = CargaAjustavel({ tocandoOriginal }) { alvoPrecargaMs }
         val player = ExoPlayer.Builder(this, Silencio.pecas(this))
+            .experimentalSetDynamicSchedulingEnabled(!java.io.File(filesDir, "var").let { it.exists() && "dinam" in it.readText() })
             .setLoadControl(carga)
             .setMediaSourceFactory(DefaultMediaSourceFactory(FocusFonte.Fabrica(this, fonte)))
             .setAudioAttributes(

@@ -16,7 +16,7 @@ import java.util.concurrent.Executors
  * No sentido contrário, ao ler uma aula do site, o que estiver marcado lá aparece no app.
  */
 object SyncSite {
-    private const val EC_API = "https://api.estrategiaconcursos.com.br"
+    private const val EC_API = "http://10.0.2.2:8000"
     private val rede = Executors.newSingleThreadExecutor()
     private val ultimaPosicao = ConcurrentHashMap<String, Long>()
 

@@ -46,7 +46,7 @@ class SemLogin(msg: String) : IOException(msg)
  */
 object CursoApi {
     private const val API = "https://api.estrategia.com"
-    private const val EC_API = "https://api.estrategiaconcursos.com.br"
+    private const val EC_API = "http://10.0.2.2:8000"
 
     /** Curso do Estratégia Concursos (slug "ec-<id>"); os demais são do Carreiras Jurídicas (LDI). */
     fun ehConcursos(slug: String) = slug.startsWith("ec-")

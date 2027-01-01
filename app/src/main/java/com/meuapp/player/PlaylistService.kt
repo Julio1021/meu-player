@@ -635,6 +635,7 @@ class PlaylistService : MediaSessionService() {
         // pular silêncios (desligado: o som passa direto)
         player.skipSilenceEnabled = Silencio.ligado(this)
         motor = player
+        Medidor.ligar(this, player)
         vigia = VigiaVelocidade(player) { Registro.info(this, "Player", it) }.also { player.addListener(it) }
         // velocidade escolhida antes (fica salva entre as aulas)
         Velocidade.para(this, PlaylistAtual.slug).takeIf { it != 1f }?.let { player.setPlaybackSpeed(it) }

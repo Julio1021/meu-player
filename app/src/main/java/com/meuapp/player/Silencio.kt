@@ -11,6 +11,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.AudioProcessorChain
 import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
@@ -66,6 +67,9 @@ object Silencio {
     fun pecas(ctx: Context): DefaultRenderersFactory {
         carregar(ctx)
         return object : DefaultRenderersFactory(ctx) {
+            // se o decodificador do aparelho recusar o vídeo, tenta o próximo em vez de dar erro
+            init { setEnableDecoderFallback(true) }
+
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
                 SaidaSilencio.Elo().let { elo -> SaidaSilencio(DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
@@ -150,8 +154,8 @@ internal class FolgaSilencio : DefaultAudioTrackBufferSizeProvider(Builder()), D
         return maxOf(normal, (LIGADO_US * sampleRate / 1_000_000L).toInt() * quadro)
     }
 
-    override fun getAudioTrack(c: AudioSink.AudioTrackConfig, a: AudioAttributes, sessao: Int): AudioTrack =
-        DefaultAudioSink.AudioTrackProvider.DEFAULT.getAudioTrack(c, a, sessao).also { trilha = java.lang.ref.WeakReference(it); aplicar(it) }
+    override fun getAudioTrack(c: AudioSink.AudioTrackConfig, a: AudioAttributes, sessao: Int, ctx: Context?): AudioTrack =
+        DefaultAudioSink.AudioTrackProvider.DEFAULT.getAudioTrack(c, a, sessao, ctx).also { trilha = java.lang.ref.WeakReference(it); aplicar(it) }
 
     fun definir(sim: Boolean) { if (sim != ligado) { ligado = sim; trilha?.get()?.let(::aplicar) } }
 
@@ -177,7 +181,7 @@ internal class FolgaSilencio : DefaultAudioTrackBufferSizeProvider(Builder()), D
  */
 internal class CadeiaSilencio(private val folga: FolgaSilencio, private val aoPular: () -> Unit = {}) : AudioProcessorChain {
     private val corte = ProcessadorSilencio()
-    private val sonic = SonicSeguro()
+    private val sonic = SonicAudioProcessor()
     private var velocidade = 1f
     private var pulados = 0L
     private var aAvisarUs = 0L
@@ -190,12 +194,12 @@ internal class CadeiaSilencio(private val folga: FolgaSilencio, private val aoPu
 
     override fun getAudioProcessors(): Array<AudioProcessor> = arrayOf(marca, corte, sonic)
     override fun applyPlaybackParameters(p: PlaybackParameters): PlaybackParameters {
-        sonic.velocidade(p.speed, p.pitch); velocidade = p.speed; return p
+        sonic.setSpeed(p.speed); sonic.setPitch(p.pitch); velocidade = p.speed; return p
     }
     override fun applySkipSilenceEnabled(sim: Boolean): Boolean { corte.ligado = sim; folga.definir(sim); return sim }
 
     override fun getMediaDuration(us: Long): Long {
-        val m = sonic.duracaoTocada(us)
+        val m = if (sonic.isActive) sonic.getMediaDuration(us) else us
         val p = corte.puladosAte(m.coerceAtLeast(0))
         if (p > pulados) {
             val novos = corte.emUs(p - pulados)

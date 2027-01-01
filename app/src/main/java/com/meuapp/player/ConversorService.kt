@@ -112,7 +112,7 @@ class ConversorService : Service() {
                     audio += SonicAudioProcessor().apply { setOutputSampleRateHz(amostragem) }
                 if (canais > 0 && canaisEntrada > 0 && canais != canaisEntrada)
                     audio += ChannelMixingAudioProcessor().apply {
-                        putChannelMixingMatrix(ChannelMixingMatrix.create(canaisEntrada, canais))
+                        putChannelMixingMatrix(ChannelMixingMatrix.createForConstantGain(canaisEntrada, canais))
                     }
                 val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(entrada)))
                     .setEffects(Effects(audio, video))

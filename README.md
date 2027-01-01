@@ -200,9 +200,10 @@ não saltar antes do som. Ligado, o som fica pronto 1 s à frente (`FolgaSilenci
 sem isso, aparelho lento ficava mudo enquanto descartava a pausa. Vale no player das playlists e no das aulas baixadas;
 o do YouTube e o do site não passam por aqui.
 
-## Trocar a velocidade não trava mais (v17.9)
+## Motor de vídeo: Media3 1.11.2 (v18.0)
 
-O Sonic do Media3 1.5.1 pode ficar com um resto de som negativo ao trocar de
-velocidade e nunca terminar (corrigido lá na 1.6.0): `SonicSeguro` evita.
-`VigiaVelocidade` confere a aula por 15 s depois de cada troca e, se ela parar,
-recomeça do mesmo ponto; o caso fica no registro.
+Precisa de `compileSdk` 36, AGP 8.10 e Kotlin 2.2. Corrige na origem o Sonic que
+travava ao trocar de velocidade (`TrocaVelocidadeTest` avisa se voltar), descarta
+melhor quadros atrasados e acorda menos o processador. `VigiaVelocidade` confere
+a aula por 15 s depois de cada troca de velocidade. O que acabou de passar (10 a
+60 s, conforme a memória) fica guardado: voltar 10 s não baixa de novo.

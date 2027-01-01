@@ -8,38 +8,12 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
-import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import java.nio.ByteBuffer
-
-/**
- * O componente que muda a velocidade (Sonic), sem o defeito do Media3 1.5.1: ao trocar de velocidade ele às vezes chega a
- * um resto de som negativo. Aí ou nunca avisa que terminou (a aula fica parada até ser fechada) ou, avisado do fim outra
- * vez, escreve fora da memória e derruba o player. Corrigido no Media3 1.6.0. Aqui o aviso de fim vale uma vez só e,
- * depois dele, se não saiu mais som é porque acabou.
- */
-internal class SonicSeguro(private val sonic: SonicAudioProcessor = SonicAudioProcessor()) : AudioProcessor by sonic {
-    private var fim = false
-    private var vazio = false
-
-    fun velocidade(v: Float, tom: Float) { sonic.setSpeed(v); sonic.setPitch(tom) }
-    fun duracaoTocada(us: Long) = if (sonic.isActive) sonic.getMediaDuration(us) else us
-
-    override fun queueEndOfStream() {
-        if (fim) return   // o Media3 repete o aviso a cada volta
-        fim = true; sonic.queueEndOfStream()
-    }
-    override fun getOutput(): ByteBuffer = sonic.output.also { if (fim && !it.hasRemaining()) vazio = true }
-    override fun isEnded() = sonic.isEnded || (fim && vazio)
-    override fun flush() { fim = false; vazio = false; sonic.flush() }
-    override fun reset() { fim = false; vazio = false; sonic.reset() }
-}
 
 /**
  * Rede de segurança da troca de velocidade: nos segundos seguintes confere se a aula anda (posição e imagem). Parou com
- * vídeo já carregado? Recomeça do mesmo ponto; se ainda assim não anda, reabre o vídeo — o que fechar e voltar fazia.
+ * vídeo já carregado? Recomeça (bem antes dos 10 s em que o próprio Media3 desistiria com erro) do mesmo ponto; se ainda assim não anda, reabre o vídeo — o que fechar e voltar fazia.
  */
 internal class VigiaVelocidade(private val p: ExoPlayer, private val anotar: (String) -> Unit) : Player.Listener {
     private val h = Handler(Looper.getMainLooper())

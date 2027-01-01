@@ -40,6 +40,12 @@ object Precarga {
      */
     fun tetoBytes(): Int = (Runtime.getRuntime().maxMemory() * 0.35).toLong()
         .coerceIn(24L * 1024 * 1024, 150L * 1024 * 1024).toInt()
+
+    /**
+     * Quanto do que já passou fica na memória (até 1 min). Sai do mesmo teto do que vem à frente: num vídeo pesado
+     * (6 Mbps) ocupa no máximo um terço dele, para nunca faltar espaço para o que ainda vai tocar.
+     */
+    fun voltaMs(teto: Int): Int = (teto.toLong() * 1000 / 3 / (6_000_000 / 8)).coerceIn(10_000, 60_000).toInt()
 }
 
 /**
@@ -54,6 +60,8 @@ class CargaAjustavel(private val folga: () -> Boolean = { false }, private val a
         .setBufferDurationsMs(600_000, 600_000, 1_500, 3_000)
         .setTargetBufferBytes(Precarga.tetoBytes())
         .setPrioritizeTimeOverSizeThresholds(false)
+        // o que acabou de passar fica na memória: voltar 10 s é na hora e não baixa de novo
+        .setBackBuffer(Precarga.voltaMs(Precarga.tetoBytes()), true)
         .build()
     private val cheio = java.util.concurrent.ConcurrentHashMap<PlayerId, Boolean>()
 
@@ -76,9 +84,9 @@ class CargaAjustavel(private val folga: () -> Boolean = { false }, private val a
         base.onTracksSelected(parameters, trackGroups, trackSelections)
     override fun onStopped(playerId: PlayerId) { cheio.remove(playerId); base.onStopped(playerId) }
     override fun onReleased(playerId: PlayerId) { cheio.remove(playerId); base.onReleased(playerId) }
-    override fun getAllocator(): Allocator = base.allocator
+    override fun getAllocator(playerId: PlayerId): Allocator = base.getAllocator(playerId)
     override fun getBackBufferDurationUs(playerId: PlayerId) = base.getBackBufferDurationUs(playerId)
     override fun retainBackBufferFromKeyframe(playerId: PlayerId) = base.retainBackBufferFromKeyframe(playerId)
-    override fun shouldContinuePreloading(timeline: androidx.media3.common.Timeline, mediaPeriodId: MediaSource.MediaPeriodId, bufferedDurationUs: Long) =
-        base.shouldContinuePreloading(timeline, mediaPeriodId, bufferedDurationUs)
+    override fun shouldContinuePreloading(playerId: PlayerId, timeline: androidx.media3.common.Timeline, mediaPeriodId: MediaSource.MediaPeriodId, bufferedDurationUs: Long) =
+        base.shouldContinuePreloading(playerId, timeline, mediaPeriodId, bufferedDurationUs)
 }

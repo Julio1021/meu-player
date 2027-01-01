@@ -23,7 +23,7 @@ class CadeiaSilencioTest {
     }
     private fun trecho(c: CadeiaSilencio, v: Float) {
         c.applyPlaybackParameters(PlaybackParameters(v)); c.applySkipSilenceEnabled(true)
-        c.audioProcessors.forEach { it.configure(AudioProcessor.AudioFormat(48000, 1, 2)); it.flush() }
+        c.audioProcessors.forEach { it.configure(AudioProcessor.AudioFormat(48000, 1, 2)); it.flush(AudioProcessor.StreamMetadata.DEFAULT) }
     }
 
     @Test fun posicaoContaOsCortesDoProprioTrecho() {
